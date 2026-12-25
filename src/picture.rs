@@ -80,12 +80,38 @@ fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
 /// A small circle from the middle.
 pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
     let picture = decode_still(bytes, LONGEST_SIDE)?;
-    let filled = picture.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, FilterType::Triangle);
+    let filled = fill(&picture, AVATAR_SIDE, AVATAR_SIDE);
     let mut circle = filled.into_rgba8();
 
     round_corners(&mut circle, AVATAR_SIDE as f32 / 2.0);
 
     Ok(to_handle(circle))
+}
+
+// the middle of a picture in exactly this size. cut before it is resized: the other way
+// round, a line of a single pixel would first grow to a picture of several gigabytes
+fn fill(picture: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    let (cut_width, cut_height) = cut_to_shape((picture.width(), picture.height()), (width, height));
+    let left = (picture.width() - cut_width) / 2;
+    let top = (picture.height() - cut_height) / 2;
+
+    picture
+        .crop_imm(left, top, cut_width, cut_height)
+        .resize_exact(width, height, FilterType::Triangle)
+}
+
+// the largest part with the shape that is wanted, at least one pixel
+fn cut_to_shape((width, height): (u32, u32), (wanted_width, wanted_height): (u32, u32)) -> (u32, u32) {
+    let same_shape = |side: u32, from: u32, to: u32| {
+        let other_side = u64::from(side) * u64::from(to) / u64::from(from.max(1));
+
+        u32::try_from(other_side).unwrap_or(u32::MAX).max(1)
+    };
+
+    (
+        u32::min(width, same_shape(height, wanted_height, wanted_width)),
+        u32::min(height, same_shape(width, wanted_width, wanted_height)),
+    )
 }
 
 fn to_handle(picture: RgbaImage) -> Handle {
@@ -386,6 +412,18 @@ pub mod tests {
             assert_eq!(blue_at(height / 2), 30);
             assert!(blue_at(height - 1) < 20);
         }
+    }
+
+    #[test]
+    fn a_thin_line_does_not_grow_before_it_is_cut() {
+        assert_eq!(cut_to_shape((1000, 500), (100, 100)), (500, 500));
+        assert_eq!(cut_to_shape((1, 6000), (125, 413)), (1, 3));
+        assert_eq!(cut_to_shape((6000, 1), (413, 125)), (3, 1));
+        assert_eq!(cut_to_shape((1, 1), (413, 1)), (1, 1));
+
+        let line = DynamicImage::new_rgba8(1, 6000);
+        let filled = fill(&line, 125, 413);
+        assert_eq!((filled.width(), filled.height()), (125, 413));
     }
 
     #[test]

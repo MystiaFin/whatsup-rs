@@ -2,7 +2,7 @@ use iced::widget::image::Handle;
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbaImage};
 
-use super::{decode_still, round_corners, to_handle};
+use super::{decode_still, fill, round_corners, to_handle};
 
 /// twelve megapixels is what a phone takes
 const LONGEST_PHOTO_SIDE: u32 = 6000;
@@ -105,8 +105,7 @@ fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
     let pixel_width = (width * scale).round().max(1.0) as u32;
     let pixel_height = (height * scale).round().max(1.0) as u32;
 
-    let filled = picture.resize_to_fill(pixel_width, pixel_height, FilterType::Triangle);
-    let mut photo = filled.into_rgba8();
+    let mut photo = fill(&picture, pixel_width, pixel_height).into_rgba8();
 
     if is_shaded {
         shade_end(&mut photo, SHADE_HEIGHT * scale);
@@ -125,9 +124,8 @@ fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
 pub fn decode_square(file: &[u8], side: u32) -> Result<Handle, String> {
     let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
     let side = side.max(1);
-    let filled = picture.resize_to_fill(side, side, FilterType::Triangle);
 
-    Ok(to_handle(filled.into_rgba8()))
+    Ok(to_handle(fill(&picture, side, side).into_rgba8()))
 }
 
 fn shade_end(picture: &mut RgbaImage, reach: f32) {
