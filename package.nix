@@ -8,7 +8,6 @@
   libxkbcommon,
   vulkan-loader,
   libGL,
-  xorg,
 }:
 
 let
@@ -18,10 +17,6 @@ let
     libxkbcommon
     vulkan-loader
     libGL
-    xorg.libX11
-    xorg.libXcursor
-    xorg.libXi
-    xorg.libXrandr
   ];
 in
 rustPlatform.buildRustPackage {

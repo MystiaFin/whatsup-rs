@@ -1,6 +1,6 @@
 # wa-iced
 
-A native WhatsApp client for Linux, written in Rust. The UI is drawn with iced and the protocol comes from [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). There is no browser or webview inside.
+A native WhatsApp client for Linux with Wayland, written in Rust. The UI is drawn with iced and the protocol comes from [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). There is no browser or webview inside.
 
 This is not made by WhatsApp and it breaks their terms of service. They can ban accounts that use it. Link a number you can afford to lose, and don't use it for bots or bulk messages.
 

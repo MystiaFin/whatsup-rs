@@ -9,8 +9,11 @@ description = "Unofficial native WhatsApp client drawn with iced"
 # whatsapp protocol: pairing, encryption, sending, history
 whatsapp-rust = "0.9.0"
 
-# ui
-iced = { version = "0.14", features = ["tokio", "image", "qr_code", "advanced-shaping", "advanced", "svg"] }
+# ui, the defaults without x11 and without picture formats that whatsapp does not use
+iced = { version = "0.14", default-features = false, features = [
+    "wgpu", "tiny-skia", "wayland", "crisp", "web-colors", "thread-pool", "linux-theme-detection",
+    "tokio", "image-without-codecs", "svg", "qr_code", "advanced", "advanced-shaping",
+] }
 
 # local copy of chats, must match the sqlite version whatsapp-rust links
 rusqlite = "0.43"
@@ -18,7 +21,7 @@ rusqlite = "0.43"
 tokio = { version = "1", features = ["sync", "time", "rt", "fs", "macros"] }
 chrono = "0.4"
 dirs = "6"
-image = "0.25"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # reads animations in pieces, the version that image uses
 gif = "0.14"
 notify-rust = "4"
@@ -26,6 +29,16 @@ open = "5"
 rfd = "0.17"
 log = "0.4"
 env_logger = "0.11"
+
+# libraries are built once and fast to run, our own code is fast to build
+[profile.dev]
+# without it, shrinking the frames of one sticker keeps a whole core busy
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
 
 [profile.release]
 lto = "thin"
