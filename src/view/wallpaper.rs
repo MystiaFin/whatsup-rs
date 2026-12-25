@@ -72,6 +72,38 @@ impl Pattern {
             .find(|logical| logical / side * self.scale == 1.0)
             .unwrap_or(about)
     }
+
+    fn fill(&self, renderer: &mut Renderer, bounds: Rectangle) {
+        let scale = self.scale;
+        let left = (bounds.x * scale).floor();
+        let top = (bounds.y * scale).floor();
+        let side = self.side as f32;
+        let logical_side = self.logical_side();
+
+        let columns = (bounds.width * scale / side).ceil() as u32 + 1;
+        let rows = (bounds.height * scale / side).ceil() as u32 + 1;
+
+        for row in 0..rows {
+            for column in 0..columns {
+                // the renderer rounds down, half a pixel keeps it from landing one too low
+                let corner = Point::new(
+                    (left + column as f32 * side + 0.5) / scale,
+                    (top + row as f32 * side + 0.5) / scale,
+                );
+                let place = Rectangle::new(corner, Size::new(logical_side, logical_side));
+
+                if !place.intersects(&bounds) {
+                    continue;
+                }
+
+                let index = (row % PIECES) * PIECES + column % PIECES;
+                let piece = Image::new(self.pieces[index as usize].clone())
+                    .filter_method(FilterMethod::Nearest);
+
+                renderer.draw_image(piece, place, bounds);
+            }
+        }
+    }
 }
 
 fn cut(pixels: &[u8], whole: u32, left: u32, top: u32, side: u32) -> Handle {
@@ -121,42 +153,49 @@ impl<Message> Widget<Message, Theme, Renderer> for Wallpaper<'_> {
         _viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let pattern = self.pattern;
-        let scale = pattern.scale;
 
-        let left = (bounds.x * scale).floor();
-        let top = (bounds.y * scale).floor();
-        let side = pattern.side as f32;
-        let logical_side = pattern.logical_side();
-
-        let columns = (bounds.width * scale / side).ceil() as u32 + 1;
-        let rows = (bounds.height * scale / side).ceil() as u32 + 1;
-
-        for row in 0..rows {
-            for column in 0..columns {
-                // the renderer rounds down, half a pixel keeps it from landing one too low
-                let corner = Point::new(
-                    (left + column as f32 * side + 0.5) / scale,
-                    (top + row as f32 * side + 0.5) / scale,
-                );
-                let place = Rectangle::new(corner, Size::new(logical_side, logical_side));
-
-                if !place.intersects(&bounds) {
-                    continue;
-                }
-
-                let index = (row % PIECES) * PIECES + column % PIECES;
-                let piece = Image::new(pattern.pieces[index as usize].clone())
-                    .filter_method(FilterMethod::Nearest);
-
-                renderer.draw_image(piece, place, bounds);
-            }
-        }
+        // the renderer cuts a picture off at the edge of its layer, not at the area it is given
+        renderer.with_layer(bounds, |renderer| self.pattern.fill(renderer, bounds));
     }
 }
 
 impl<'a, Message: 'a> From<Wallpaper<'a>> for Element<'a, Message> {
     fn from(wallpaper: Wallpaper<'a>) -> Self {
         Element::new(wallpaper)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::Color;
+
+    #[test]
+    fn the_pattern_stays_in_its_place() {
+        let pattern = Pattern::draw(true, 1.0);
+        let theme = style::theme(true);
+        let window = Size::new(200, 100);
+        let node = layout::Node::new(Size::new(100.0, 100.0));
+
+        let mut renderer = Renderer::new(style::FONT, Pixels(16.0));
+        renderer.reset(Rectangle::with_size(Size::new(200.0, 100.0)));
+
+        Widget::<(), Theme, Renderer>::draw(
+            &wallpaper(&pattern),
+            &Tree::empty(),
+            &mut renderer,
+            &theme,
+            &renderer::Style::default(),
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &Rectangle::INFINITE,
+        );
+
+        let red = Color::from_rgb8(255, 0, 0);
+        let pixels = renderer.screenshot(window, 1.0, red);
+        let is_red = |x: usize| pixels[(50 * 200 + x) * 4] == 255;
+
+        assert!(!is_red(99));
+        assert!(is_red(100));
     }
 }
