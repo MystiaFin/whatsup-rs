@@ -9,11 +9,13 @@ This is not made by WhatsApp and it breaks their terms of service. They can ban 
 - linking with a QR code
 - private and group chats, with the history your phone sends when you link
 - sending and receiving text and photos
+- stickers, also animated ones
+- profile pictures
 - edits and deletes made on other devices
 - read receipts, following the setting on your account
 - desktop notifications, except for muted chats
 
-Videos, voice messages, documents and stickers show up as a label for now. Calls, reactions, replies, profile pictures, pins and archived chats are not there yet.
+Videos, voice messages and documents show up as a label for now, and vector stickers as a still picture. Calls, reactions, replies, pins and archived chats are not there yet.
 
 Enter sends, shift+enter starts a new line, and right clicking a message copies it.
 
