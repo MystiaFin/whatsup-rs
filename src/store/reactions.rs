@@ -2,14 +2,25 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, Result, params};
 
-use super::Store;
-use super::contacts::resolve_id;
+use super::contacts::{choose_name, resolve_id};
+use super::{ME, Store};
 
 /// How often an emoji was given to one message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reaction {
     pub emoji: String,
     pub count: u32,
+    // one of them is mine
+    pub is_mine: bool,
+}
+
+// one person and what they gave
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reactor {
+    // ME for my own
+    pub id: String,
+    pub name: String,
+    pub emoji: String,
 }
 
 impl Store {
@@ -36,6 +47,30 @@ impl Store {
 
         Ok(())
     }
+
+    // mine first, then in the order they came
+    pub fn reactors(&self, chat: &str, message: &str) -> Result<Vec<Reactor>> {
+        let connection = self.lock();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT r.sender, p.full_name, p.push_name, r.emoji
+             FROM reactions r LEFT JOIN contacts p ON p.id = r.sender
+             WHERE r.chat = ?1 AND r.message = ?2
+             ORDER BY r.sender <> ?3, r.rowid",
+        )?;
+
+        let reactors = statement.query_map([chat, message, ME], |row| {
+            let id: String = row.get(0)?;
+
+            Ok(Reactor {
+                name: choose_name(&id, None, row.get(1)?, row.get(2)?),
+                emoji: row.get(3)?,
+                id,
+            })
+        })?;
+
+        reactors.collect()
+    }
 }
 
 /// By message id.
@@ -44,18 +79,19 @@ pub fn reactions_in(
     chat: &str,
 ) -> Result<HashMap<String, Vec<Reaction>>> {
     let mut statement = connection.prepare_cached(
-        "SELECT message, emoji, COUNT(*) FROM reactions
+        "SELECT message, emoji, COUNT(*), MAX(sender = ?2) FROM reactions
          WHERE chat = ?1
          GROUP BY message, emoji
          ORDER BY COUNT(*) DESC, MIN(rowid)",
     )?;
-    let mut rows = statement.query([chat])?;
+    let mut rows = statement.query([chat, ME])?;
     let mut reactions: HashMap<String, Vec<Reaction>> = HashMap::new();
 
     while let Some(row) = rows.next()? {
         let reaction = Reaction {
             emoji: row.get(1)?,
             count: row.get(2)?,
+            is_mine: row.get(3)?,
         };
 
         reactions.entry(row.get(0)?).or_default().push(reaction);

@@ -1,20 +1,35 @@
 mod avatars;
+mod deletion;
+mod draft;
 mod expiry;
 mod filter;
+mod forward;
+mod group;
 mod history;
+mod layers;
+mod message_menu;
 mod panel;
 mod photos;
 mod search;
+mod selection;
 mod stickers;
 mod toast;
 
 pub use avatars::Avatar;
+pub use deletion::DeletionMessage;
+pub use draft::{Draft, Purpose};
 pub use filter::Filter;
+pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
+pub use layers::{Dialog, Layer, Menu, open_menu};
+#[cfg(test)]
+pub use message_menu::tests::message as made_up_message;
+pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use panel::Panel;
 pub use photos::Photo;
 pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
 #[cfg(test)]
 pub use search::ScrollToFound;
+pub use selection::{Selection, SelectionMessage};
 pub use stickers::Sticker;
 pub use toast::Toast;
 
@@ -26,17 +41,18 @@ use std::time::Instant;
 use iced::keyboard::{self, Key, Modifiers, key};
 use iced::widget::{operation, qr_code, scrollable, text_editor};
 use iced::theme::Mode;
-use iced::{Event, Size, Subscription, Task, Theme, clipboard, event, stream, system, window};
+use iced::{Event, Point, Size, Subscription, Task, Theme, event, stream, system, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
+use self::deletion::PendingDeletion;
 use self::history::HistoryRequests;
 
 use crate::notification;
-use crate::store::{self, Chat, Hit, Store, THEME};
+use crate::store::{self, Chat, Hit, PinnedMessage, Store, THEME};
 use crate::view::style;
 use crate::view::wallpaper::Pattern;
-use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Incoming, Update};
+use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Group, Incoming, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
 pub const COMPOSER: &str = "composer";
@@ -57,6 +73,10 @@ pub struct App {
     pub screen: Screen,
     pub connection: Connection,
     pub toast: Option<Toast>,
+    pub layer: Option<Layer>,
+    pending_deletion: Option<PendingDeletion>,
+    // the keys that are held down
+    modifiers: Modifiers,
 
     pub chats: Vec<Chat>,
     pub search: Search,
@@ -66,7 +86,7 @@ pub struct App {
     pub filter: Filter,
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
-    drafts: HashMap<String, text_editor::Content>,
+    drafts: HashMap<String, Draft>,
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
     /// by message id, only for the open chat
@@ -115,6 +135,14 @@ pub struct OpenChat {
     pub until: Option<i64>,
     /// false while the newest message is out of sight, then nothing counts as read
     pub sees_newest: bool,
+    // newest pin first
+    pub pinned: Vec<PinnedMessage>,
+    // counts the clicks on the bar of pinned messages
+    pub shown_pin: usize,
+    // none when no marks can be set
+    pub selection: Option<Selection>,
+    // none for one person, and until the server answered
+    pub group: Option<Group>,
     /// the list has not moved to the found message yet, its position means nothing
     is_jumping: bool,
 }
@@ -129,7 +157,7 @@ pub enum Message {
     WallpaperDrawn(Pattern),
 
     Search(String),
-    FocusSearch,
+    Focus(&'static str),
     ShowChatSearch,
     HidePanel,
     SearchChat(String),
@@ -138,6 +166,7 @@ pub enum Message {
     /// chat and message id
     OpenHit(String, String),
     HideTint(String),
+    ShowPinned,
     Escape,
     Filter(Filter),
     ShowAllChats,
@@ -154,7 +183,19 @@ pub enum Message {
     /// id of the request, the phone took too long
     HistoryUnanswered(String),
 
+    OpenMenu(Menu, Point),
+    CloseLayer,
+    ModifiersChanged(Modifiers),
+    // the id of a message in the open chat
+    Act(String, MessageAction),
+    Select(SelectionMessage),
+    Delete(DeletionMessage),
+    Forward(ForwardMessage),
+    GroupLoaded(String, Result<Group, String>),
+    Toast(String),
+
     Edit(text_editor::Action),
+    StopAnswering,
     Send,
     PickImage,
     ImagePicked(Option<PathBuf>),
@@ -173,7 +214,6 @@ pub enum Message {
     AvatarFetched(String, Result<FetchedAvatar, String>),
     RetryAvatar(String),
     OpenImage(PathBuf),
-    Copy(String),
 
     /// refresh from the store, show the error if there is one
     Finished(Result<(), String>),
@@ -192,6 +232,9 @@ impl App {
             screen: Screen::Waiting,
             connection: Connection::Connecting,
             toast: None,
+            layer: None,
+            pending_deletion: None,
+            modifiers: Modifiers::default(),
             chats: Vec::new(),
             search: Search::default(),
             panel: None,
@@ -303,12 +346,6 @@ impl App {
         Task::future(draw).and_then(|pattern| Task::done(Message::WallpaperDrawn(pattern)))
     }
 
-    pub fn draft(&self) -> Option<&text_editor::Content> {
-        let chat = self.open_chat.as_ref()?;
-
-        self.drafts.get(&chat.id)
-    }
-
     pub fn is_online(&self) -> bool {
         matches!(self.connection, Connection::Online | Connection::Syncing)
     }
@@ -342,7 +379,7 @@ impl App {
             }
 
             Message::Search(text) => return self.search_all(text),
-            Message::FocusSearch => return operation::focus(SEARCH),
+            Message::Focus(field) => return operation::focus(field),
             Message::ShowChatSearch => return self.show_chat_search(),
             Message::HidePanel => self.panel = None,
             Message::SearchChat(text) => return self.search_chat(text),
@@ -350,6 +387,7 @@ impl App {
             Message::OpenHit(chat, id) => {
                 return Task::batch([self.open_hit(chat, id), self.request_missing_history()]);
             }
+            Message::ShowPinned => return self.show_pinned(),
             Message::HideTint(id) => self.hide_tint(&id),
             Message::Escape => self.step_back(),
             Message::Filter(filter) => {
@@ -387,6 +425,8 @@ impl App {
                 self.open_chat = None;
                 self.search = Search::default();
                 self.panel = None;
+                self.layer = None;
+                self.pending_deletion = None;
                 self.drafts.clear();
                 self.stickers.clear();
                 self.photos.clear();
@@ -396,17 +436,28 @@ impl App {
                 self.history_requests = HistoryRequests::default();
                 self.command(Command::LinkAgain);
             }
-            Message::CheckToast(now) => self.hide_old_toast(now),
+            Message::CheckToast(now) => {
+                self.hide_old_toast(now);
+
+                return self.delete_when_due(now);
+            }
             Message::RemoveExpired => self.remove_expired(),
             Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
 
-            Message::Edit(action) => {
-                if let Some(chat) = &self.open_chat
-                    && let Some(draft) = self.drafts.get_mut(&chat.id)
-                {
-                    draft.perform(action);
-                }
+            Message::OpenMenu(menu, at) => self.open_menu(menu, at),
+            Message::CloseLayer => self.layer = None,
+            Message::ModifiersChanged(modifiers) => self.modifiers = modifiers,
+            Message::Act(id, action) => return self.act_on_message(id, action),
+            Message::Select(message) => return self.update_selection(message),
+            Message::Delete(message) => return self.update_deletion(message),
+            Message::Forward(message) => return self.update_forward(message),
+            Message::GroupLoaded(id, result) => self.finish_group_load(&id, result),
+            Message::Toast(text) => self.show_toast(text),
+
+            Message::StopAnswering => {
+                self.stop_answering();
             }
+            Message::Edit(action) => self.change_draft(action),
             Message::Send => return self.send_draft(),
             Message::PickImage => return Task::perform(pick_image(), Message::ImagePicked),
             Message::ImagePicked(Some(path)) => return self.send_picture(path),
@@ -429,11 +480,6 @@ impl App {
                 if let Err(error) = open::that_detached(path) {
                     self.show_toast(format!("Could not open the photo: {error}"));
                 }
-            }
-            Message::Copy(text) => {
-                self.show_toast("Message copied.");
-
-                return clipboard::write(text);
             }
 
             Message::Finished(result) => {
@@ -476,6 +522,7 @@ impl App {
 
                 return Task::batch([
                     self.mark_open_chat_read(),
+                    self.load_open_group(),
                     self.fetch_waiting_avatars(),
                     self.request_missing_history(),
                 ]);
@@ -567,7 +614,11 @@ impl App {
             return operation::focus(COMPOSER);
         }
 
-        Task::batch([self.show_newest(), operation::focus(COMPOSER)])
+        Task::batch([
+            self.show_newest(),
+            self.load_open_group(),
+            operation::focus(COMPOSER),
+        ])
     }
 
     fn show_newest(&mut self) -> Task<Message> {
@@ -616,21 +667,23 @@ impl App {
             return false;
         }
 
-        let Some(chat) = self.chats.iter().find(|chat| chat.id == id) else {
-            return false;
-        };
-
+        // the name follows with the messages, someone from a group can have no chat yet
         self.open_chat = Some(OpenChat {
-            id: chat.id.clone(),
-            name: chat.name.clone(),
-            is_group: chat.is_group(),
+            id: String::from(id),
+            name: String::new(),
+            is_group: id.ends_with("@g.us"),
             messages: Vec::new(),
             has_older: false,
             limit: PAGE_SIZE,
             until: None,
             sees_newest: true,
+            pinned: Vec::new(),
+            shown_pin: 0,
+            selection: None,
+            group: None,
             is_jumping: false,
         });
+        self.layer = None;
         self.stickers.clear();
         self.photos.clear();
         self.panel = None;
@@ -648,6 +701,8 @@ impl App {
 
     fn reload_from_store(&mut self) -> rusqlite::Result<()> {
         self.chats = self.store.chats()?;
+
+        self.reload_panel()?;
 
         let Some(open) = &mut self.open_chat else {
             return Ok(());
@@ -667,6 +722,12 @@ impl App {
         open.name = self.store.chat_name(&open.id)?;
         open.messages = self.store.messages(&open.id, open.limit, open.until)?;
         open.has_older = open.messages.len() == open.limit as usize;
+
+        open.pinned = self.store.pinned_messages(&open.id)?;
+
+        if let Some(deletion) = &self.pending_deletion {
+            open.messages.retain(|message| !deletion.hides(&open.id, &message.id));
+        }
 
         // nothing on screen can stop a sticker whose message is no longer in the list
         let messages = &open.messages;
@@ -699,42 +760,6 @@ impl App {
         let mark = whatsapp::mark_read(client.clone(), self.store.clone(), chat.id.clone());
 
         Task::perform(mark, Message::Finished)
-    }
-
-    fn send_draft(&mut self) -> Task<Message> {
-        if !self.is_online() {
-            self.show_toast("You are offline, the message was not sent.");
-
-            return Task::none();
-        }
-
-        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
-            return Task::none();
-        };
-
-        let timer_wait = self.timer_wait();
-
-        let Some(draft) = self.drafts.get_mut(&chat.id) else {
-            return Task::none();
-        };
-
-        let text = draft.text().trim().to_string();
-
-        if text.is_empty() {
-            return Task::none();
-        }
-
-        *draft = text_editor::Content::new();
-
-        let send = whatsapp::send_text(
-            client.clone(),
-            self.store.clone(),
-            chat.id.clone(),
-            text,
-            timer_wait,
-        );
-
-        self.start_send(send)
     }
 
     fn send_picture(&mut self, path: PathBuf) -> Task<Message> {
@@ -792,6 +817,10 @@ impl App {
 }
 
 fn read_shortcut(event: keyboard::Event) -> Option<Message> {
+    if let keyboard::Event::ModifiersChanged(modifiers) = event {
+        return Some(Message::ModifiersChanged(modifiers));
+    }
+
     let keyboard::Event::KeyPressed {
         key,
         physical_key,

@@ -1,0 +1,101 @@
+use rusqlite::{OptionalExtension, Result};
+
+use super::super::Store;
+use super::{Kind, Media, Status};
+
+// what it takes to point whatsapp at a message
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    pub id: String,
+    // the id the chat had when the message came, a private one or a phone number
+    pub address: String,
+    // ME for one that was sent from here
+    pub sender: String,
+    pub from_me: bool,
+    pub sent_at: i64,
+}
+
+// everything that is needed to send a message once more
+#[derive(Debug, Clone, PartialEq)]
+pub struct Original {
+    pub target: Target,
+    pub text: String,
+    pub kind: Kind,
+    pub status: Status,
+    pub is_edited: bool,
+    // none for a message from an earlier version
+    pub proto: Option<Vec<u8>>,
+    pub media: Option<Media>,
+    pub media_path: Option<String>,
+}
+
+impl Store {
+    pub fn original(&self, chat: &str, id: &str) -> Result<Option<Original>> {
+        self.lock()
+            .query_row(
+                "SELECT address, sender, from_me, sent_at, text, kind, status, edited, proto,
+                        image, media_width, media_height, image_path
+                 FROM messages WHERE chat = ?1 AND id = ?2",
+                [chat, id],
+                |row| {
+                    let kind = Kind::from_number(row.get(5)?);
+
+                    let media = Media {
+                        proto: row.get(9)?,
+                        width: row.get(10)?,
+                        height: row.get(11)?,
+                    };
+
+                    Ok(Original {
+                        target: Target {
+                            id: id.to_string(),
+                            address: row.get(0)?,
+                            sender: row.get(1)?,
+                            from_me: row.get(2)?,
+                            sent_at: row.get(3)?,
+                        },
+                        text: row.get(4)?,
+                        kind,
+                        status: Status::from_number(row.get(6)?),
+                        is_edited: row.get(7)?,
+                        proto: row.get(8)?,
+                        media: (kind != Kind::Text).then_some(media),
+                        media_path: row.get(12)?,
+                    })
+                },
+            )
+            .optional()
+    }
+}
+
+// a message that stands above the chat for a while
+#[derive(Debug, Clone, PartialEq)]
+pub struct PinnedMessage {
+    pub id: String,
+    pub text: String,
+    pub kind: Kind,
+}
+
+impl Store {
+    // the one that stays longest first
+    pub fn pinned_messages(&self, chat: &str) -> Result<Vec<PinnedMessage>> {
+        let connection = self.lock();
+        let now = chrono::Utc::now().timestamp();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT id, text, kind FROM messages
+             WHERE chat = ?1 AND pinned_until > ?2
+             ORDER BY pinned_until DESC, rowid DESC",
+        )?;
+
+        let pinned = statement.query_map(rusqlite::params![chat, now], |row| {
+            Ok(PinnedMessage {
+                id: row.get(0)?,
+                text: row.get(1)?,
+                kind: Kind::from_number(row.get(2)?),
+            })
+        })?;
+
+        pinned.collect()
+    }
+}

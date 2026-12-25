@@ -1,17 +1,25 @@
 mod avatar;
 mod content;
 mod events;
+mod forward;
+mod group;
 mod history;
 mod media;
+mod message;
 mod send;
 mod session;
 mod timer;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
-pub use content::{notice, preview};
+pub use content::{notice, preview, quote_text};
+pub use forward::{Forward, forward};
+#[cfg(test)]
+pub use group::Member;
+pub use group::{Group, load_group};
 pub use history::request_history;
 pub use media::download_media;
-pub use send::{mark_read, send_image, send_text};
+pub use message::{MessageChange, PinDuration};
+pub use send::{MessagePlace, TextToSend, mark_read, send_image, send_text};
 pub use session::run;
 
 use std::sync::Arc;

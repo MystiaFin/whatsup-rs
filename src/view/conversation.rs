@@ -1,7 +1,8 @@
 use iced::keyboard::{Key, key};
 use iced::widget::text_editor::{Binding, KeyPress, Status as EditorStatus};
 use iced::widget::{
-    Space, button, center, column, container, keyed_column, row, scrollable, stack, text, text_editor,
+    Space, button, center, column, container, keyed_column, mouse_area, row, scrollable, stack,
+    text, text_editor,
 };
 use iced::{Alignment, Center, Element, Fill, Padding, padding};
 
@@ -9,11 +10,15 @@ use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::wallpaper::wallpaper;
-use super::{bubble, style, time};
+use super::quote::quote;
+use super::selection::{self, selectable};
+use super::{bubble, pinned, style, time};
 use crate::app::{
-    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, OpenChat, is_chat_search,
+    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction, OpenChat, Purpose,
+    can_be_answered, is_chat_search,
 };
-use crate::store::Kind;
+use crate::store::{self, Kind};
+use crate::whatsapp::Group;
 
 const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 40.0;
@@ -41,20 +46,31 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .style(style::fill(|colors| colors.chat))
             .into(),
     };
-    let body = stack![background, column![messages, composer(app)]];
+    let bottom = if chat.selection.is_some() {
+        selection::bar(app)
+    } else {
+        composer(app)
+    };
+    let body = stack![background, column![messages, bottom]];
 
-    column![header(app, chat), body].into()
+    column![header(app, chat), pinned::bar(chat), body].into()
 }
 
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
-    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
+    let mut names = column![ellipsis(chat.name.as_str(), 16.0, |colors| colors.text)];
+
+    if let Some(group) = &chat.group {
+        let members = ellipsis(member_names(group), 13.0, |colors| colors.secondary);
+
+        names = names.push(members);
+    }
 
     let search = button(icon(Icon::Search, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
         .on_press(Message::ShowChatSearch);
 
-    let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name, search]
+    let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), names.spacing(1), search]
         .spacing(14)
         .align_y(Center);
 
@@ -63,6 +79,26 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .padding([0, 16])
         .align_y(Center)
         .into()
+}
+
+// me last, as everywhere else
+fn member_names(group: &Group) -> String {
+    let mut names = Vec::new();
+    let mut has_me = false;
+
+    for member in &group.members {
+        if member.is_me {
+            has_me = true;
+        } else {
+            names.push(member.name.as_str());
+        }
+    }
+
+    if has_me {
+        names.push("You");
+    }
+
+    names.join(", ")
 }
 
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
@@ -99,9 +135,21 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         } else {
             BUBBLE_GAP
         };
-        let bubble = bubble::view(app, message, chat.is_group, is_first);
+        let bubble = bubble::view(app, chat, message, is_first);
+        let selected_rows = chat.selection.as_ref().map(|selection| &selection.rows);
+        let is_selected = selected_rows.is_some_and(|rows| rows.contains(&message.row));
+
+        let bubble = if selected_rows.is_some() {
+            selectable(message, is_selected, bubble)
+        } else {
+            answers_on_double_click(message, bubble)
+        };
 
         let mut row = container(bubble).padding(padding::top(gap));
+
+        if is_selected {
+            row = row.style(style::found);
+        }
 
         if app.found.as_deref() == Some(message.id.as_str()) {
             row = row.id(FOUND_MESSAGE).style(style::found);
@@ -140,6 +188,19 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .into()
 }
 
+fn answers_on_double_click<'a>(
+    message: &store::Message,
+    bubble: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let mut area = mouse_area(bubble);
+
+    if can_be_answered(message) {
+        area = area.on_double_click(Message::Act(message.id.clone(), MessageAction::Reply));
+    }
+
+    area.into()
+}
+
 fn newest_button() -> Element<'static, Message> {
     let button = button(icon(Icon::Down, 24.0, |colors| colors.secondary))
         .padding(8)
@@ -170,14 +231,14 @@ fn composer(app: &App) -> Element<'_, Message> {
     };
 
     let online = app.is_online();
-    let has_text = !draft.text().trim().is_empty();
+    let has_text = !draft.content.text().trim().is_empty();
 
     let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
         .on_press_maybe(online.then_some(Message::PickImage));
 
-    let input = text_editor(draft)
+    let input = text_editor(&draft.content)
         .id(COMPOSER)
         .placeholder("Type a message")
         .on_action(Message::Edit)
@@ -199,13 +260,43 @@ fn composer(app: &App) -> Element<'_, Message> {
         line = line.push(container(send).padding([2, 0]));
     }
 
-    let pill = container(line)
+    let content = column![purpose_box(&draft.purpose), line];
+
+    let pill = container(content)
         .padding(Padding::new(6.0).left(8).right(10))
         .style(style::composer);
 
     container(pill)
         .padding(Padding::new(12.0).top(4))
         .into()
+}
+
+// what the text is for, above the field
+fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
+    let content: Element<'_, Message> = match purpose {
+        Purpose::NewMessage => return None,
+        Purpose::Answer(answer) => {
+            quote(&answer.sender_name, answer.from_me, &answer.text)
+        }
+        Purpose::Edit { .. } => row![
+            icon(Icon::Edit, 18.0, |colors| colors.accent),
+            text("Edit message").size(14).font(style::MEDIUM)
+        ]
+        .spacing(10)
+        .align_y(Center)
+        .into(),
+    };
+
+    let stop = button(icon(Icon::Close, 20.0, |colors| colors.secondary))
+        .padding(8)
+        .style(style::round_button)
+        .on_press(Message::StopAnswering);
+
+    let line = row![container(content).width(Fill), stop]
+        .spacing(8)
+        .align_y(Center);
+
+    Some(container(line).padding(Padding::new(6.0).bottom(8)).into())
 }
 
 /// Enter sends, shift+enter starts a new line.

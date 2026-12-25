@@ -1,0 +1,76 @@
+use iced::Element;
+
+use super::dialog::{self, Choice};
+use super::{forward, message_menu, popup};
+use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageAction};
+
+// none when the message it belongs to is gone
+pub fn view<'a>(app: &'a App, layer: &'a Layer) -> Option<Element<'a, Message>> {
+    match layer {
+        Layer::Menu { menu, at } => Some(popup::view(menu_content(app, menu)?, *at)),
+        Layer::Dialog(dialog) => Some(dialog::view(dialog_content(app, dialog))),
+    }
+}
+
+fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<Element<'a, Message>> {
+    let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
+
+    let content = match menu {
+        Menu::Message(id) => message_menu::view(app.message(id)?, is_group),
+        Menu::React(id) => message_menu::emoji_bar(app.message(id)?),
+        Menu::PinTime(id) => message_menu::pin_times(id),
+        Menu::Reactors { id, reactors } => message_menu::reactors(app, id, reactors),
+    };
+
+    Some(content)
+}
+
+fn dialog_content<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
+    match dialog {
+        Dialog::Delete(ids) => delete_question(app, ids),
+        Dialog::ReportMessage(id) => report_question(id),
+        Dialog::Forward(forward) => forward::view(app, forward),
+    }
+}
+
+fn delete_question<'a>(app: &App, ids: &[String]) -> Element<'a, Message> {
+    let words = match ids.len() {
+        1 => String::from("Delete message?"),
+        count => format!("Delete {count} messages?"),
+    };
+    let mut choices = Vec::new();
+
+    if app.can_delete_for_everyone(ids) {
+        choices.push(Choice {
+            label: "Delete for everyone",
+            message: Message::Delete(DeletionMessage::ForEveryone(ids.to_vec())),
+            is_dangerous: true,
+        });
+    }
+
+    choices.push(Choice {
+        label: "Delete for me",
+        message: Message::Delete(DeletionMessage::ForMe(ids.to_vec())),
+        is_dangerous: true,
+    });
+
+    dialog::question(
+        words,
+        "Deleting for me takes it away from this app and your phone only.",
+        choices,
+    )
+}
+
+fn report_question<'a>(id: &str) -> Element<'a, Message> {
+    let report = Choice {
+        label: "Report",
+        message: Message::Act(String::from(id), MessageAction::Report),
+        is_dangerous: true,
+    };
+
+    dialog::question(
+        String::from("Report this message to WhatsApp?"),
+        "The message is sent to WhatsApp. The person who wrote it will not be told.",
+        vec![report],
+    )
+}

@@ -1,0 +1,94 @@
+use iced::widget::{Column, button, checkbox, column, container, row, scrollable, text, text_input};
+use iced::{Center, Element, Fill};
+
+use super::avatar::avatar;
+use super::ellipsis::ellipsis;
+use super::icon::{Icon, icon};
+use super::{dialog, search, style};
+use crate::app::{App, ForwardDialog, ForwardMessage, MOST_CHATS, Message};
+use crate::store::Chat;
+
+pub const FORWARD_SEARCH: &str = "forward search";
+
+const LIST_HEIGHT: f32 = 340.0;
+const AVATAR_SIZE: f32 = 40.0;
+
+pub fn view<'a>(app: &'a App, forward: &'a ForwardDialog) -> Element<'a, Message> {
+    let title = match forward.ids.len() {
+        1 => String::from("Forward message to"),
+        count => format!("Forward {count} messages to"),
+    };
+    let title = text(title).size(19).font(style::MEDIUM);
+
+    let field = search::field(
+        FORWARD_SEARCH,
+        &forward.search,
+        Message::Focus(FORWARD_SEARCH),
+        |text| Message::Forward(ForwardMessage::Search(text)),
+    );
+
+    let mut chats = Column::new();
+
+    for chat in &app.chats {
+        if forward.shows(chat) {
+            chats = chats.push(chat_row(app, forward, chat));
+        }
+    }
+
+    let chats = scrollable(chats)
+        .direction(style::scrollbar_of(6.0))
+        .height(LIST_HEIGHT)
+        .style(style::hidden_scrollbar);
+
+    let mut content = column![title, field, chats].spacing(14);
+
+    if forward.to_chats.len() == MOST_CHATS {
+        let limit = text(format!("You can forward to {MOST_CHATS} chats at a time"))
+            .size(13)
+            .style(style::ink(|colors| colors.secondary));
+
+        content = content.push(limit);
+    }
+
+    content.push(send_line(forward)).into()
+}
+
+fn send_line(forward: &ForwardDialog) -> Element<'_, Message> {
+    if forward.to_chats.is_empty() {
+        return container(dialog::cancel()).align_right(Fill).into();
+    }
+
+    let note = text_input("Add a message", &forward.note)
+        .on_input(|text| Message::Forward(ForwardMessage::Note(text)))
+        .on_submit(Message::Forward(ForwardMessage::Send))
+        .size(15)
+        .style(style::search_input);
+    let note = container(note)
+        .padding([2, 12])
+        .width(Fill)
+        .style(style::search_field);
+
+    let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
+        .padding(10)
+        .style(style::accent_button)
+        .on_press(Message::Forward(ForwardMessage::Send));
+
+    row![note, send].spacing(10).align_y(Center).into()
+}
+
+fn chat_row<'a>(app: &'a App, forward: &ForwardDialog, chat: &'a Chat) -> Element<'a, Message> {
+    let is_chosen = forward.to_chats.contains(&chat.id);
+    let mark = checkbox(is_chosen).size(18).style(style::check_mark);
+    let name = ellipsis(chat.name.as_str(), 15.0, |colors| colors.text);
+
+    let line = row![mark, avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name]
+        .spacing(14)
+        .align_y(Center);
+
+    button(line)
+        .width(Fill)
+        .padding([7, 8])
+        .style(style::menu_entry)
+        .on_press(Message::Forward(ForwardMessage::Toggle(chat.id.clone())))
+        .into()
+}

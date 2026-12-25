@@ -20,6 +20,13 @@ pub fn clock(seconds: i64) -> String {
         .unwrap_or_default()
 }
 
+// the day and the time, for lists of what happened when
+pub fn full_label(seconds: i64) -> String {
+    let day = day_label(day_of(seconds), today());
+
+    format!("{day} at {}", clock(seconds))
+}
+
 /// Clock time for today, the day for anything older.
 pub fn list_label(seconds: i64) -> String {
     local(seconds)

@@ -2,7 +2,7 @@ use whatsapp_rust::prelude::{Jid, MessageExt, ProtoMessage, wa};
 
 use crate::store::{Kind, NewMessage, Quote};
 
-use super::{Content, Shown, Timer, preview, read, to_seconds};
+use super::{Content, Shown, Timer, quote_text, read, to_seconds};
 
 // the part of a stored message that comes from its content
 pub fn to_store(message: &wa::Message, shown: Shown, sent_at: i64) -> NewMessage {
@@ -55,7 +55,7 @@ fn read_quote(message: &wa::Message) -> Option<Quote> {
     let quoted = context.quoted_message.as_option()?;
 
     let text = match read(quoted) {
-        Content::Show(shown) => String::from(preview(&shown.text, shown.kind)),
+        Content::Show(shown) => quote_text(&shown.text, shown.kind),
         _ => String::new(),
     };
 

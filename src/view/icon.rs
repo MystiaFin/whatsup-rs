@@ -21,26 +21,41 @@ pub enum Icon {
     Archive,
     Back,
     Blocked,
+    Bubble,
     Chats,
     Clip,
     Clock,
     Close,
+    Copy,
+    Delete,
     Down,
+    Edit,
     Failed,
+    Forward,
     Group,
+    Info,
     Moon,
     Muted,
     Photo,
     Pin,
+    PinLine,
+    Reply,
+    Report,
+    Save,
     Search,
+    Select,
     Send,
+    Smile,
     Star,
+    StarLine,
     Sticker,
     Sun,
     TailIn,
     TailOut,
     Tick,
     Ticks,
+    Unpin,
+    Unstar,
 }
 
 impl Icon {
@@ -127,6 +142,66 @@ impl Icon {
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='4'/>
                  <path d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4'/>"
+            ),
+            Icon::Bubble => outline!(
+                "0 0 24 24",
+                "<path d='M5 5h14a1.5 1.5 0 0 1 1.5 1.500v9a1.5 1.5 0 0 1-1.5 1.500H9.500L5.5 20.500V17H5a1.5 1.5 0 0 1-1.5-1.500v-9A1.5 1.5 0 0 1 5 5z'/>"
+            ),
+            Icon::Copy => outline!(
+                "0 0 24 24",
+                "<rect x='8.5' y='4' width='11' height='13' rx='2'/><path d='M15.5 20h-9a2 2 0 0 1-2-2V7.5'/>"
+            ),
+            Icon::Delete => outline!(
+                "0 0 24 24",
+                "<path d='M4.5 7h15M9.5 7V4.500h5V7M6.5 7l.8 12a1.2 1.2 0 0 0 1.2 1h7a1.2 1.2 0 0 0 1.2-1l.8-12M10.2 10.500v6M13.8 10.500v6'/>"
+            ),
+            Icon::Edit => outline!(
+                "0 0 24 24",
+                "<path d='M5 19l.8-3.700L15.5 5.600a1.5 1.5 0 0 1 2.1 0l.8.8a1.5 1.5 0 0 1 0 2.100L8.7 18.200zM13.8 7.300l2.9 2.9'/>"
+            ),
+            Icon::Forward => outline!(
+                "0 0 24 24",
+                "<path d='M13 6l6.5 6-6.5 6v-3.500c-4 0-6.8 1-8.8 3.5.6-4.5 3.3-8 8.8-8.500z'/>"
+            ),
+            Icon::Info => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/><path d='M12 11v5M12 8v.1'/>"
+            ),
+            Icon::PinLine => outline!(
+                "0 0 24 24",
+                "<path d='M8.5 4h7v1.500l-1 .8v5l2.5 2.700v1.500H7V14l2.5-2.700v-5l-1-.8zM12 15.500V21'/>"
+            ),
+            Icon::Reply => outline!(
+                "0 0 24 24",
+                "<path d='M11 6l-6.5 6 6.5 6v-3.500c4 0 6.8 1 8.8 3.5-.6-4.5-3.3-8-8.8-8.500z'/>"
+            ),
+            Icon::Report => outline!(
+                "0 0 24 24",
+                "<path d='M7 13V4.500h9.500a1.5 1.5 0 0 1 1.5 1.200l1.2 5.500a1.5 1.5 0 0 1-1.5 1.800H13.500l.7 4.200a1.7 1.7 0 0 1-3 1.400L7 13zM7 4.500H4.500V13H7'/>"
+            ),
+            Icon::Save => outline!(
+                "0 0 24 24",
+                "<path d='M12 4.500v10M7.8 10.500l4.2 4.2 4.2-4.200M5 19h14'/>"
+            ),
+            Icon::Select => outline!(
+                "0 0 24 24",
+                "<rect x='4.5' y='4.5' width='15' height='15' rx='3'/><path d='M8.3 12.200l2.6 2.6 5-5.5'/>"
+            ),
+            Icon::Smile => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/><path d='M8.5 14c1.7 2.6 5.3 2.6 7 0M9.2 9.500v.4M14.8 9.500v.4'/>"
+            ),
+            Icon::StarLine => outline!(
+                "0 0 24 24",
+                "<path d='M12 3.500l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.900L3.5 9.700l5.9-.8z'/>"
+            ),
+            Icon::Unpin => outline!(
+                "0 0 24 24",
+                "<path d='M8.5 4h7v1.500l-1 .8v5l2.5 2.700v1.500H7V14l2.5-2.700v-5l-1-.8zM12 15.500V21M4.5 4l15 16'/>"
+            ),
+            Icon::Unstar => outline!(
+                "0 0 24 24",
+                "<path d='M12 3.500l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.900L3.5 9.700l5.9-.8zM4 4l16 16'/>"
             ),
             Icon::TailIn => {
                 "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'>

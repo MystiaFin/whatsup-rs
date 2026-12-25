@@ -8,14 +8,18 @@ use super::super::time;
 use crate::app::Message;
 use crate::store::{self, Status};
 
-const STAR_SIZE: f32 = 12.0;
+const MARK_SIZE: f32 = 12.0;
 
 // the time, with everything that stands next to it
 pub fn footer(message: &store::Message, pick: Pick) -> Element<'_, Message> {
     let mut line = row![].spacing(3).align_y(Center);
 
+    if message.is_pinned {
+        line = line.push(icon(Icon::Pin, MARK_SIZE, pick));
+    }
+
     if message.is_starred {
-        line = line.push(icon(Icon::Star, STAR_SIZE, pick));
+        line = line.push(icon(Icon::Star, MARK_SIZE, pick));
     }
 
     let label = text(time_label(message))
@@ -35,10 +39,11 @@ pub fn footer(message: &store::Message, pick: Pick) -> Element<'_, Message> {
 // so the icons are held open by letters
 pub fn reserve_room(message: &store::Message) -> String {
     let star = if message.is_starred { "mm" } else { "" };
+    let pin = if message.is_pinned { "mm" } else { "" };
     let ticks = if message.from_me { "mm" } else { "" };
     let label = time_label(message).replace(' ', "\u{a0}");
 
-    format!("{star}{label}{ticks}")
+    format!("{pin}{star}{label}{ticks}")
 }
 
 fn time_label(message: &store::Message) -> String {

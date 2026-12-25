@@ -14,9 +14,12 @@ mod settings;
 pub use avatars::SavedAvatar;
 pub use chats::{Chat, LastMessage};
 pub use gaps::HistoryAnchor;
-pub use messages::{DELETED, Kind, ME, Media, Message, NewMessage, Quote, Status};
-pub use reactions::Reaction;
-pub use receipts::Seen;
+pub use messages::{
+    DELETED, Kind, ME, Media, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
+    Status, Target,
+};
+pub use reactions::{Reaction, Reactor};
+pub use receipts::{Receiver, Seen};
 pub use search::Hit;
 pub use settings::{RESYNC_CHATS, THEME};
 

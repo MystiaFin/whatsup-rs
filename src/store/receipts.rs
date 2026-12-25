@@ -1,7 +1,7 @@
 use rusqlite::{Result, params};
 
 use super::Store;
-use super::contacts::resolve_id;
+use super::contacts::{choose_name, resolve_id};
 
 /// What someone did with my message, and when, in unix seconds.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -9,6 +9,14 @@ pub struct Seen {
     pub delivered_at: Option<i64>,
     pub read_at: Option<i64>,
     pub played_at: Option<i64>,
+}
+
+// one person who got my message
+#[derive(Debug, Clone, PartialEq)]
+pub struct Receiver {
+    pub id: String,
+    pub name: String,
+    pub seen: Seen,
 }
 
 impl Store {
@@ -37,5 +45,33 @@ impl Store {
         )?;
 
         Ok(())
+    }
+
+    // the last one who read it first
+    pub fn receivers(&self, chat: &str, message: &str) -> Result<Vec<Receiver>> {
+        let connection = self.lock();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT r.sender, p.full_name, p.push_name, r.delivered_at, r.read_at, r.played_at
+             FROM receipts r LEFT JOIN contacts p ON p.id = r.sender
+             WHERE r.chat = ?1 AND r.message = ?2
+             ORDER BY r.read_at DESC, r.delivered_at DESC",
+        )?;
+
+        let receivers = statement.query_map([chat, message], |row| {
+            let id: String = row.get(0)?;
+
+            Ok(Receiver {
+                name: choose_name(&id, None, row.get(1)?, row.get(2)?),
+                id,
+                seen: Seen {
+                    delivered_at: row.get(3)?,
+                    read_at: row.get(4)?,
+                    played_at: row.get(5)?,
+                },
+            })
+        })?;
+
+        receivers.collect()
     }
 }

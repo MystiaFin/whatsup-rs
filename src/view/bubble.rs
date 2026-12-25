@@ -1,3 +1,4 @@
+mod actions;
 mod footer;
 mod reactions;
 
@@ -5,23 +6,27 @@ pub use footer::ticks;
 
 use iced::alignment::Horizontal;
 use iced::widget::{
-    Column, Space, button, center, column, container, image, mouse_area, rich_text, row, span,
+    Column, Space, button, center, column, container, image, rich_text, row, span,
     text,
 };
-use iced::{Alignment, Center, Element, Fill, Padding, Pixels, padding};
+use iced::{Alignment, Center, Element, Fill, Padding, Pixels, Shrink, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
+use super::emoji::{EMOJI, split_emojis};
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
+use super::quote::quote;
+use super::stretched::stretched;
 use super::style::{self, Pick};
 use super::{sticker, time};
-use crate::app::{App, Message, Photo};
+use crate::app::{App, Message, OpenChat, Photo};
 use crate::picture::fit_photo;
-use crate::store::{self, Kind};
+use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
 
+use self::actions::{beside, with_menu};
 use self::footer::{footer, reserve_room};
 use self::reactions::with_reactions;
 
@@ -62,31 +67,21 @@ pub fn starts_run(previous: Option<&store::Message>, message: &store::Message) -
 
 pub fn view<'a>(
     app: &'a App,
+    chat: &'a OpenChat,
     message: &'a store::Message,
-    is_group: bool,
     is_first: bool,
 ) -> Element<'a, Message> {
     let is_sticker = matches!(message.kind, Kind::Sticker | Kind::LottieSticker);
     let has_tail = is_first && !is_sticker;
-    let names_sender = is_first && is_group && !message.from_me;
+    let names_sender = is_first && chat.is_group && !message.from_me;
 
     let content = if is_sticker {
         sticker_with_time(app, message)
     } else {
-        framed(app, message, names_sender, has_tail)
+        framed(app, chat, message, names_sender, has_tail)
     };
 
-    // iced text cannot be selected, right click copies the whole message
-    let has_words = !is_sticker && !message.text.is_empty();
-    let copy = has_words.then(|| Message::Copy(message.text.clone()));
-
-    let mut content = mouse_area(content);
-
-    if let Some(copy) = copy {
-        content = content.on_right_press(copy);
-    }
-
-    let content = with_reactions(content.into(), message);
+    let content = with_reactions(with_menu(content, message), message);
 
     let tail: Element<'_, Message> = if has_tail {
         let shape = if message.from_me {
@@ -103,9 +98,11 @@ pub fn view<'a>(
     };
 
     if message.from_me {
-        return container(row![content, tail].spacing(-TAIL_OVERLAP))
+        let bubble = row![content, tail].spacing(-TAIL_OVERLAP);
+
+        return container(row![beside(message), bubble].height(Shrink))
             .width(Fill)
-            .padding([0.0, SIDE_MARGIN])
+            .padding(padding::right(SIDE_MARGIN))
             .align_x(Horizontal::Right)
             .into();
     }
@@ -123,11 +120,12 @@ pub fn view<'a>(
 
     let bubble = row![tail, content].spacing(-TAIL_OVERLAP);
 
-    row![margin, bubble, Space::new().width(SIDE_MARGIN)].into()
+    row![margin, bubble, beside(message)].height(Shrink).into()
 }
 
 fn framed<'a>(
     app: &'a App,
+    chat: &OpenChat,
     message: &'a store::Message,
     names_sender: bool,
     has_tail: bool,
@@ -154,15 +152,6 @@ fn framed<'a>(
     } else {
         (Padding::new(7.0).bottom(5).left(9), Padding::ZERO)
     };
-
-    if names_sender {
-        let name = ellipsis(message.sender_name.as_str(), 12.8, |colors| colors.text)
-            .font(style::MEDIUM)
-            .style(style::person_name(&message.sender_name))
-            .shrink();
-
-        content = content.push(container(name).padding(inset));
-    }
 
     if is_photo {
         let picture = photo(message, photo_state, photo_size);
@@ -192,6 +181,19 @@ fn framed<'a>(
         .align_bottom(Fill);
     let content = container(content).padding(padding::bottom(room_below));
 
+    let content: Element<'_, Message> = match &message.quote {
+        Some(shown_quote) => stretched(quote_button(chat, shown_quote), content).into(),
+        None => content.into(),
+    };
+
+    let content: Element<'_, Message> = if names_sender {
+        let name = container(sender_name(message)).padding(inset);
+
+        stretched(name, content).into()
+    } else {
+        content
+    };
+
     let bubble = container(over(content, time));
 
     let bubble = bubble
@@ -199,6 +201,29 @@ fn framed<'a>(
         .style(style::bubble(message.from_me, has_tail));
 
     with_shadow(bubble)
+}
+
+fn sender_name(message: &store::Message) -> Element<'_, Message> {
+    ellipsis(message.sender_name.as_str(), 12.8, |colors| colors.text)
+        .font(style::MEDIUM)
+        .style(style::person_name(&message.sender_name))
+        .shrink()
+        .into()
+}
+
+// leads to the message that is answered
+fn quote_button<'a>(chat: &OpenChat, shown_quote: &'a ShownQuote) -> Element<'a, Message> {
+    let content = quote(
+        &shown_quote.sender_name,
+        shown_quote.from_me,
+        &shown_quote.text,
+    );
+
+    button(content)
+        .padding(padding::bottom(4))
+        .style(style::bare_button)
+        .on_press(Message::OpenHit(chat.id.clone(), shown_quote.id.clone()))
+        .into()
 }
 
 /// A strip below. The renderer needs a millisecond for each soft shadow.
@@ -240,7 +265,17 @@ fn body(message: &store::Message) -> Element<'_, Message> {
         style::FONT
     };
 
-    let words = rich_text![span(words), reserved]
+    let mut spans = Vec::new();
+
+    for (is_emoji, part) in split_emojis(words) {
+        let part = span(part);
+
+        spans.push(if is_emoji { part.font(EMOJI) } else { part });
+    }
+
+    spans.push(reserved);
+
+    let words = rich_text(spans)
         .on_link_click(iced::never)
         .size(TEXT_SIZE)
         .line_height(Pixels(LINE_HEIGHT))
@@ -335,27 +370,14 @@ fn photo<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Status;
+    use crate::app::made_up_message;
 
     const DAY: i64 = 24 * 60 * 60;
 
     fn message(sender: &str, from_me: bool, sent_at: i64) -> store::Message {
         store::Message {
-            row: 1,
-            id: "A".into(),
-            sender: sender.into(),
-            sender_name: sender.into(),
-            from_me,
-            text: "halo".into(),
-            sent_at,
-            status: Status::Sent,
-            kind: Kind::Text,
-            has_media: false,
-            media_path: None,
-            media_size: None,
-            is_starred: false,
-            is_edited: false,
-            reactions: Vec::new(),
+            sender: String::from(sender),
+            ..made_up_message(from_me, sent_at)
         }
     }
 

@@ -15,6 +15,19 @@ pub fn preview(text: &str, kind: Kind) -> &str {
     }
 }
 
+// what an answer shows of the message it answers, a few lines of it fit
+pub fn quote_text(text: &str, kind: Kind) -> String {
+    const LONGEST: usize = 400;
+
+    let words = match kind {
+        Kind::Text => text,
+        Kind::Photo if !text.is_empty() => text,
+        _ => preview(text, kind),
+    };
+
+    words.chars().take(LONGEST).collect()
+}
+
 // what a bubble says in place of the message, none when the message can be shown
 pub fn notice(kind: Kind) -> Option<&'static str> {
     match kind {

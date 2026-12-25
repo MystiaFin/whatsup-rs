@@ -1,14 +1,41 @@
 use iced::Task;
 use iced::widget::operation;
 
-use super::{App, CHAT_SEARCH, Filter, Message, Search};
+use super::{App, CHAT_SEARCH, Message, Search};
+use crate::store::Receiver;
 
 // what stands to the right of the open chat
 pub enum Panel {
     Search(Search),
+    // who got one of my messages
+    MessageInfo {
+        id: String,
+        receivers: Vec<Receiver>,
+    },
 }
 
 impl App {
+    pub(super) fn show_message_info(&mut self, id: String) {
+        self.panel = Some(Panel::MessageInfo {
+            id,
+            receivers: Vec::new(),
+        });
+        self.reload();
+    }
+
+    // what the panel shows changes with every receipt
+    pub(super) fn reload_panel(&mut self) -> rusqlite::Result<()> {
+        let (Some(chat), Some(panel)) = (&self.open_chat, &mut self.panel) else {
+            return Ok(());
+        };
+
+        if let Panel::MessageInfo { id, receivers } = panel {
+            *receivers = self.store.receivers(&chat.id, id)?;
+        }
+
+        Ok(())
+    }
+
     pub(super) fn show_chat_search(&mut self) -> Task<Message> {
         if self.open_chat.is_none() {
             return Task::none();
@@ -19,27 +46,5 @@ impl App {
         }
 
         operation::focus(CHAT_SEARCH)
-    }
-
-    /// Escape takes back one thing at a time.
-    pub(super) fn step_back(&mut self) {
-        if self.panel.take().is_some() {
-            return;
-        }
-
-        if !self.search.text.is_empty() {
-            self.search = Search::default();
-
-            return;
-        }
-
-        if self.open_chat.take().is_some() {
-            self.stickers.clear();
-            self.photos.clear();
-
-            return;
-        }
-
-        self.filter = Filter::All;
     }
 }

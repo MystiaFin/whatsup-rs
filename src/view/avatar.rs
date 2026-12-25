@@ -6,20 +6,22 @@ use super::style;
 use crate::app::{App, Avatar, Message};
 
 /// A round profile picture, asked for when it is seen for the first time.
-pub fn avatar<'a>(app: &'a App, id: &'a str, name: &'a str, size: f32) -> Element<'a, Message> {
+pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Message> {
     let picture = match app.avatars.get(id) {
         Some(Avatar::Ready(handle)) => image(handle).width(size).height(size).into(),
         _ => placeholder(id, name, size),
     };
 
+    let id = String::from(id);
+
     sensor(picture)
-        .key(id.to_string())
-        .on_show(|_size| Message::ShowAvatar(id.to_string()))
+        .key(id.clone())
+        .on_show(move |_size| Message::ShowAvatar(id.clone()))
         .into()
 }
 
 /// The first letter of a name, or two people for a group.
-fn placeholder<'a>(id: &str, name: &'a str, size: f32) -> Element<'a, Message> {
+fn placeholder<'a>(id: &str, name: &str, size: f32) -> Element<'a, Message> {
     let is_group = id.ends_with("@g.us");
 
     let content: Element<'_, Message> = if is_group {

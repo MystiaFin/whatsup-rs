@@ -1,5 +1,8 @@
 mod add;
 mod change;
+mod target;
+
+pub use target::{Original, PinnedMessage, Target};
 
 use std::path::PathBuf;
 
@@ -9,7 +12,7 @@ use super::Store;
 use super::contacts::choose_name;
 use super::reactions::{Reaction, reactions_in};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     Failed,
     Sending,
@@ -108,6 +111,16 @@ pub struct Quote {
     pub text: String,
 }
 
+// a quote as the UI shows it
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownQuote {
+    pub id: String,
+    pub sender_name: String,
+    // only known while the quoted message is here
+    pub from_me: bool,
+    pub text: String,
+}
+
 /// A message on its way into the store.
 #[derive(Debug, Clone, Default)]
 pub struct NewMessage {
@@ -148,6 +161,9 @@ pub struct Message {
     pub media_size: Option<(u32, u32)>,
     pub is_starred: bool,
     pub is_edited: bool,
+    pub is_pinned: bool,
+    // the message this one answers
+    pub quote: Option<ShownQuote>,
     /// most frequent first
     pub reactions: Vec<Reaction>,
 }
@@ -187,10 +203,16 @@ impl Store {
         let mut statement = connection.prepare_cached(
             "SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
                     m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path,
-                    m.rowid, m.kind, m.media_width, m.media_height, m.starred, m.edited
+                    m.rowid, m.kind, m.media_width, m.media_height, m.starred, m.edited,
+                    m.pinned_until > ?4, m.quote_id, COALESCE(ql.phone, m.quote_sender),
+                    m.quote_text, q.full_name, q.push_name,
+                    COALESCE((SELECT from_me FROM messages
+                              WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0)
              FROM messages m
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
+             LEFT JOIN id_links ql ON ql.lid = m.quote_sender
+             LEFT JOIN contacts q ON q.id = COALESCE(ql.phone, m.quote_sender)
              WHERE m.chat = ?1
                AND (m.sent_at, m.rowid) <= (
                    COALESCE((SELECT sent_at FROM messages WHERE rowid = ?3), 9223372036854775807),
@@ -199,11 +221,28 @@ impl Store {
              LIMIT ?2",
         )?;
 
-        let rows = statement.query_map(params![chat, limit, until], |row| {
+        let now = chrono::Utc::now().timestamp();
+
+        let rows = statement.query_map(params![chat, limit, until, now, ME], |row| {
             let sender: String = row.get(1)?;
             let media_path: Option<String> = row.get(9)?;
             let width: Option<u32> = row.get(12)?;
             let height: Option<u32> = row.get(13)?;
+            let quote_id: Option<String> = row.get(17)?;
+
+            let quote = match quote_id {
+                Some(id) => {
+                    let sender: String = row.get::<_, Option<String>>(18)?.unwrap_or_default();
+
+                    Some(ShownQuote {
+                        id,
+                        from_me: row.get(22)?,
+                        text: row.get::<_, Option<String>>(19)?.unwrap_or_default(),
+                        sender_name: choose_name(&sender, None, row.get(20)?, row.get(21)?),
+                    })
+                }
+                None => None,
+            };
 
             Ok(Message {
                 row: row.get(10)?,
@@ -220,6 +259,8 @@ impl Store {
                 media_size: width.zip(height),
                 is_starred: row.get(14)?,
                 is_edited: row.get(15)?,
+                is_pinned: row.get(16)?,
+                quote,
                 reactions: Vec::new(),
             })
         })?;

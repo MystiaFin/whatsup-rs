@@ -44,13 +44,12 @@ pub fn field<'a>(
         line = line.push(clear);
     }
 
-    let field = container(line)
+    container(line)
         .height(40)
         .padding([0, 8])
         .align_y(Center)
-        .style(style::search_field);
-
-    container(field).padding([0, 20]).into()
+        .style(style::search_field)
+        .into()
 }
 
 /// Looks through the open chat, next to it.
@@ -72,6 +71,7 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
         Message::ShowChatSearch,
         Message::SearchChat,
     );
+    let field = container(field).padding([0, 20]);
 
     let wanted = search.text.trim();
 

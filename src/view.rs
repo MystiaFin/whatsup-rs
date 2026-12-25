@@ -1,18 +1,31 @@
 mod animation;
 mod avatar;
 mod bubble;
+mod click;
 mod conversation;
+mod dialog;
 mod ellipsis;
+mod emoji;
+mod forward;
+mod hover;
 mod icon;
+mod layer;
 mod login;
+mod message_info;
+mod message_menu;
 mod nav;
 mod over;
+mod pinned;
+mod popup;
 mod presence;
 #[cfg(test)]
 mod preview;
+mod quote;
 mod search;
+mod selection;
 mod sidebar;
 mod sticker;
+mod stretched;
 pub mod style;
 mod time;
 mod toast;
@@ -39,6 +52,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let mut layers = stack![screen];
 
+    if let Some(layer) = &app.layer {
+        layers = layers.push(layer::view(app, layer));
+    }
+
     if let Some(toast) = &app.toast {
         layers = layers.push(toast::view(toast));
     }
@@ -60,6 +77,9 @@ fn chats(app: &App) -> Element<'_, Message> {
 
     let panel = container(match panel {
         Panel::Search(search) => search::panel(chat, search),
+        Panel::MessageInfo { receivers, .. } => {
+            message_info::panel(app, receivers, chat.is_group)
+        }
     });
 
     if panel_covers_chat(app) {

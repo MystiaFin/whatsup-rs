@@ -9,17 +9,21 @@ use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Renderer as _, layout, mouse};
 use iced::theme::Mode;
-use iced::{Pixels, Rectangle, Renderer, Size, window};
+use iced::{Pixels, Point, Rectangle, Renderer, Size, window};
 use image::{Rgba, RgbaImage};
 
 use super::style;
 use super::wallpaper::Pattern;
-use crate::app::{App, Avatar, Filter, Message, Photo, Screen, ScrollToFound, Sticker};
+use crate::app::{
+    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, Screen,
+    ScrollToFound, SelectionMessage, Sticker,
+};
 use crate::picture;
-use crate::store::{Kind, Media, NewMessage, Status, Store};
-use crate::whatsapp::Update;
+use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
+use crate::whatsapp::{Group, Member, Update};
 
 const SCALE: f32 = 1.25;
+const WIDE: Size = Size::new(1510.0, 800.0);
 
 struct Preview {
     folder: PathBuf,
@@ -91,6 +95,41 @@ fn add(store: &Store, id: &str, line: Line<'_>) {
             ..NewMessage::default()
         })
         .unwrap();
+}
+
+fn seen(read_at: Option<i64>) -> Seen {
+    Seen {
+        delivered_at: Some(1_700_000_000),
+        read_at,
+        played_at: None,
+    }
+}
+
+// a short one with a long quote, and the other way round
+fn add_answers(store: &Store, chat: &str, sender: &str) {
+    let answers = [
+        ("a1", ME, "Yes", "g04", "A longer message that wraps over more than one line, so the time has to find its place\nsecond line\nthird\nfourth"),
+        ("a2", sender, "This is a longer answer to a short message, it wraps too when the bubble is full", "g03", "Me"),
+    ];
+
+    for (id, sender, text, quote_id, quote_text) in answers {
+        store
+            .add_message(&NewMessage {
+                chat: chat.into(),
+                id: id.into(),
+                sender: sender.into(),
+                from_me: sender == ME,
+                text: text.into(),
+                sent_at: chrono::Utc::now().timestamp() - 40,
+                quote: Some(Quote {
+                    id: quote_id.into(),
+                    sender: "2@s.whatsapp.net".into(),
+                    text: quote_text.into(),
+                }),
+                ..NewMessage::default()
+            })
+            .unwrap();
+    }
 }
 
 fn made_up_store(folder: &Path) -> Arc<Store> {
@@ -197,6 +236,12 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
     store.set_starred(GROUP, "g07", true).unwrap();
     store.set_starred(GROUP, "g09", true).unwrap();
 
+    store.set_pinned_until(GROUP, "g04", i64::MAX).unwrap();
+    store.set_pinned_until(GROUP, "g09", i64::MAX - 1).unwrap();
+    store.add_receipt(GROUP, "g10", ANA, seen(Some(1_700_000_000))).unwrap();
+    store.add_receipt(GROUP, "g10", BIMA, seen(None)).unwrap();
+    add_answers(&store, GROUP, ANA);
+
     store.set_chat_name("102@g.us", "Last year").unwrap();
     store.set_archived("102@g.us", true).unwrap();
     store.set_marked_unread("102@g.us", true).unwrap();
@@ -264,6 +309,64 @@ impl Preview {
                 emoji: Some("🎉".into()),
             },
         );
+    }
+
+    fn act(&mut self, id: &str, action: MessageAction) {
+        self.send(Message::Act(id.into(), action));
+    }
+
+    // everything that opens from a message
+    fn save_message_layers(&mut self, name: &str) {
+        let members = ["Ana Example", "~Bima", "Citra Sample"].map(|name| Member {
+            id: "1@s.whatsapp.net".into(),
+            name: name.into(),
+            is_admin: true,
+            is_me: false,
+        });
+        let group = Group {
+            members: members.into(),
+            i_am_admin: true,
+        };
+        self.send(Message::GroupLoaded("100@g.us".into(), Ok(group)));
+
+        let at = Point::new(1200.0, 560.0);
+        self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
+        self.save(&format!("{name}-menu"), WIDE);
+        self.send(Message::OpenMenu(Menu::Message("a2".into()), Point::new(700.0, 100.0)));
+        self.save(&format!("{name}-menu-other"), WIDE);
+        self.send(Message::OpenMenu(Menu::React("g11".into()), at));
+        self.save(&format!("{name}-emojis"), WIDE);
+        self.act("g06", MessageAction::ShowReactors(at));
+        self.save(&format!("{name}-reactors"), WIDE);
+
+        self.act("g11", MessageAction::Delete);
+        self.save(&format!("{name}-delete"), WIDE);
+        self.act("g11", MessageAction::Forward);
+        self.save(&format!("{name}-forward"), WIDE);
+
+        let Some(Layer::Dialog(Dialog::Forward(ForwardDialog { to_chats, .. }))) =
+            &mut self.app.layer
+        else {
+            panic!("the dialog is open");
+        };
+        to_chats.push("1@s.whatsapp.net".into());
+        self.save(&format!("{name}-forward-chosen"), WIDE);
+
+        self.act("g07", MessageAction::Reply);
+        self.save(&format!("{name}-reply"), WIDE);
+        self.act("g11", MessageAction::Edit);
+        self.save(&format!("{name}-edit"), WIDE);
+        self.send(Message::StopAnswering);
+
+        self.act("g10", MessageAction::Info);
+        self.save(&format!("{name}-info"), WIDE);
+        self.send(Message::HidePanel);
+
+        self.act("a1", MessageAction::Select);
+        let photo_row = self.app.message("photo").unwrap().row;
+        self.send(Message::Select(SelectionMessage::Toggle(photo_row)));
+        self.save(&format!("{name}-select"), WIDE);
+        self.send(Message::Select(SelectionMessage::Stop));
     }
 
     /// The search itself waits for a pause in typing, which nobody runs here.
@@ -398,6 +501,21 @@ fn messages_can_change_their_shape() {
         preview.lay_out(&mut tree, &renderer);
     }
 
+    // marks, menus and what stands above the field
+    for message in [
+        Message::Act("g11".into(), MessageAction::Select),
+        Message::Select(SelectionMessage::Stop),
+        Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN),
+        Message::Act("g11".into(), MessageAction::Reply),
+        Message::Act("g11".into(), MessageAction::Edit),
+        Message::StopAnswering,
+        Message::Act("g10".into(), MessageAction::Info),
+        Message::HidePanel,
+    ] {
+        preview.send(message);
+        preview.lay_out(&mut tree, &renderer);
+    }
+
     let decrypted = Line {
         chat: "100@g.us",
         sender: "2@s.whatsapp.net",
@@ -439,36 +557,37 @@ fn messages_can_change_their_shape() {
 fn preview() {
     let folder = PathBuf::from(std::env::var("WA_ICED_SHOTS").expect("set WA_ICED_SHOTS"));
     let mut preview = Preview::new(folder);
-    let wide = Size::new(1510.0, 800.0);
 
     for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
         preview.send(Message::SystemTheme(mode));
         preview.app.open_chat = None;
-        preview.save(&format!("{name}-empty"), wide);
+        preview.save(&format!("{name}-empty"), WIDE);
 
         preview.open("100@g.us");
-        preview.save(&format!("{name}-chat"), wide);
+        preview.save(&format!("{name}-chat"), WIDE);
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
 
+        preview.save_message_layers(name);
+
         preview.send(Message::Filter(Filter::Archived));
-        preview.save(&format!("{name}-archive"), wide);
+        preview.save(&format!("{name}-archive"), WIDE);
         preview.send(Message::ShowAllChats);
 
         preview.search(None, "ok");
         preview.send(Message::ShowChatSearch);
-        preview.save(&format!("{name}-search"), wide);
+        preview.save(&format!("{name}-search"), WIDE);
         preview.search(Some("100@g.us"), "the");
         preview.send(Message::OpenHit("100@g.us".into(), "g04".into()));
-        preview.save(&format!("{name}-found"), wide);
+        preview.save(&format!("{name}-found"), WIDE);
         preview.save(&format!("{name}-narrow"), Size::new(860.0, 700.0));
         preview.search(None, "zzz");
-        preview.save(&format!("{name}-nothing"), wide);
+        preview.save(&format!("{name}-nothing"), WIDE);
         preview.send(Message::Escape);
         preview.send(Message::Escape);
         preview.send(Message::HideTint("g04".into()));
 
         preview.send(Message::Finished(Err("Not sent: no connection".into())));
-        preview.save(&format!("{name}-toast"), wide);
+        preview.save(&format!("{name}-toast"), WIDE);
         preview.app.toast = None;
 
         preview.app.screen = Screen::Stopped("This device was unlinked.".into());

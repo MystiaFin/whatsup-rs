@@ -10,6 +10,7 @@ const CHECK_EVERY: Duration = Duration::from_millis(500);
 // a short text at the bottom that leaves by itself
 pub struct Toast {
     pub text: String,
+    pub has_undo: bool,
     leaves_at: Instant,
 }
 
@@ -17,7 +18,16 @@ impl App {
     pub(super) fn show_toast(&mut self, text: impl Into<String>) {
         self.toast = Some(Toast {
             text: text.into(),
+            has_undo: false,
             leaves_at: Instant::now() + SHOWN_FOR,
+        });
+    }
+
+    pub(super) fn show_undo_toast(&mut self, text: String, shown_for: Duration) {
+        self.toast = Some(Toast {
+            text,
+            has_undo: true,
+            leaves_at: Instant::now() + shown_for,
         });
     }
 
@@ -25,9 +35,9 @@ impl App {
         self.toast.take_if(|toast| toast.leaves_at <= now);
     }
 
-    // nothing wakes the app up while there is no toast
+    // nothing wakes the app up while there is nothing to wait for
     pub(super) fn watch_toast(&self) -> Subscription<Message> {
-        if self.toast.is_none() {
+        if self.toast.is_none() && self.pending_deletion.is_none() {
             return Subscription::none();
         }
 

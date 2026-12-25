@@ -29,9 +29,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let field = search::field(
         SEARCH,
         &app.search.text,
-        Message::FocusSearch,
+        Message::Focus(SEARCH),
         Message::Search,
     );
+    let field = container(field).padding([0, 20]);
     let content = if app.filter == Filter::Archived {
         column![archive_header(), chat_list(app)]
     } else {

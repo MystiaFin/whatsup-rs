@@ -2,8 +2,11 @@ use iced::alignment::Horizontal;
 use iced::widget::{column, container, row, text};
 use iced::{Center, Element};
 
+use super::super::click::on_press;
+use super::super::emoji::EMOJI;
+use super::super::over::over;
 use super::super::style;
-use crate::app::Message;
+use crate::app::{Message, MessageAction};
 use crate::store::{self, Reaction};
 
 const MOST_EMOJIS: usize = 3;
@@ -26,7 +29,11 @@ pub fn with_reactions<'a>(
         Horizontal::Left
     };
 
-    let pill = container(pill(&message.reactions)).padding([0, 8]);
+    let id = message.id.clone();
+    let show_reactors = on_press(move |at| {
+        Message::Act(id.clone(), MessageAction::ShowReactors(at))
+    });
+    let pill = container(over(pill(&message.reactions), show_reactors)).padding([0, 8]);
 
     column![bubble, pill]
         .spacing(-OVERLAP)
@@ -38,7 +45,7 @@ fn pill(reactions: &[Reaction]) -> Element<'_, Message> {
     let mut line = row![].spacing(2).align_y(Center);
 
     for reaction in reactions.iter().take(MOST_EMOJIS) {
-        line = line.push(text(reaction.emoji.as_str()).size(EMOJI_SIZE));
+        line = line.push(text(reaction.emoji.as_str()).font(EMOJI).size(EMOJI_SIZE));
     }
 
     let total: u32 = reactions.iter().map(|reaction| reaction.count).sum();

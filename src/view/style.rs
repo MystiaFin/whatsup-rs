@@ -1,6 +1,11 @@
 mod layers;
+mod quote;
 
-pub use layers::toast;
+pub use layers::{
+    check_mark, danger_button, dimmed, emoji_button, menu_entry, outlined_button, pill_button,
+    pinned_bar, popup, toast, toast_button,
+};
+pub use quote::{quote_bar, quote_box};
 
 use iced::border::{self, Radius};
 use iced::font::{Font, Weight};
@@ -60,6 +65,10 @@ pub struct Colors {
     pub danger: Color,
     pub scrollbar: Color,
 
+    pub popup: Color,
+    pub popup_line: Color,
+    pub popup_hover: Color,
+
     pub chip_active: Color,
     pub chip_active_text: Color,
     pub chip_line: Color,
@@ -97,6 +106,10 @@ const DARK: Colors = Colors {
     read: color!(0x53bdeb),
     danger: color!(0xf15c6d),
     scrollbar: color!(0x3b3c3c),
+
+    popup: color!(0x1d1f1f),
+    popup_line: color!(0x343636),
+    popup_hover: color!(0x2e2f2f),
 
     chip_active: color!(0x103529),
     chip_active_text: color!(0xd9fdd3),
@@ -144,6 +157,10 @@ const LIGHT: Colors = Colors {
     read: color!(0x007bfc),
     danger: color!(0xd6293e),
     scrollbar: color!(0xc4c1bc),
+
+    popup: color!(0xffffff),
+    popup_line: color!(0xe9e6e2),
+    popup_hover: color!(0xf6f5f4),
 
     chip_active: color!(0xd9fdd3),
     chip_active_text: color!(0x15603e),
@@ -232,9 +249,11 @@ fn person(theme: &Theme, name: &str) -> (Color, Color) {
     people[sum % people.len()]
 }
 
-pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style {
+pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style + use<> {
+    let name = String::from(name);
+
     move |theme| {
-        let (fill, letter) = person(theme, name);
+        let (fill, letter) = person(theme, &name);
 
         container::Style::default()
             .background(fill)
@@ -243,15 +262,19 @@ pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-pub fn group_icon(name: &str) -> impl Fn(&Theme, svg::Status) -> svg::Style {
+pub fn group_icon(name: &str) -> impl Fn(&Theme, svg::Status) -> svg::Style + use<> {
+    let name = String::from(name);
+
     move |theme, _status| svg::Style {
-        color: Some(person(theme, name).1),
+        color: Some(person(theme, &name).1),
     }
 }
 
-pub fn person_name(name: &str) -> impl Fn(&Theme) -> text::Style {
+pub fn person_name(name: &str) -> impl Fn(&Theme) -> text::Style + use<> {
+    let name = String::from(name);
+
     move |theme| text::Style {
-        color: Some(person(theme, name).1),
+        color: Some(person(theme, &name).1),
     }
 }
 

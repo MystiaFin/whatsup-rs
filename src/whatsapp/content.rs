@@ -2,7 +2,7 @@ mod describe;
 mod preview;
 mod stored;
 
-pub use preview::{notice, preview};
+pub use preview::{notice, preview, quote_text};
 pub use stored::{mentions_any, read_timer, to_store};
 
 use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};

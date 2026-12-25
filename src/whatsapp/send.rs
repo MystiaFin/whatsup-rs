@@ -13,43 +13,34 @@ use whatsapp_rust::upload::UploadOptions;
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::media::{self, PreparedImage};
+use super::message::{Answered, answer, text_with_context};
 use super::timer::find_timer;
 use crate::paths;
 use crate::store::{Kind, ME, Media, NewMessage, Status, Store};
 
-type Problem = Box<dyn Error + Send + Sync>;
+pub(super) type Problem = Box<dyn Error + Send + Sync>;
 
 static NEXT_LOCAL_ID: AtomicU64 = AtomicU64::new(0);
 
-/// Puts the message in the chat right away, before WhatsApp has it.
-fn add_pending(
-    store: &Store,
-    chat: &str,
-    text: &str,
-    kind: Kind,
-    media: Option<Media>,
-) -> Result<String, Problem> {
+// puts the message in the chat right away, before whatsapp has it. returns its temporary id
+pub(super) fn add_pending(store: &Store, message: NewMessage) -> Result<String, Problem> {
     let now = chrono::Utc::now();
     let count = NEXT_LOCAL_ID.fetch_add(1, Ordering::Relaxed);
     let id = format!("local-{}-{count}", now.timestamp_millis());
 
     store.add_message(&NewMessage {
-        chat: chat.to_string(),
         id: id.clone(),
         sender: String::from(ME),
         from_me: true,
-        text: text.to_string(),
         sent_at: now.timestamp(),
         status: Status::Sending,
-        kind,
-        media,
-        ..NewMessage::default()
+        ..message
     })?;
 
     Ok(id)
 }
 
-async fn deliver(
+pub(super) async fn deliver(
     client: &Client,
     store: &Store,
     chat: &str,
@@ -83,19 +74,63 @@ async fn deliver(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct TextToSend {
+    pub chat: String,
+    pub text: String,
+    pub answers: Option<MessagePlace>,
+}
+
+// the message that is answered can be in another chat
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessagePlace {
+    pub chat: String,
+    pub id: String,
+}
+
 pub async fn send_text(
     client: Arc<Client>,
     store: Arc<Store>,
-    chat: String,
-    text: String,
+    outgoing: TextToSend,
     timer_wait: Duration,
 ) -> Result<(), String> {
-    let local_id = add_pending(&store, &chat, &text, Kind::Text, None)
-        .map_err(|error| error.to_string())?;
-    let message = wa::Message::text(text);
+    let TextToSend {
+        chat,
+        text,
+        answers,
+    } = outgoing;
+
+    let mut pending = NewMessage {
+        chat: chat.clone(),
+        text: text.clone(),
+        ..NewMessage::default()
+    };
+
+    let message = match answers {
+        Some(answered) => {
+            let answered = read_answered(&client, &store, &answered, &chat)
+                .map_err(|error| error.to_string())?;
+
+            pending.quote = Some(answered.quote);
+
+            text_with_context(text, answered.context)
+        }
+        None => wa::Message::text(text),
+    };
+
+    let local_id = add_pending(&store, pending).map_err(|error| error.to_string())?;
     let result = deliver(&client, &store, &chat, &local_id, message, timer_wait).await;
 
     finish(result, &store, &chat, &local_id)
+}
+
+fn read_answered(
+    client: &Client,
+    store: &Store,
+    answered: &MessagePlace,
+    to_chat: &str,
+) -> Result<Answered, Problem> {
+    answer(client, store, &answered.chat, &answered.id, &to_chat.parse()?)
 }
 
 pub async fn send_image(
@@ -117,8 +152,13 @@ pub async fn send_image(
     };
 
     let saving = store.hold_account(account).await?;
-    let local_id = add_pending(&store, &chat, "", Kind::Photo, Some(media))
-        .map_err(|error| error.to_string())?;
+    let pending = NewMessage {
+        chat: chat.clone(),
+        kind: Kind::Photo,
+        media: Some(media),
+        ..NewMessage::default()
+    };
+    let local_id = add_pending(&store, pending).map_err(|error| error.to_string())?;
     let saved = save_photo(&store, &chat, &local_id, &prepared).await;
     drop(saving);
 
@@ -169,7 +209,7 @@ async fn upload_and_deliver(
     deliver(client, store, chat, local_id, message, timer_wait).await
 }
 
-fn finish(
+pub(super) fn finish(
     result: Result<(), Problem>,
     store: &Store,
     chat: &str,

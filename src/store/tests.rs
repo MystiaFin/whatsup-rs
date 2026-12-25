@@ -349,6 +349,7 @@ fn a_person_has_one_reaction_per_message() {
     let expected = [Reaction {
         emoji: "🎉".into(),
         count: 2,
+        is_mine: false,
     }];
     assert_eq!(read_only_message(&store, "5@g.us").reactions, expected);
 }

@@ -1,0 +1,457 @@
+use std::path::PathBuf;
+
+use iced::{Point, Task, clipboard};
+
+use super::draft::Answer;
+use super::{App, Dialog, Layer, Menu, Message};
+use crate::store::{self, Kind, Status};
+use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, quote_text};
+
+// the same limit as whatsapp
+const EDIT_SECONDS: i64 = 15 * 60;
+const MOST_PINNED: usize = 3;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MessageAction {
+    Info,
+    Reply,
+    ReplyPrivately,
+    OpenSender,
+    // empty takes the reaction back
+    React(String),
+    ShowReactors(Point),
+    Copy,
+    SaveAs,
+    Forward,
+    ChoosePinTime,
+    Pin(PinDuration),
+    Unpin,
+    Star,
+    Unstar,
+    Select,
+    AskReport,
+    Report,
+    Edit,
+    Delete,
+}
+
+pub fn has_words(message: &store::Message) -> bool {
+    let can_have_words = matches!(message.kind, Kind::Text | Kind::Photo);
+
+    can_have_words && !message.text.is_empty() && !message.is_deleted()
+}
+
+// whatsapp knows the message and it says something
+pub fn can_be_answered(message: &store::Message) -> bool {
+    let is_hidden = matches!(message.kind, Kind::Waiting | Kind::ViewOnce);
+
+    message.status >= Status::Sent && !is_hidden && !message.is_deleted()
+}
+
+fn can_be_edited(message: &store::Message, now: i64) -> bool {
+    let is_young = now - message.sent_at < EDIT_SECONDS;
+
+    message.from_me && message.kind == Kind::Text && can_be_answered(message) && is_young
+}
+
+// what the menu of a message offers, from top to bottom
+pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<MessageAction> {
+    use MessageAction::*;
+
+    let mut actions = Vec::new();
+    let is_known = can_be_answered(message);
+
+    if is_known && message.from_me {
+        actions.push(Info);
+    }
+
+    if is_known {
+        actions.push(Reply);
+    }
+
+    if is_known && is_group && !message.from_me {
+        actions.extend([ReplyPrivately, OpenSender]);
+    }
+
+    if has_words(message) {
+        actions.push(Copy);
+    }
+
+    if message.kind == Kind::Photo && message.media_path.is_some() {
+        actions.push(SaveAs);
+    }
+
+    if is_known {
+        actions.extend([
+            Forward,
+            if message.is_pinned { Unpin } else { ChoosePinTime },
+            if message.is_starred { Unstar } else { Star },
+        ]);
+    }
+
+    if message.status != Status::Sending {
+        actions.push(Select);
+    }
+
+    if is_known && !message.from_me {
+        actions.push(AskReport);
+    }
+
+    if can_be_edited(message, now) {
+        actions.push(Edit);
+    }
+
+    if message.status != Status::Sending {
+        actions.push(Delete);
+    }
+
+    actions
+}
+
+impl App {
+    pub fn message(&self, id: &str) -> Option<&store::Message> {
+        let chat = self.open_chat.as_ref()?;
+
+        chat.messages.iter().find(|message| message.id == id)
+    }
+
+    pub(super) fn act_on_message(&mut self, id: String, action: MessageAction) -> Task<Message> {
+        // it can be gone while its menu is open
+        let Some(message) = self.message(&id).cloned() else {
+            self.layer = None;
+
+            return Task::none();
+        };
+
+        let menu = self.layer.take();
+
+        match action {
+            MessageAction::Info => {
+                self.show_message_info(id);
+
+                Task::none()
+            }
+            MessageAction::Reply => self.reply(&message),
+            MessageAction::ReplyPrivately => self.reply_privately(&message),
+            MessageAction::OpenSender => self.open(message.sender),
+            MessageAction::React(emoji) => self.react(id, emoji),
+            MessageAction::ShowReactors(at) => {
+                self.show_reactors(id, at);
+
+                Task::none()
+            }
+            MessageAction::Copy => {
+                self.show_toast("Message copied");
+
+                clipboard::write(message.text)
+            }
+            MessageAction::SaveAs => save_as(message.media_path),
+            MessageAction::Forward => {
+                self.start_forward(vec![id]);
+
+                Task::none()
+            }
+            MessageAction::ChoosePinTime => {
+                if let Some(Layer::Menu { at, .. }) = menu {
+                    self.open_menu(Menu::PinTime(id), at);
+                }
+
+                Task::none()
+            }
+            MessageAction::Pin(duration) => self.pin(id, duration),
+            MessageAction::Unpin => self.change_message(
+                &id,
+                MessageChange::unpin,
+                "Could not unpin the message",
+            ),
+            MessageAction::Star => self.star(&id, true),
+            MessageAction::Unstar => self.star(&id, false),
+            MessageAction::Select => {
+                self.start_selecting(Some(message.row));
+
+                Task::none()
+            }
+            MessageAction::AskReport => {
+                self.layer = Some(Layer::Dialog(Dialog::ReportMessage(id)));
+
+                Task::none()
+            }
+            MessageAction::Report => self.report_message(&id),
+            MessageAction::Edit => self.start_edit(id, &message.text),
+            MessageAction::Delete => {
+                self.layer = Some(Layer::Dialog(Dialog::Delete(vec![id])));
+
+                Task::none()
+            }
+        }
+    }
+
+    fn reply(&mut self, message: &store::Message) -> Task<Message> {
+        let Some(chat) = &self.open_chat else {
+            return Task::none();
+        };
+
+        let answer = answer_to(message, &chat.id);
+
+        self.start_answer(answer)
+    }
+
+    fn reply_privately(&mut self, message: &store::Message) -> Task<Message> {
+        let Some(group) = &self.open_chat else {
+            return Task::none();
+        };
+
+        let answer = answer_to(message, &group.id);
+        let opened = self.open(message.sender.clone());
+
+        Task::batch([opened, self.start_answer(answer)])
+    }
+
+    fn show_reactors(&mut self, id: String, at: Point) {
+        let Some(chat) = &self.open_chat else {
+            return;
+        };
+
+        match self.store.reactors(&chat.id, &id) {
+            Ok(reactors) => self.open_menu(Menu::Reactors { id, reactors }, at),
+            Err(error) => self.show_toast(format!("Could not read the reactions: {error}")),
+        }
+    }
+
+    fn react(&mut self, id: String, emoji: String) -> Task<Message> {
+        self.change_message(
+            &id,
+            |change| change.react(emoji),
+            "Could not send the reaction",
+        )
+    }
+
+    fn star(&mut self, id: &str, is_starred: bool) -> Task<Message> {
+        self.change_message(
+            id,
+            move |change| change.star(is_starred),
+            "Could not change the star",
+        )
+    }
+
+    // goes to the pinned message on show, the next one takes its place
+    pub(super) fn show_pinned(&mut self) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        let Some(place) = chat.shown_pin.checked_rem(chat.pinned.len()) else {
+            return Task::none();
+        };
+
+        let id = chat.pinned[place].id.clone();
+        let chat_id = chat.id.clone();
+        chat.shown_pin = place + 1;
+
+        self.open_hit(chat_id, id)
+    }
+
+    fn pin(&mut self, id: String, duration: PinDuration) -> Task<Message> {
+        let pinned_count = self.open_chat.as_ref().map_or(0, |chat| chat.pinned.len());
+
+        if pinned_count >= MOST_PINNED {
+            self.show_toast("Only 3 messages can be pinned. Unpin one of them first.");
+
+            return Task::none();
+        }
+
+        self.change_message(
+            &id,
+            move |change| change.pin(duration),
+            "Could not pin the message",
+        )
+    }
+
+    pub(super) fn send_edit(&mut self, id: String, text: String) -> Task<Message> {
+        let is_the_same = self
+            .message(&id)
+            .is_some_and(|message| message.text == text);
+
+        if is_the_same {
+            return Task::none();
+        }
+
+        self.change_message(
+            &id,
+            |change| change.edit(text),
+            "Could not change the message",
+        )
+    }
+
+    fn report_message(&mut self, id: &str) -> Task<Message> {
+        let Some(change) = self.message_change(id) else {
+            return self.say_offline();
+        };
+
+        Task::perform(change.report(), |result| match result {
+            Ok(()) => Message::Toast(String::from("The message was reported")),
+            Err(error) => Message::Toast(format!("Could not report the message: {error}")),
+        })
+    }
+
+    // whatsapp has to agree first, so nothing shows before the answer
+    fn change_message<Change, Answer, Error>(
+        &mut self,
+        id: &str,
+        start: Change,
+        failure: &'static str,
+    ) -> Task<Message>
+    where
+        Change: FnOnce(MessageChange) -> Answer,
+        Answer: Future<Output = Result<(), Error>> + Send + 'static,
+        Error: std::fmt::Display + Send + 'static,
+    {
+        let Some(change) = self.message_change(id) else {
+            return self.say_offline();
+        };
+
+        Task::perform(start(change), move |result| report(failure, result))
+    }
+
+    pub(super) fn message_change(&self, id: &str) -> Option<MessageChange> {
+        let chat = self.open_chat.as_ref()?;
+
+        self.change_in(&chat.id, id)
+    }
+
+    // none while offline
+    pub(super) fn change_in(&self, chat: &str, id: &str) -> Option<MessageChange> {
+        let client = self.client.as_ref().filter(|_| self.is_online())?;
+
+        Some(MessageChange {
+            client: client.clone(),
+            store: self.store.clone(),
+            chat: String::from(chat),
+            id: String::from(id),
+        })
+    }
+
+    pub(super) fn say_offline(&mut self) -> Task<Message> {
+        self.show_toast("You are offline. Try again when you are connected.");
+
+        Task::none()
+    }
+}
+
+fn answer_to(message: &store::Message, chat: &str) -> Answer {
+    Answer {
+        place: MessagePlace {
+            chat: String::from(chat),
+            id: message.id.clone(),
+        },
+        sender_name: message.sender_name.clone(),
+        from_me: message.from_me,
+        text: quote_text(&message.text, message.kind),
+    }
+}
+
+pub fn report(failure: &str, result: Result<(), impl std::fmt::Display>) -> Message {
+    Message::Finished(result.map_err(|error| format!("{failure}: {error}")))
+}
+
+fn save_as(source: Option<PathBuf>) -> Task<Message> {
+    let Some(source) = source else {
+        return Task::none();
+    };
+
+    let save = async move {
+        let name = source.file_name()?.to_string_lossy().into_owned();
+        let target = rfd::AsyncFileDialog::new()
+            .set_file_name(name)
+            .save_file()
+            .await?;
+
+        Some(tokio::fs::copy(source, target.path()).await)
+    };
+
+    Task::future(save).and_then(|result| {
+        Task::done(Message::Toast(match result {
+            Ok(_) => String::from("Photo saved"),
+            Err(error) => format!("Could not save the photo: {error}"),
+        }))
+    })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn message(from_me: bool, sent_at: i64) -> store::Message {
+        store::Message {
+            row: 1,
+            id: String::from("A"),
+            sender: String::from("1@s.whatsapp.net"),
+            sender_name: String::from("Ana"),
+            from_me,
+            text: String::from("halo"),
+            sent_at,
+            status: Status::Sent,
+            kind: Kind::Text,
+            has_media: false,
+            media_path: None,
+            media_size: None,
+            is_starred: false,
+            is_edited: false,
+            is_pinned: false,
+            quote: None,
+            reactions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_young_text_of_mine_can_be_edited() {
+        use MessageAction::Edit;
+
+        let mine = message(true, 1000);
+        let theirs = message(false, 1000);
+
+        assert!(actions_for(&mine, false, 1010).contains(&Edit));
+        assert!(!actions_for(&mine, false, 1000 + EDIT_SECONDS).contains(&Edit));
+        assert!(!actions_for(&theirs, false, 1010).contains(&Edit));
+    }
+
+    #[test]
+    fn a_menu_only_offers_what_can_be_done() {
+        use MessageAction::*;
+
+        let failed = store::Message {
+            status: Status::Failed,
+            ..message(true, 1000)
+        };
+        assert_eq!(actions_for(&failed, false, 1010), [Copy, Select, Delete]);
+
+        let waiting = store::Message {
+            kind: Kind::Waiting,
+            ..message(false, 1000)
+        };
+        assert_eq!(actions_for(&waiting, true, 1010), [Select, Delete]);
+
+        let deleted = store::Message {
+            text: String::from(store::DELETED),
+            ..message(false, 1000)
+        };
+        assert_eq!(actions_for(&deleted, true, 1010), [Select, Delete]);
+
+        let sending = store::Message {
+            status: Status::Sending,
+            ..message(true, 1000)
+        };
+        assert_eq!(actions_for(&sending, false, 1010), [Copy]);
+    }
+
+    #[test]
+    fn a_group_adds_what_concerns_only_the_sender() {
+        use MessageAction::{OpenSender, ReplyPrivately};
+
+        let theirs = message(false, 1000);
+
+        assert!(actions_for(&theirs, true, 1010).contains(&ReplyPrivately));
+        assert!(!actions_for(&theirs, false, 1010).contains(&OpenSender));
+        assert!(!actions_for(&message(true, 1000), true, 1010).contains(&OpenSender));
+    }
+}
