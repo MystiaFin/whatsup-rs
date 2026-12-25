@@ -9,7 +9,7 @@ use whatsapp_rust::types::message::{MessageCategory, MessageInfo};
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::super::content::{self, Content};
-use super::super::{Incoming, Update, media};
+use super::super::{Incoming, Update, download};
 use super::Outcome;
 use crate::store::{Kind, ME, NewMessage, Store};
 
@@ -258,7 +258,7 @@ fn fetch_media(
     chat: &str,
     id: &str,
 ) {
-    let download = media::download_media(client.clone(), store.clone(), chat.into(), id.into());
+    let download = download::download_media(client.clone(), store.clone(), chat.into(), id.into());
     let mut updates = updates.clone();
 
     // a slow download must not hold back the next message

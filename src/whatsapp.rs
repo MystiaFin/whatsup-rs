@@ -1,5 +1,6 @@
 mod avatar;
 mod content;
+mod download;
 mod events;
 mod forward;
 mod group;
@@ -12,12 +13,12 @@ mod timer;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::{notice, preview, quote_text};
+pub use download::download_media;
 pub use forward::{Forward, forward};
 #[cfg(test)]
 pub use group::Member;
 pub use group::{Group, load_group};
 pub use history::request_history;
-pub use media::download_media;
 pub use message::{MessageChange, PinDuration};
 pub use send::{MessagePlace, TextToSend, mark_read, send_image, send_text};
 pub use session::run;

@@ -1,7 +1,9 @@
 mod gif;
+mod photo;
 mod player;
 mod source;
 
+pub use photo::{decode_photo, fit_photo};
 pub use player::Player;
 
 use std::io::{BufReader, Cursor};
@@ -22,16 +24,6 @@ use source::Source;
 /// Webp and still pictures cannot be read in pieces, they need all of their size in memory.
 /// A small file can claim a huge one, so this is checked before decoding.
 const LONGEST_SIDE: u32 = 2048;
-/// twelve megapixels is what a phone takes
-const LONGEST_PHOTO_SIDE: u32 = 6000;
-
-const LARGEST_PHOTO: f32 = 330.0;
-const SMALLEST_PHOTO: f32 = 100.0;
-/// logical, like the two above
-const PHOTO_RADIUS: f32 = 6.0;
-/// how far the shade behind the time reaches up, and how dark it is at the edge
-const SHADE_HEIGHT: f32 = 40.0;
-const SHADE_STRENGTH: f32 = 0.55;
 const STICKER_SIDE: u32 = 256;
 const AVATAR_SIDE: u32 = 96;
 
@@ -96,61 +88,8 @@ pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
     Ok(to_handle(circle))
 }
 
-/// As big as the bubble allows, known before the file is here so nothing moves later.
-pub fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
-    let width = width.max(1) as f32;
-    let height = height.max(1) as f32;
-    let scale = (LARGEST_PHOTO / width).min(LARGEST_PHOTO / height);
-
-    (
-        (width * scale).max(SMALLEST_PHOTO),
-        (height * scale).max(SMALLEST_PHOTO),
-    )
-}
-
-/// Fills the place the message has for it, and tells how big that is.
-/// `scale` is how many pixels of the screen a logical one has. White text at the lower edge
-/// can be read when it is `shaded`.
-pub fn decode_photo(
-    bytes: &[u8],
-    size: Option<(u32, u32)>,
-    scale: f32,
-    shaded: bool,
-) -> Result<(Handle, (f32, f32)), String> {
-    let picture = decode_still(bytes, LONGEST_PHOTO_SIDE)?;
-
-    // photos from older versions have no size
-    let place = fit_photo(size.unwrap_or((picture.width(), picture.height())));
-    let width = (place.0 * scale).round().max(1.0) as u32;
-    let height = (place.1 * scale).round().max(1.0) as u32;
-
-    let filled = picture.resize_to_fill(width, height, FilterType::Triangle);
-    let mut photo = filled.into_rgba8();
-
-    if shaded {
-        shade_end(&mut photo, SHADE_HEIGHT * scale);
-    }
-
-    round_corners(&mut photo, PHOTO_RADIUS * scale);
-
-    Ok((to_handle(photo), place))
-}
-
 fn to_handle(picture: RgbaImage) -> Handle {
     Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())
-}
-
-fn shade_end(picture: &mut RgbaImage, reach: f32) {
-    let height = picture.height() as f32;
-
-    for (_, y, pixel) in picture.enumerate_pixels_mut() {
-        let from_end = height - y as f32 - 0.5;
-        let strength = (1.0 - from_end / reach).max(0.0) * SHADE_STRENGTH;
-
-        for color in &mut pixel.0[..3] {
-            *color = (f32::from(*color) * (1.0 - strength)).round() as u8;
-        }
-    }
 }
 
 /// The renderer draws pictures with square corners only.
