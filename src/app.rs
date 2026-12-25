@@ -42,7 +42,7 @@ use std::time::Instant;
 use iced::keyboard::{self, Key, Modifiers, key};
 use iced::widget::{operation, qr_code, scrollable, text_editor};
 use iced::theme::Mode;
-use iced::{Event, Point, Size, Subscription, Task, Theme, event, stream, system, window};
+use iced::{Event, Point, Size, Subscription, Task, Theme, stream, system, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
@@ -285,21 +285,7 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let events = event::listen_with(|event, _status, _window| match event {
-            Event::Window(
-                event @ (window::Event::CloseRequested
-                | window::Event::Focused
-                | window::Event::Unfocused
-                | window::Event::Opened { .. }
-                | window::Event::Resized(_)
-                | window::Event::Rescaled(_)),
-            ) => Some(Message::Window(event)),
-            Event::Keyboard(event) => read_shortcut(event),
-            _ => None,
-        });
-
         Subscription::batch([
-            events,
             system::theme_changes().map(Message::SystemTheme),
             expiry::watch_expiry(),
             self.watch_toast(),
@@ -558,7 +544,10 @@ impl App {
             window::Event::Focused => {
                 self.window_is_focused = true;
 
-                return self.mark_open_chat_read();
+                // a change can get lost on its way through iced
+                let theme = system::theme().map(Message::SystemTheme);
+
+                return Task::batch([theme, self.mark_open_chat_read()]);
             }
             window::Event::Unfocused => self.window_is_focused = false,
             window::Event::Opened { size, .. } => {
@@ -819,9 +808,25 @@ impl App {
     }
 }
 
-fn read_shortcut(event: keyboard::Event) -> Option<Message> {
+// what the app wants to know of everything that happens to its window
+pub fn read_event(event: &Event) -> Option<Message> {
+    match event {
+        Event::Window(
+            event @ (window::Event::CloseRequested
+            | window::Event::Focused
+            | window::Event::Unfocused
+            | window::Event::Opened { .. }
+            | window::Event::Resized(_)
+            | window::Event::Rescaled(_)),
+        ) => Some(Message::Window(event.clone())),
+        Event::Keyboard(event) => read_shortcut(event),
+        _ => None,
+    }
+}
+
+fn read_shortcut(event: &keyboard::Event) -> Option<Message> {
     if let keyboard::Event::ModifiersChanged(modifiers) = event {
-        return Some(Message::ModifiersChanged(modifiers));
+        return Some(Message::ModifiersChanged(*modifiers));
     }
 
     let keyboard::Event::KeyPressed {
@@ -835,11 +840,11 @@ fn read_shortcut(event: keyboard::Event) -> Option<Message> {
         return None;
     };
 
-    if key == Key::Named(key::Named::Escape) {
+    if *key == Key::Named(key::Named::Escape) {
         return Some(Message::Escape);
     }
 
-    is_chat_search(&key, physical_key, modifiers).then_some(Message::ShowChatSearch)
+    is_chat_search(key, *physical_key, *modifiers).then_some(Message::ShowChatSearch)
 }
 
 /// Ctrl+Alt+Shift+F, the same as in WhatsApp Web.

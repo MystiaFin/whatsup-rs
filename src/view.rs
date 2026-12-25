@@ -6,6 +6,7 @@ mod conversation;
 mod dialog;
 mod ellipsis;
 mod emoji;
+mod events;
 mod forward;
 mod hover;
 mod icon;
@@ -34,7 +35,8 @@ pub mod wallpaper;
 use iced::widget::{Space, container, row, stack};
 use iced::{Element, Fill};
 
-use crate::app::{App, Message, Panel, Screen};
+use crate::app::{App, Message, Panel, Screen, read_event};
+use events::with_events;
 use style::Pick;
 
 const SMALLEST_CHAT: f32 = 360.0;
@@ -60,7 +62,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         layers = layers.push(toast::view(toast));
     }
 
-    layers.into()
+    with_events(layers, read_event).into()
 }
 
 fn chats(app: &App) -> Element<'_, Message> {
