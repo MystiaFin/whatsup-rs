@@ -2,6 +2,7 @@ mod avatars;
 mod deletion;
 mod draft;
 mod expiry;
+mod file_window;
 mod filter;
 mod forward;
 mod group;
@@ -198,7 +199,9 @@ pub enum Message {
     StopAnswering,
     Send,
     PickImage,
-    ImagePicked(Option<PathBuf>),
+    ImagePicked(PathBuf),
+    // for a task that ends without a result
+    Nothing,
     LoadImage(String),
     ShowSticker(String),
     HideSticker(String),
@@ -459,9 +462,9 @@ impl App {
             }
             Message::Edit(action) => self.change_draft(action),
             Message::Send => return self.send_draft(),
-            Message::PickImage => return Task::perform(pick_image(), Message::ImagePicked),
-            Message::ImagePicked(Some(path)) => return self.send_picture(path),
-            Message::ImagePicked(None) => {}
+            Message::PickImage => return file_window::pick_image(),
+            Message::ImagePicked(path) => return self.send_picture(path),
+            Message::Nothing => {}
             Message::LoadImage(id) => return self.load_image(id),
             Message::ShowSticker(id) => return self.show_sticker(id),
             Message::HideSticker(id) => self.hide_sticker(&id),
@@ -852,15 +855,6 @@ fn read_theme(name: &str) -> Option<Mode> {
         "dark" => Some(Mode::Dark),
         _ => None,
     }
-}
-
-async fn pick_image() -> Option<PathBuf> {
-    let file = rfd::AsyncFileDialog::new()
-        .add_filter("Images", &["jpg", "jpeg", "png", "webp"])
-        .pick_file()
-        .await?;
-
-    Some(file.path().to_path_buf())
 }
 
 #[cfg(test)]

@@ -1,8 +1,7 @@
-use std::path::PathBuf;
-
 use iced::{Point, Task, clipboard};
 
 use super::draft::Answer;
+use super::file_window::save_copy;
 use super::{App, Dialog, Layer, Menu, Message};
 use crate::store::{self, Kind, Status};
 use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, quote_text};
@@ -145,7 +144,10 @@ impl App {
 
                 clipboard::write(message.text)
             }
-            MessageAction::SaveAs => save_as(message.media_path),
+            MessageAction::SaveAs => match message.media_path {
+                Some(path) => save_copy(path),
+                None => Task::none(),
+            },
             MessageAction::Forward => {
                 self.start_forward(vec![id]);
 
@@ -352,29 +354,6 @@ fn answer_to(message: &store::Message, chat: &str) -> Answer {
 
 pub fn report(failure: &str, result: Result<(), impl std::fmt::Display>) -> Message {
     Message::Finished(result.map_err(|error| format!("{failure}: {error}")))
-}
-
-fn save_as(source: Option<PathBuf>) -> Task<Message> {
-    let Some(source) = source else {
-        return Task::none();
-    };
-
-    let save = async move {
-        let name = source.file_name()?.to_string_lossy().into_owned();
-        let target = rfd::AsyncFileDialog::new()
-            .set_file_name(name)
-            .save_file()
-            .await?;
-
-        Some(tokio::fs::copy(source, target.path()).await)
-    };
-
-    Task::future(save).and_then(|result| {
-        Task::done(Message::Toast(match result {
-            Ok(_) => String::from("Photo saved"),
-            Err(error) => format!("Could not save the photo: {error}"),
-        }))
-    })
 }
 
 #[cfg(test)]

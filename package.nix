@@ -6,13 +6,16 @@
   copyDesktopItems,
   wayland,
   libxkbcommon,
+  dbus,
 }:
 
 let
-  # winit opens these while running, so nix cannot find them on its own
+  # opened while running, so nix cannot find them on its own. winit needs the first two,
+  # the window for choosing a file needs dbus
   runtimeLibraries = [
     wayland
     libxkbcommon
+    dbus
   ];
 in
 rustPlatform.buildRustPackage {
