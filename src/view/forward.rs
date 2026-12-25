@@ -5,10 +5,8 @@ use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::{dialog, search, style};
-use crate::app::{App, ForwardDialog, ForwardMessage, MOST_CHATS, Message};
+use crate::app::{App, FORWARD_SEARCH, ForwardDialog, ForwardMessage, MOST_CHATS, Message};
 use crate::store::Chat;
-
-pub const FORWARD_SEARCH: &str = "forward search";
 
 const LIST_HEIGHT: f32 = 340.0;
 const AVATAR_SIZE: f32 = 40.0;

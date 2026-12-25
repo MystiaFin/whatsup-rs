@@ -6,10 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use iced::Task;
 use iced::widget::image::Handle;
-use iced::widget::operation;
 
 use super::photos::start_load;
-use super::{App, COMPOSER, Message, Photo, PhotoMessage, PhotoState};
+use super::{App, Message, Photo, PhotoMessage, PhotoState};
 use crate::picture::{self, PhotoPlace};
 use crate::store;
 use crate::whatsapp::MediaRequest;
@@ -90,7 +89,11 @@ impl App {
             ViewerMessage::Open(id) => self.open_viewer(&id),
             ViewerMessage::Next => self.step_viewer(1),
             ViewerMessage::Previous => self.step_viewer(-1),
-            ViewerMessage::Close => self.close_viewer(),
+            ViewerMessage::Close => {
+                self.viewer = None;
+
+                Task::none()
+            }
             ViewerMessage::Zoom(zoom) => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.zoom = zoom;
@@ -121,12 +124,6 @@ impl App {
         }
     }
 
-    pub(super) fn close_viewer(&mut self) -> Task<Message> {
-        self.viewer = None;
-
-        operation::focus(COMPOSER)
-    }
-
     fn step_viewer(&mut self, step: isize) -> Task<Message> {
         let Some(viewer) = &self.viewer else {
             return Task::none();
@@ -141,8 +138,6 @@ impl App {
     }
 
     fn open_viewer(&mut self, id: &str) -> Task<Message> {
-        let is_new = self.viewer.is_none();
-
         match self.read_viewed(id) {
             Ok(true) => {}
             Ok(false) => return Task::none(),
@@ -154,14 +149,7 @@ impl App {
             }
         }
 
-        let load = self.load_viewed();
-
-        if !is_new {
-            return load;
-        }
-
-        // what is typed now must not end up in the field below. no field has this name
-        Task::batch([load, operation::focus("viewer")])
+        self.load_viewed()
     }
 
     // returns false when the photo is gone

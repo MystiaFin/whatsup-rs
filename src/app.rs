@@ -7,6 +7,7 @@ mod expiry;
 mod file_window;
 mod filter;
 mod first_load;
+mod focus;
 mod forward;
 mod group;
 mod history;
@@ -74,6 +75,7 @@ pub const MESSAGE_LIST: &str = "messages";
 pub const LIST_PADDING: f32 = 8.0;
 pub const COMPOSER: &str = "composer";
 pub const SEARCH: &str = "search";
+pub const FORWARD_SEARCH: &str = "forward search";
 
 pub const WINDOW_SIZE: Size = Size::new(1280.0, 800.0);
 
@@ -236,6 +238,14 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let typing_place = self.typing_place();
+        let task = self.route(message);
+
+        // first, the message itself can want another field
+        self.follow_typing_place(typing_place).chain(task)
+    }
+
+    fn route(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),

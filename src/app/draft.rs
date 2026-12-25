@@ -68,6 +68,12 @@ impl Draft {
 
 impl App {
     pub(super) fn update_draft(&mut self, message: DraftMessage) -> Task<Message> {
+        let is_typing = matches!(message, DraftMessage::Change(_) | DraftMessage::Send);
+
+        if is_typing && self.is_chat_covered() {
+            return Task::none();
+        }
+
         match message {
             DraftMessage::Change(action) => self.change_draft(action),
             DraftMessage::Stop => {

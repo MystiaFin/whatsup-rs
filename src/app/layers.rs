@@ -45,8 +45,8 @@ impl App {
             return Task::none();
         }
 
-        if self.viewer.is_some() {
-            return self.close_viewer();
+        if self.viewer.take().is_some() {
+            return Task::none();
         }
 
         if self.stop_selecting() || self.stop_answering() || self.panel.take().is_some() {
@@ -71,7 +71,7 @@ pub fn open_menu(menu: Menu) -> impl Fn(Point) -> Message {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::app::{ChatMessage, SearchMessage};
     use crate::app::{DeletionMessage, MessageAction, Panel, SelectionMessage};
@@ -82,7 +82,7 @@ mod tests {
 
     const FRIEND: &str = "1@s.whatsapp.net";
 
-    fn app_with_open_chat() -> App {
+    pub fn app_with_open_chat() -> App {
         let store = Store::open(Path::new(":memory:")).expect("failed to open store");
 
         for number in 0..5 {
