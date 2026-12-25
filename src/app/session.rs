@@ -155,7 +155,8 @@ impl App {
             return self.mark_open_chat_read();
         }
 
-        if !incoming.muted {
+        // whoever looks at the window sees the chat move to the top
+        if !self.window_is_focused && !incoming.muted {
             notification::show(incoming.title, incoming.body);
         }
 

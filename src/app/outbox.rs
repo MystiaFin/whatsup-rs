@@ -168,7 +168,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::{ChatMessage, DraftMessage, MessageAction};
-    use crate::store::{Sent, Status, Store};
+    use crate::store::{NewMessage, Sent, Status, Store};
     use crate::whatsapp::Update;
     use iced::widget::text_editor::{Action, Edit};
     use std::path::Path;
@@ -320,7 +320,7 @@ mod tests {
 
     // a client that was never connected, so the whole way is used except for the network
     #[tokio::test]
-    async fn without_a_connection_a_message_keeps_waiting() {
+    async fn without_a_connection_messages_and_read_marks_keep_waiting() {
         let session = std::env::temp_dir().join(format!("wa-iced-line-{}.db", std::process::id()));
         let backend = whatsapp_rust::prelude::SqliteStore::open(&session.to_string_lossy())
             .await
@@ -348,6 +348,17 @@ mod tests {
 
         assert_eq!(result, SendResult::Interrupted);
         assert_eq!(read(&app, ANA), [(String::from("one"), Status::Sending)]);
+
+        let incoming = NewMessage {
+            chat: ANA.into(),
+            id: String::from("theirs"),
+            sender: ANA.into(),
+            ..NewMessage::default()
+        };
+        app.store.add_message(&incoming).expect("failed to add");
+        app.store.add_unread(ANA, false).expect("failed to count");
+        whatsapp::mark_read(bot.client(), app.store.clone(), String::from(ANA)).await;
+        assert_eq!(app.store.chats().expect("failed to read")[0].unread, 1);
 
         for ending in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ending}", session.display()));

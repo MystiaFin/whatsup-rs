@@ -143,6 +143,19 @@ impl Store {
         Ok(())
     }
 
+    // new ones can have arrived since they were taken away
+    pub fn restore_unread(&self, id: &str, count: u32) -> Result<()> {
+        let connection = self.lock();
+        let id = resolve_id(&connection, id)?;
+
+        connection.execute(
+            "UPDATE chats SET unread = unread + ?2 WHERE id = ?1",
+            params![id, count],
+        )?;
+
+        Ok(())
+    }
+
     pub fn add_unread(&self, id: &str, mentions_me: bool) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;

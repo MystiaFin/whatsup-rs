@@ -197,7 +197,7 @@ impl App {
 
         let mark = whatsapp::mark_read(client.clone(), self.store.clone(), chat.id.clone());
 
-        Task::perform(mark, Message::Finished)
+        Task::perform(mark, |()| Message::Finished(Ok(())))
     }
 
     pub(super) fn reload_open_chat(&mut self) -> rusqlite::Result<()> {

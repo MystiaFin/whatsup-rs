@@ -17,7 +17,7 @@ pub use chats::{Chat, LastMessage};
 pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use messages::{
     DELETED, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
-    Sent, Status, Target,
+    Sent, Status, Target, UnreadMessage,
 };
 pub use reactions::{Reaction, Reactor};
 pub use receipts::{Receiver, Seen};
