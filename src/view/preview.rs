@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::renderer::{Headless, Style};
+use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Renderer as _, layout, mouse};
 use iced::theme::Mode;
@@ -13,7 +14,7 @@ use iced::{Pixels, Rectangle, Renderer, Size, window};
 use image::{Rgba, RgbaImage};
 
 use super::style;
-use crate::app::{App, Avatar, Message, Screen, Sticker};
+use crate::app::{App, Avatar, Message, Screen, ScrollToFound, Sticker};
 use crate::picture;
 use crate::store::{Kind, Media, NewMessage, Status, Store};
 
@@ -21,6 +22,7 @@ const SCALE: f32 = 1.25;
 
 struct Preview {
     folder: PathBuf,
+    store: Arc<Store>,
     app: App,
 }
 
@@ -170,10 +172,11 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
 impl Preview {
     fn new(folder: PathBuf) -> Self {
         // the task would connect to whatsapp, it only runs when iced polls it
-        let (app, task) = App::new(made_up_store(&folder));
+        let store = made_up_store(&folder);
+        let (app, task) = App::new(store.clone());
         drop(task);
 
-        Self { folder, app }
+        Self { folder, store, app }
     }
 
     fn open(&mut self, chat: &str) {
@@ -197,6 +200,22 @@ impl Preview {
                 emoji: Some("🎉".into()),
             },
         );
+    }
+
+    /// The search itself waits for a pause in typing, which nobody runs here.
+    fn search(&mut self, chat: Option<&str>, text: &str) {
+        let hits = self.store.search(text, chat, 50).unwrap();
+        let typed = match chat {
+            Some(_) => Message::SearchChat(text.into()),
+            None => Message::Search(text.into()),
+        };
+
+        self.send(typed);
+        self.send(Message::SearchDone(
+            chat.map(str::to_string),
+            text.into(),
+            Ok(hits),
+        ));
     }
 
     fn send(&mut self, message: Message) {
@@ -223,6 +242,23 @@ impl Preview {
             let node = element
                 .as_widget_mut()
                 .layout(&mut tree, &renderer, &limits);
+
+            // does nothing unless a search led to a message
+            let mut next: Option<Box<dyn Operation<Message>>> =
+                Some(Box::new(ScrollToFound::default()));
+
+            while let Some(mut operation) = next.take() {
+                element.as_widget_mut().operate(
+                    &mut tree,
+                    Layout::new(&node),
+                    &renderer,
+                    &mut black_box(operation.as_mut()),
+                );
+
+                if let Outcome::Chain(following) = operation.finish() {
+                    next = Some(following);
+                }
+            }
 
             renderer.reset(window);
             element.as_widget().draw(
@@ -264,6 +300,19 @@ fn preview() {
         preview.open("100@g.us");
         preview.save(&format!("{name}-chat"), wide);
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
+
+        preview.search(None, "ok");
+        preview.send(Message::ShowChatSearch);
+        preview.save(&format!("{name}-search"), wide);
+        preview.search(Some("100@g.us"), "the");
+        preview.send(Message::OpenHit("100@g.us".into(), "g04".into()));
+        preview.save(&format!("{name}-found"), wide);
+        preview.save(&format!("{name}-narrow"), Size::new(860.0, 700.0));
+        preview.search(None, "zzz");
+        preview.save(&format!("{name}-nothing"), wide);
+        preview.send(Message::Escape);
+        preview.send(Message::Escape);
+        preview.send(Message::HideTint("g04".into()));
 
         preview.app.screen = Screen::Stopped("This device was unlinked.".into());
         preview.save(&format!("{name}-stopped"), Size::new(900.0, 600.0));

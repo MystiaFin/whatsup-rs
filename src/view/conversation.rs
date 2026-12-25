@@ -10,7 +10,9 @@ use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::wallpaper::Wallpaper;
 use super::{bubble, style, time};
-use crate::app::{App, COMPOSER, MESSAGE_LIST, Message, OpenChat};
+use crate::app::{
+    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, OpenChat, is_chat_search,
+};
 use crate::store::Kind;
 
 const HEADER_HEIGHT: f32 = 64.0;
@@ -37,7 +39,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text).font(style::MEDIUM);
 
-    let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name]
+    let search = button(icon(Icon::Search, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::round_button)
+        .on_press(Message::ShowChatSearch);
+
+    let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name, search]
         .spacing(14)
         .align_y(Center);
 
@@ -85,7 +92,13 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         };
         let bubble = bubble::view(app, message, chat.is_group, is_first);
 
-        items.push((message.row, container(bubble).padding(padding::top(gap)).into()));
+        let mut row = container(bubble).padding(padding::top(gap));
+
+        if app.found.as_deref() == Some(message.id.as_str()) {
+            row = row.id(FOUND_MESSAGE).style(style::found);
+        }
+
+        items.push((message.row, row.into()));
         previous = Some(message);
     }
 
@@ -162,6 +175,11 @@ fn send_on_enter(press: KeyPress) -> Option<Binding<Message>> {
 
     if is_focused && is_enter && !press.modifiers.shift() {
         return Some(Binding::Custom(Message::Send));
+    }
+
+    // not a letter for the message
+    if is_chat_search(&press.key, press.physical_key, press.modifiers) {
+        return None;
     }
 
     Binding::from_key_press(press)

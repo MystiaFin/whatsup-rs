@@ -1,6 +1,4 @@
-use iced::widget::{
-    Column, button, center, column, container, row, scrollable, text, text_input,
-};
+use iced::widget::{Column, button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Font};
 
 use super::avatar::avatar;
@@ -8,7 +6,7 @@ use super::bubble::ticks;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::nav::unread_badge;
-use super::{style, time};
+use super::{search, style, time};
 use crate::app::{App, Connection, Filter, Message, SEARCH};
 use crate::store::{Chat, Kind};
 use crate::whatsapp;
@@ -19,12 +17,21 @@ const HEADER_HEIGHT: f32 = 64.0;
 const ROW_HEIGHT: f32 = 72.0;
 const AVATAR_SIZE: f32 = 48.0;
 
+pub fn width(app: &App) -> f32 {
+    (app.window_width * PART_OF_WINDOW).max(SMALLEST_WIDTH)
+}
+
 pub fn view(app: &App) -> Element<'_, Message> {
-    let width = (app.window_width * PART_OF_WINDOW).max(SMALLEST_WIDTH);
-    let content = column![header(app), search_field(app), filters(app), chat_list(app)];
+    let field = search::field(
+        SEARCH,
+        &app.search.text,
+        Message::FocusSearch,
+        Message::Search,
+    );
+    let content = column![header(app), field, filters(app), chat_list(app)];
 
     container(content)
-        .width(width)
+        .width(width(app))
         .height(Fill)
         .style(style::fill(|colors| colors.surface))
         .into()
@@ -52,39 +59,6 @@ fn header(app: &App) -> Element<'_, Message> {
         .padding([0, 20])
         .align_y(Center)
         .into()
-}
-
-fn search_field(app: &App) -> Element<'_, Message> {
-    let focus = button(icon(Icon::Search, 18.0, |colors| colors.secondary))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::FocusSearch);
-
-    let input = text_input("Search", &app.search)
-        .id(SEARCH)
-        .on_input(Message::Search)
-        .padding(0)
-        .size(15)
-        .style(style::search_input);
-
-    let mut line = row![focus, input].spacing(8).align_y(Center);
-
-    if !app.search.is_empty() {
-        let clear = button(icon(Icon::Close, 18.0, |colors| colors.secondary))
-            .padding(8)
-            .style(style::round_button)
-            .on_press(Message::Search(String::new()));
-
-        line = line.push(clear);
-    }
-
-    let field = container(line)
-        .height(40)
-        .padding([0, 8])
-        .align_y(Center)
-        .style(style::search_field);
-
-    container(field).padding([0, 20]).into()
 }
 
 fn filters(app: &App) -> Element<'_, Message> {
@@ -119,10 +93,10 @@ fn chip<'a>(app: &App, filter: Filter, label: &'a str, count: usize) -> Element<
 }
 
 fn chat_list(app: &App) -> Element<'_, Message> {
-    let wanted = app.search.trim().to_lowercase();
+    let wanted = app.search.text.trim();
+    let wanted_name = wanted.to_lowercase();
     let open_id = app.open_chat.as_ref().map(|chat| chat.id.as_str());
-    let mut list = Column::new().spacing(4).padding([4, 10]);
-    let mut is_empty = true;
+    let mut rows = Vec::new();
 
     for chat in &app.chats {
         let is_open = open_id == Some(chat.id.as_str());
@@ -130,28 +104,37 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         // opening a chat marks it as read, it should not vanish under the mouse
         let is_allowed = app.filter.allows(chat) || (is_open && app.filter == Filter::Unread);
 
-        if !is_allowed || !chat.name.to_lowercase().contains(&wanted) {
-            continue;
+        if is_allowed && chat.name.to_lowercase().contains(&wanted_name) {
+            rows.push(chat_row(app, chat, is_open));
         }
-
-        is_empty = false;
-        list = list.push(chat_row(app, chat, is_open));
     }
 
-    if is_empty {
-        let reason = match app.filter {
+    if rows.is_empty() && app.search.hits.is_empty() {
+        return search::hint(match app.filter {
             _ if app.chats.is_empty() => "No chats yet",
-            _ if !wanted.is_empty() => "No chat with that name",
+            // the messages are still being searched
+            _ if !wanted.is_empty() && !app.search.is_done => "",
+            _ if !wanted.is_empty() => "No chats or messages found",
             Filter::Unread => "No unread chats",
             Filter::Groups => "No groups",
             Filter::All => "No chats yet",
-        };
+        });
+    }
 
-        let reason = text(reason)
-            .size(14)
-            .style(style::ink(|colors| colors.secondary));
+    let mut list = Column::new().spacing(4).padding([4, 10]);
 
-        return center(reason).into();
+    if !wanted.is_empty() && !rows.is_empty() {
+        list = list.push(section("Chats"));
+    }
+
+    list = list.extend(rows);
+
+    if !app.search.hits.is_empty() {
+        list = list.push(section("Messages"));
+    }
+
+    for hit in &app.search.hits {
+        list = list.push(search::hit_row(app, hit, wanted));
     }
 
     scrollable(list)
@@ -159,6 +142,15 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .style(style::scrollbar)
         .into()
+}
+
+fn section(label: &str) -> Element<'_, Message> {
+    let label = text(label)
+        .size(14)
+        .font(style::MEDIUM)
+        .style(style::ink(|colors| colors.secondary));
+
+    container(label).padding([10, 12]).into()
 }
 
 fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Message> {
@@ -195,12 +187,20 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         .spacing(14)
         .align_y(Center);
 
+    list_row(content, is_open, Message::OpenChat(chat.id.clone()))
+}
+
+pub fn list_row<'a>(
+    content: impl Into<Element<'a, Message>>,
+    is_open: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
     button(container(content).center_y(Fill))
         .width(Fill)
         .height(ROW_HEIGHT)
         .padding([0, 12])
         .style(style::chat_row(is_open))
-        .on_press_with(|| Message::OpenChat(chat.id.clone()))
+        .on_press(on_press)
         .into()
 }
 

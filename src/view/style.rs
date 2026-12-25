@@ -19,6 +19,9 @@ pub const ITALIC: Font = Font {
     ..FONT
 };
 
+/// for text that only holds a place
+pub const INVISIBLE: Color = Color::TRANSPARENT;
+
 const ROUND: f32 = 100.0;
 const BUBBLE_RADIUS: f32 = 7.5;
 
@@ -295,6 +298,11 @@ pub fn time_color(from_me: bool) -> Pick {
     } else {
         |colors| colors.time_in
     }
+}
+
+/// Behind the whole row of a message a search led to.
+pub fn found(theme: &Theme) -> container::Style {
+    container::Style::default().background(colors(theme).accent.scale_alpha(0.2))
 }
 
 pub fn date_chip(theme: &Theme) -> container::Style {

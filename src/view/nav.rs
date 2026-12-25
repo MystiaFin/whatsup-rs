@@ -6,7 +6,7 @@ use super::icon::{Icon, icon};
 use super::style;
 use crate::app::{App, Message};
 
-const WIDTH: f32 = 64.0;
+pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {

@@ -1,13 +1,18 @@
 mod avatars;
+mod search;
 mod stickers;
 
 pub use avatars::Avatar;
+pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
+#[cfg(test)]
+pub use search::ScrollToFound;
 pub use stickers::Sticker;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use iced::keyboard::{self, Key, Modifiers, key};
 use iced::widget::{operation, qr_code, scrollable, text_editor};
 use iced::theme::Mode;
 use iced::{Event, Size, Subscription, Task, Theme, clipboard, event, stream, system, window};
@@ -15,7 +20,7 @@ use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
 use crate::notification;
-use crate::store::{self, Chat, Store, THEME};
+use crate::store::{self, Chat, Hit, Store, THEME};
 use crate::view::style;
 use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Incoming, Update};
 
@@ -38,7 +43,11 @@ pub struct App {
     pub notice: Option<String>,
 
     pub chats: Vec<Chat>,
-    pub search: String,
+    pub search: Search,
+    /// the panel next to the open chat
+    pub chat_search: Option<Search>,
+    /// id of the message a search led to, tinted for a moment
+    pub found: Option<String>,
     pub filter: Filter,
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
@@ -109,6 +118,15 @@ pub enum Message {
 
     Search(String),
     FocusSearch,
+    ShowChatSearch,
+    HideChatSearch,
+    SearchChat(String),
+    /// the chat, None for all of them, the text and what was found
+    SearchDone(Option<String>, String, Result<Vec<Hit>, String>),
+    /// chat and message id
+    OpenHit(String, String),
+    HideTint(String),
+    Escape,
     Filter(Filter),
     ShowAllChats,
     OpenChat(String),
@@ -150,7 +168,9 @@ impl App {
             connection: Connection::Connecting,
             notice: None,
             chats: Vec::new(),
-            search: String::new(),
+            search: Search::default(),
+            chat_search: None,
+            found: None,
             filter: Filter::All,
             open_chat: None,
             drafts: HashMap::new(),
@@ -189,7 +209,7 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let window_events = event::listen_with(|event, _status, _window| match event {
+        let events = event::listen_with(|event, _status, _window| match event {
             Event::Window(
                 event @ (window::Event::CloseRequested
                 | window::Event::Focused
@@ -197,11 +217,12 @@ impl App {
                 | window::Event::Opened { .. }
                 | window::Event::Resized(_)),
             ) => Some(Message::Window(event)),
+            Event::Keyboard(event) => read_shortcut(event),
             _ => None,
         });
 
         Subscription::batch([
-            window_events,
+            events,
             system::theme_changes().map(Message::SystemTheme),
         ])
     }
@@ -246,12 +267,19 @@ impl App {
             Message::SystemTheme(mode) => self.system_theme = mode,
             Message::SwitchTheme => self.switch_theme(),
 
-            Message::Search(text) => self.search = text,
+            Message::Search(text) => return self.search_all(text),
             Message::FocusSearch => return operation::focus(SEARCH),
+            Message::ShowChatSearch => return self.show_chat_search(),
+            Message::HideChatSearch => self.chat_search = None,
+            Message::SearchChat(text) => return self.search_chat(text),
+            Message::SearchDone(chat, text, result) => self.finish_search(chat, text, result),
+            Message::OpenHit(chat, id) => return self.open_hit(chat, id),
+            Message::HideTint(id) => self.hide_tint(&id),
+            Message::Escape => self.step_back(),
             Message::Filter(filter) => self.filter = filter,
             Message::ShowAllChats => {
                 self.filter = Filter::All;
-                self.search.clear();
+                self.search = Search::default();
             }
             Message::OpenChat(id) => return self.open(id),
             Message::LoadOlder => {
@@ -264,6 +292,8 @@ impl App {
             Message::LinkAgain => {
                 self.screen = Screen::Waiting;
                 self.open_chat = None;
+                self.search = Search::default();
+                self.chat_search = None;
                 self.drafts.clear();
                 self.stickers.clear();
                 self.avatars.clear();
@@ -415,25 +445,10 @@ impl App {
     }
 
     fn open(&mut self, id: String) -> Task<Message> {
-        let Some(chat) = self.chats.iter().find(|chat| chat.id == id) else {
-            return Task::none();
-        };
-
-        // the stickers on screen would not ask for their pictures a second time
-        if self.open_chat.as_ref().is_some_and(|open| open.id == id) {
+        if !self.switch_chat(&id) {
             return operation::focus(COMPOSER);
         }
 
-        self.stickers.clear();
-        self.open_chat = Some(OpenChat {
-            id: id.clone(),
-            name: chat.name.clone(),
-            is_group: chat.is_group(),
-            messages: Vec::new(),
-            has_older: false,
-            limit: PAGE_SIZE,
-        });
-        self.drafts.entry(id).or_default();
         self.reload();
 
         // the list is anchored to the bottom, so its start is the newest message
@@ -444,6 +459,33 @@ impl App {
             operation::focus(COMPOSER),
             self.mark_open_chat_read(),
         ])
+    }
+
+    /// Returns false when nothing changed. The messages are there after a reload.
+    fn switch_chat(&mut self, id: &str) -> bool {
+        // the stickers on screen would not ask for their pictures a second time
+        if self.open_chat.as_ref().is_some_and(|open| open.id == id) {
+            return false;
+        }
+
+        let Some(chat) = self.chats.iter().find(|chat| chat.id == id) else {
+            return false;
+        };
+
+        self.open_chat = Some(OpenChat {
+            id: chat.id.clone(),
+            name: chat.name.clone(),
+            is_group: chat.is_group(),
+            messages: Vec::new(),
+            has_older: false,
+            limit: PAGE_SIZE,
+        });
+        self.stickers.clear();
+        self.chat_search = None;
+        self.found = None;
+        self.drafts.entry(id.to_string()).or_default();
+
+        true
     }
 
     fn reload(&mut self) {
@@ -573,6 +615,32 @@ impl App {
             Message::Finished(result.map_err(|error| format!("Could not load the photo: {error}")))
         })
     }
+}
+
+fn read_shortcut(event: keyboard::Event) -> Option<Message> {
+    let keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        repeat: false,
+        ..
+    } = event
+    else {
+        return None;
+    };
+
+    if key == Key::Named(key::Named::Escape) {
+        return Some(Message::Escape);
+    }
+
+    is_chat_search(&key, physical_key, modifiers).then_some(Message::ShowChatSearch)
+}
+
+/// Ctrl+Alt+Shift+F, the same as in WhatsApp Web.
+pub fn is_chat_search(key: &Key, physical_key: key::Physical, modifiers: Modifiers) -> bool {
+    let wanted = Modifiers::CTRL | Modifiers::ALT | Modifiers::SHIFT;
+
+    modifiers.contains(wanted) && key.to_latin(physical_key) == Some('f')
 }
 
 fn read_theme(name: &str) -> Option<Mode> {

@@ -3,11 +3,13 @@ mod chats;
 mod contacts;
 mod messages;
 mod migrate;
+mod search;
 mod settings;
 
 pub use avatars::SavedAvatar;
 pub use chats::Chat;
 pub use messages::{Kind, Media, Message, NewMessage, Status};
+pub use search::Hit;
 pub use settings::THEME;
 
 use std::path::Path;

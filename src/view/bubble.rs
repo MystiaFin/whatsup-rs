@@ -178,7 +178,7 @@ fn body(message: &store::Message) -> Element<'_, Message> {
     };
     let reserved = span(format!("{gap}{time}{ticks}"))
         .size(TIME_SIZE)
-        .color(iced::Color::TRANSPARENT);
+        .color(style::INVISIBLE);
 
     let is_deleted = message.is_deleted();
     let pick: Pick = if is_deleted {

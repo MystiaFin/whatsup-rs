@@ -163,7 +163,7 @@ mod tests {
     fn lottie_sticker_falls_back_to_its_emoji() {
         let mut sticker = wa::message::StickerMessage::default();
         sticker.emojis = Some("🎉".into());
-        sticker.png_thumbnail = Some(b"broken".to_vec().into());
+        sticker.png_thumbnail = Some(b"broken".to_vec());
 
         let Ok(Sticker::Lottie { picture, emoji }) = read_lottie(&sticker.encode_to_vec()) else {
             panic!("expected a placeholder");

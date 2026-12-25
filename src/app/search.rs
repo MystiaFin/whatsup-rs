@@ -1,0 +1,363 @@
+use std::time::Duration;
+
+use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_to};
+use iced::advanced::widget::operation::{Outcome, Scrollable};
+use iced::advanced::widget::{Id, Operation, operate};
+use iced::widget::operation;
+use iced::{Rectangle, Task, Vector, task};
+
+use super::{App, MESSAGE_LIST, Message};
+use crate::store::Hit;
+use crate::view;
+
+pub const CHAT_SEARCH: &str = "chat search";
+pub const FOUND_MESSAGE: &str = "found message";
+
+const MOST_HITS: u32 = 50;
+/// nobody reads the results for half a word
+const TYPING_PAUSE: Duration = Duration::from_millis(200);
+const TINT_TIME: Duration = Duration::from_secs(2);
+/// messages above the found one, so it does not look like the first of the chat
+const OLDER_SHOWN: u32 = 20;
+
+/// A search field and the messages it found.
+#[derive(Default)]
+pub struct Search {
+    pub text: String,
+    pub hits: Vec<Hit>,
+    /// false until the first answer is here
+    pub is_done: bool,
+    /// dropping it stops a search that is still waiting
+    running: Option<task::Handle>,
+}
+
+impl App {
+    pub(super) fn search_all(&mut self, text: String) -> Task<Message> {
+        self.search.text = text;
+
+        self.start_search(None)
+    }
+
+    pub(super) fn search_chat(&mut self, text: String) -> Task<Message> {
+        let (Some(chat), Some(search)) = (&self.open_chat, &mut self.chat_search) else {
+            return Task::none();
+        };
+
+        let chat = chat.id.clone();
+        search.text = text;
+
+        self.start_search(Some(chat))
+    }
+
+    fn start_search(&mut self, chat: Option<String>) -> Task<Message> {
+        let store = self.store.clone();
+
+        let Some(search) = self.search_in(chat.as_deref()) else {
+            return Task::none();
+        };
+
+        let wanted = search.text.trim().to_string();
+
+        if wanted.is_empty() {
+            *search = Search {
+                text: std::mem::take(&mut search.text),
+                ..Search::default()
+            };
+
+            return Task::none();
+        }
+
+        let find = {
+            let (wanted, chat) = (wanted.clone(), chat.clone());
+
+            async move {
+                tokio::time::sleep(TYPING_PAUSE).await;
+
+                let read = move || store.search(&wanted, chat.as_deref(), MOST_HITS);
+
+                tokio::task::spawn_blocking(read)
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .map_err(|error| error.to_string())
+            }
+        };
+
+        let (task, handle) = Task::perform(find, move |result| {
+            Message::SearchDone(chat.clone(), wanted.clone(), result)
+        })
+        .abortable();
+
+        search.running = Some(handle.abort_on_drop());
+
+        task
+    }
+
+    /// The panel when a chat is given, as long as that chat is still open.
+    fn search_in(&mut self, chat: Option<&str>) -> Option<&mut Search> {
+        let Some(chat) = chat else {
+            return Some(&mut self.search);
+        };
+
+        let is_open = self.open_chat.as_ref().is_some_and(|open| open.id == chat);
+
+        self.chat_search.as_mut().filter(|_| is_open)
+    }
+
+    pub(super) fn finish_search(
+        &mut self,
+        chat: Option<String>,
+        wanted: String,
+        result: Result<Vec<Hit>, String>,
+    ) {
+        let Some(search) = self.search_in(chat.as_deref()) else {
+            return;
+        };
+
+        // the field says something else by now
+        if search.text.trim() != wanted {
+            return;
+        }
+
+        match result {
+            Ok(hits) => {
+                search.hits = hits;
+                search.is_done = true;
+            }
+            Err(error) => self.notice = Some(format!("Could not search: {error}")),
+        }
+    }
+
+    pub(super) fn show_chat_search(&mut self) -> Task<Message> {
+        if self.open_chat.is_none() {
+            return Task::none();
+        }
+
+        self.chat_search.get_or_insert_default();
+
+        operation::focus(CHAT_SEARCH)
+    }
+
+    /// Escape takes back one thing at a time.
+    pub(super) fn step_back(&mut self) {
+        if self.chat_search.take().is_some() {
+            return;
+        }
+
+        if !self.search.text.is_empty() {
+            self.search = Search::default();
+
+            return;
+        }
+
+        self.open_chat = None;
+        self.stickers.clear();
+    }
+
+    pub(super) fn open_hit(&mut self, chat: String, id: String) -> Task<Message> {
+        let place = self
+            .store
+            .resolve(&chat)
+            .and_then(|chat| Ok((self.store.newer_count(&chat, &id)?, chat)));
+
+        let (newer, chat) = match place {
+            Ok((Some(newer), chat)) => (newer, chat),
+            Ok((None, _)) => {
+                self.notice = Some("This message is no longer here.".into());
+
+                return Task::none();
+            }
+            Err(error) => {
+                self.notice = Some(format!("Could not find the message: {error}"));
+
+                return Task::none();
+            }
+        };
+
+        self.switch_chat(&chat);
+
+        let Some(open) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        open.limit = open.limit.max(newer + 1 + OLDER_SHOWN);
+        self.found = Some(id.clone());
+        self.reload();
+
+        if view::search_covers_chat(self) {
+            self.chat_search = None;
+        }
+
+        let wait = async { tokio::time::sleep(TINT_TIME).await };
+
+        Task::batch([
+            operate(ScrollToFound::default()),
+            Task::perform(wait, move |()| Message::HideTint(id.clone())),
+            self.mark_open_chat_read(),
+        ])
+    }
+
+    pub(super) fn hide_tint(&mut self, id: &str) {
+        if self.found.as_deref() == Some(id) {
+            self.found = None;
+        }
+    }
+}
+
+/// Puts the found message in the middle of the list.
+#[derive(Default)]
+pub struct ScrollToFound {
+    window: Rectangle,
+    content: Rectangle,
+    found: Option<Rectangle>,
+}
+
+impl Operation<Message> for ScrollToFound {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&Id::new(FOUND_MESSAGE)) {
+            self.found = Some(bounds);
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content_bounds: Rectangle,
+        _translation: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        if id == Some(&Id::new(MESSAGE_LIST)) {
+            self.window = bounds;
+            self.content = content_bounds;
+        }
+    }
+
+    fn finish(&self) -> Outcome<Message> {
+        let Some(found) = self.found else {
+            return Outcome::None;
+        };
+
+        let offset = AbsoluteOffset {
+            x: None,
+            y: Some(offset_from_end(self.window, self.content, found)),
+        };
+
+        Outcome::Chain(Box::new(scroll_to(Id::new(MESSAGE_LIST), offset)))
+    }
+}
+
+/// The list is anchored to the bottom, so it counts from there.
+fn offset_from_end(window: Rectangle, content: Rectangle, found: Rectangle) -> f32 {
+    let furthest = (content.height - window.height).max(0.0);
+    let above = found.center_y() - content.y;
+    let from_start = above - window.height / 2.0;
+
+    (furthest - from_start).clamp(0.0, furthest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{NewMessage, Status, Store};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    const FRIEND: &str = "1@s.whatsapp.net";
+
+    fn app_with_messages(count: i64) -> App {
+        let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
+
+        for number in 0..count {
+            store
+                .add_message(&NewMessage {
+                    chat: FRIEND.into(),
+                    id: format!("m{number}"),
+                    sender: FRIEND.into(),
+                    from_me: false,
+                    text: format!("message {number}"),
+                    sent_at: number,
+                    status: Status::Sent,
+                    media: None,
+                })
+                .unwrap();
+        }
+
+        App::new(store).0
+    }
+
+    #[test]
+    fn found_message_is_centered_from_the_end() {
+        let area = |y, height| Rectangle {
+            x: 0.0,
+            y,
+            width: 100.0,
+            height,
+        };
+        let window = area(50.0, 200.0);
+        let content = area(50.0, 1000.0);
+
+        assert_eq!(offset_from_end(window, content, area(50.0, 20.0)), 800.0);
+        assert_eq!(offset_from_end(window, content, area(540.0, 20.0)), 400.0);
+        assert_eq!(offset_from_end(window, content, area(1030.0, 20.0)), 0.0);
+        assert_eq!(offset_from_end(window, area(50.0, 90.0), area(60.0, 20.0)), 0.0);
+    }
+
+    #[test]
+    fn opening_an_old_hit_loads_the_chat_up_to_it() {
+        let mut app = app_with_messages(300);
+
+        let _ = app.update(Message::OpenHit(FRIEND.into(), "m50".into()));
+
+        let messages = &app.open_chat.as_ref().unwrap().messages;
+        assert_eq!(messages[0].id, "m30");
+        assert_eq!(app.found.as_deref(), Some("m50"));
+
+        let _ = app.update(Message::HideTint("m50".into()));
+        assert_eq!(app.found, None);
+    }
+
+    #[test]
+    fn late_results_are_dropped() {
+        let mut app = app_with_messages(3);
+        let hits = app.store.search("message", None, 50).unwrap();
+
+        let _ = app.update(Message::Search("mess".into()));
+        let _ = app.update(Message::SearchDone(None, "me".into(), Ok(hits.clone())));
+        assert!(app.search.hits.is_empty());
+
+        let _ = app.update(Message::SearchDone(None, "mess".into(), Ok(hits.clone())));
+        assert_eq!(app.search.hits.len(), 3);
+
+        let _ = app.update(Message::Search(String::new()));
+        assert!(app.search.hits.is_empty());
+
+        // the panel closed while its search was running
+        let _ = app.update(Message::SearchDone(Some(FRIEND.into()), "mess".into(), Ok(hits)));
+        assert!(app.search.hits.is_empty());
+    }
+
+    #[test]
+    fn escape_goes_back_one_step_at_a_time() {
+        let mut app = app_with_messages(3);
+
+        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        let _ = app.update(Message::Search("mess".into()));
+        let _ = app.update(Message::ShowChatSearch);
+        assert!(app.chat_search.is_some());
+
+        let _ = app.update(Message::Escape);
+        assert!(app.chat_search.is_none());
+        assert_eq!(app.search.text, "mess");
+
+        let _ = app.update(Message::Escape);
+        assert_eq!(app.search.text, "");
+        assert!(app.open_chat.is_some());
+
+        let _ = app.update(Message::Escape);
+        assert!(app.open_chat.is_none());
+    }
+}
