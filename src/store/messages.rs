@@ -268,6 +268,24 @@ impl Store {
         Ok(later.get(count as usize - 1).copied())
     }
 
+    // whole messages, the newest first. leaves out what was sent from this app
+    pub fn newest_protos(&self, chat: &str) -> Result<Vec<Vec<u8>>> {
+        const LOOKED_AT: u32 = 20;
+
+        let connection = self.lock();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT proto FROM messages
+             WHERE chat = ?1 AND proto IS NOT NULL AND sender <> ?2
+             ORDER BY sent_at DESC, rowid DESC
+             LIMIT ?3",
+        )?;
+
+        let protos = statement.query_map(params![chat, ME, LOOKED_AT], |row| row.get(0))?;
+
+        protos.collect()
+    }
+
     /// The newest incoming messages, as many as the chat counts as unread.
     pub fn unread_messages(&self, chat: &str) -> Result<Vec<UnreadMessage>> {
         let connection = self.lock();

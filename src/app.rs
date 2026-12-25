@@ -707,6 +707,8 @@ impl App {
             return Task::none();
         };
 
+        let timer_wait = self.timer_wait();
+
         let Some(draft) = self.drafts.get_mut(&chat.id) else {
             return Task::none();
         };
@@ -719,7 +721,13 @@ impl App {
 
         *draft = text_editor::Content::new();
 
-        let send = whatsapp::send_text(client.clone(), self.store.clone(), chat.id.clone(), text);
+        let send = whatsapp::send_text(
+            client.clone(),
+            self.store.clone(),
+            chat.id.clone(),
+            text,
+            timer_wait,
+        );
 
         self.start_send(send)
     }
@@ -729,7 +737,13 @@ impl App {
             return Task::none();
         };
 
-        let send = whatsapp::send_image(client.clone(), self.store.clone(), chat.id.clone(), path);
+        let send = whatsapp::send_image(
+            client.clone(),
+            self.store.clone(),
+            chat.id.clone(),
+            path,
+            self.timer_wait(),
+        );
 
         self.start_send(send)
     }

@@ -312,7 +312,7 @@ fn an_older_timer_does_not_replace_a_newer_one() {
     assert_eq!(store.timer(ANA).unwrap(), Some(60));
 
     store.set_timer(ANA, 0, 101).unwrap();
-    assert_eq!(store.timer(ANA).unwrap(), None);
+    assert_eq!(store.timer(ANA).unwrap(), Some(0));
 }
 
 #[test]

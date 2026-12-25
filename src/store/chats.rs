@@ -166,8 +166,8 @@ impl Store {
         Ok(())
     }
 
-    /// How long new messages stay, in seconds, 0 for ever. `set_at` is when that was chosen,
-    /// history arrives in any order and must not bring an old choice back.
+    // how long new messages stay, in seconds, 0 for ever. set_at is when that was chosen, 0 when
+    // nobody knows. history arrives in any order and must not bring an old choice back
     pub fn set_timer(&self, id: &str, seconds: u32, set_at: i64) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
@@ -176,24 +176,25 @@ impl Store {
             "INSERT INTO chats (id, timer, timer_set_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (id) DO UPDATE SET timer = ?2, timer_set_at = ?3
              WHERE timer_set_at <= ?3",
-            params![id, seconds, set_at],
+            // 0 in the file means that the timer was never learned
+            params![id, seconds, set_at.max(1)],
         )?;
 
         Ok(())
     }
 
-    /// None when messages stay.
+    // in seconds, 0 when messages stay, none when it is not known yet
     pub fn timer(&self, id: &str) -> Result<Option<u32>> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
 
-        let seconds = connection
-            .query_row("SELECT timer FROM chats WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()?;
-
-        Ok(seconds.filter(|seconds| *seconds > 0))
+        connection
+            .query_row(
+                "SELECT timer FROM chats WHERE id = ?1 AND (timer > 0 OR timer_set_at > 0)",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
     }
 
     pub fn is_muted(&self, id: &str, now: i64) -> Result<bool> {

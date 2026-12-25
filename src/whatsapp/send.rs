@@ -3,6 +3,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use whatsapp_rust::{Client, SendOptions, SendRequest};
 use whatsapp_rust::download::MediaType;
@@ -12,6 +13,7 @@ use whatsapp_rust::upload::UploadOptions;
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::media::{self, PreparedImage};
+use super::timer::find_timer;
 use crate::paths;
 use crate::store::{Kind, ME, Media, NewMessage, Status, Store};
 
@@ -53,9 +55,12 @@ async fn deliver(
     chat: &str,
     local_id: &str,
     message: wa::Message,
+    timer_wait: Duration,
 ) -> Result<(), Problem> {
     let to: Jid = chat.parse()?;
-    let timer_seconds = store.timer(chat)?;
+    let timer_seconds = find_timer(client, store, chat, timer_wait)
+        .await?
+        .filter(|seconds| *seconds > 0);
     let mut options = SendOptions::default();
 
     // without this the message would stay for ever in a chat where all others disappear
@@ -83,11 +88,12 @@ pub async fn send_text(
     store: Arc<Store>,
     chat: String,
     text: String,
+    timer_wait: Duration,
 ) -> Result<(), String> {
     let local_id = add_pending(&store, &chat, &text, Kind::Text, None)
         .map_err(|error| error.to_string())?;
     let message = wa::Message::text(text);
-    let result = deliver(&client, &store, &chat, &local_id, message).await;
+    let result = deliver(&client, &store, &chat, &local_id, message, timer_wait).await;
 
     finish(result, &store, &chat, &local_id)
 }
@@ -97,6 +103,7 @@ pub async fn send_image(
     store: Arc<Store>,
     chat: String,
     path: PathBuf,
+    timer_wait: Duration,
 ) -> Result<(), String> {
     let account = store.account().await;
     let prepared = tokio::task::spawn_blocking(move || media::prepare_image(path))
@@ -116,7 +123,7 @@ pub async fn send_image(
     drop(saving);
 
     let result = match saved {
-        Ok(()) => upload_and_deliver(&client, &store, &chat, &local_id, prepared).await,
+        Ok(()) => upload_and_deliver(&client, &store, &chat, &local_id, prepared, timer_wait).await,
         Err(error) => Err(error),
     };
 
@@ -142,6 +149,7 @@ async fn upload_and_deliver(
     chat: &str,
     local_id: &str,
     prepared: PreparedImage,
+    timer_wait: Duration,
 ) -> Result<(), Problem> {
     let upload = client
         .upload(prepared.jpeg, MediaType::Image, UploadOptions::new())
@@ -158,7 +166,7 @@ async fn upload_and_deliver(
         image.height = Some(prepared.height);
     }
 
-    deliver(client, store, chat, local_id, message).await
+    deliver(client, store, chat, local_id, message, timer_wait).await
 }
 
 fn finish(

@@ -11,6 +11,8 @@ use crate::whatsapp;
 const MESSAGES_PER_REQUEST: u32 = 50;
 // the phone can be switched off
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
+// longer would feel broken to the one who pressed send
+const TIMER_WAIT_LIMIT: Duration = Duration::from_secs(4);
 
 // brings back what earlier versions did not store. the phone still has it
 #[derive(Default)]
@@ -35,6 +37,15 @@ impl App {
         };
 
         request.chat == chat.id
+    }
+
+    // how long a message may wait for the phone to tell the timer of the chat
+    pub(super) fn timer_wait(&self) -> Duration {
+        if self.is_asking_phone() {
+            return TIMER_WAIT_LIMIT;
+        }
+
+        Duration::ZERO
     }
 
     // only for the messages that are loaded, nobody waits for the rest

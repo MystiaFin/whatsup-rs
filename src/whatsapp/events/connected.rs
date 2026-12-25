@@ -7,6 +7,7 @@ use whatsapp_rust::prelude::{Client, Jid};
 use whatsapp_rust::{AppStateResyncMode, GroupMetadataResult, WAPatchName};
 
 use super::super::Update;
+use super::super::timer::read_group_timer;
 use crate::store::{RESYNC_CHATS, Store};
 
 // pins and archived chats, then stars and mutes
@@ -114,11 +115,7 @@ async fn load_group_timers(client: &Client, store: &Store, account: u64, group_i
             continue;
         };
 
-        let timer_seconds = group
-            .ephemeral
-            .and_then(|settings| settings.expiration)
-            .unwrap_or(0);
-
+        let timer_seconds = read_group_timer(&group);
         let saved = store.set_timer(&group.id.to_non_ad_string(), timer_seconds, asked_at);
 
         if let Err(error) = saved {

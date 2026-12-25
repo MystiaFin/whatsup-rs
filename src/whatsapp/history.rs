@@ -7,7 +7,7 @@ use whatsapp_rust::types::events::LazyHistorySync;
 use wa::history_sync::HistorySyncType;
 
 use super::Update;
-use super::content::{self, Content, to_seconds};
+use super::content::{self, Content, Timer, to_seconds};
 use crate::store::{DELETED, HistoryAnchor, Kind, ME, NewMessage, Seen, Status, Store};
 
 type Problem = Box<dyn Error + Send + Sync>;
@@ -176,6 +176,13 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
 
     let sent_at = i64::try_from(info.message_timestamp.unwrap_or(0)).unwrap_or(0);
 
+    let is_group = chat.ends_with("@g.us");
+
+    // for a group the server knows it better
+    if !is_group && let Some(timer) = read_timer_change(info) {
+        store.set_timer(chat, timer.seconds, timer.set_at.unwrap_or(sent_at))?;
+    }
+
     let Some(message) = read_message(info, sent_at) else {
         return Ok(());
     };
@@ -221,6 +228,25 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
     }
 
     Ok(())
+}
+
+// history has it as a message or as a note without one, none for any other message
+fn read_timer_change(info: &wa::WebMessageInfo) -> Option<Timer> {
+    use wa::web_message_info::StubType;
+
+    if info.message_stub_type == Some(StubType::CHANGE_EPHEMERAL_SETTING) {
+        let seconds = info.message_stub_parameters.first()?.parse().ok()?;
+
+        return Some(Timer {
+            seconds,
+            set_at: None,
+        });
+    }
+
+    match content::read(info.message.as_option()?) {
+        Content::Timer(timer) => Some(timer),
+        _ => None,
+    }
 }
 
 // what the message itself says, none for things without a bubble
@@ -430,6 +456,20 @@ mod tests {
         let chat = &store.chats().expect("failed to read")[0];
         assert!(chat.is_archived && chat.is_pinned && chat.is_marked_unread);
         assert_eq!((chat.unread, chat.mentions), (3, 1));
+        assert_eq!(store.timer(FRIEND).expect("failed to read"), Some(DAY));
+    }
+
+    #[test]
+    fn history_brings_the_change_of_a_timer() {
+        let mut info = wa::WebMessageInfo::default();
+        info.key = MessageField::some(key("A"));
+        info.message_timestamp = Some(100);
+        info.message_stub_type = Some(wa::web_message_info::StubType::CHANGE_EPHEMERAL_SETTING);
+        info.message_stub_parameters.push(DAY.to_string());
+
+        let store = open_store();
+        import_messages(&conversation(info), &store).expect("failed to import");
+
         assert_eq!(store.timer(FRIEND).expect("failed to read"), Some(DAY));
     }
 

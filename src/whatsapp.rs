@@ -5,6 +5,7 @@ mod history;
 mod media;
 mod send;
 mod session;
+mod timer;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::{notice, preview};
