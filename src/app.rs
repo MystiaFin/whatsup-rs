@@ -1,6 +1,7 @@
 mod avatars;
 mod expiry;
 mod filter;
+mod history;
 mod photos;
 mod search;
 mod stickers;
@@ -23,6 +24,8 @@ use iced::theme::Mode;
 use iced::{Event, Size, Subscription, Task, Theme, clipboard, event, stream, system, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
+
+use self::history::HistoryRequests;
 
 use crate::notification;
 use crate::store::{self, Chat, Hit, Store, THEME};
@@ -69,6 +72,7 @@ pub struct App {
     /// asked for while offline
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
+    history_requests: HistoryRequests,
 
     /// None follows the desktop
     chosen_theme: Option<Mode>,
@@ -143,6 +147,8 @@ pub enum Message {
     LinkAgain,
     DismissNotice,
     RemoveExpired,
+    /// id of the request, the phone took too long
+    HistoryUnanswered(String),
 
     Edit(text_editor::Action),
     Send,
@@ -194,6 +200,7 @@ impl App {
             avatars: HashMap::new(),
             waiting_avatars: HashSet::new(),
             own_id: None,
+            history_requests: HistoryRequests::default(),
             chosen_theme: None,
             system_theme: Mode::None,
             window_width: WINDOW_SIZE.width,
@@ -335,7 +342,9 @@ impl App {
             Message::HideChatSearch => self.chat_search = None,
             Message::SearchChat(text) => return self.search_chat(text),
             Message::SearchDone(chat, text, result) => self.finish_search(chat, text, result),
-            Message::OpenHit(chat, id) => return self.open_hit(chat, id),
+            Message::OpenHit(chat, id) => {
+                return Task::batch([self.open_hit(chat, id), self.request_missing_history()]);
+            }
             Message::HideTint(id) => self.hide_tint(&id),
             Message::Escape => self.step_back(),
             Message::Filter(filter) => {
@@ -350,15 +359,21 @@ impl App {
                 self.filter = Filter::All;
                 self.search = Search::default();
             }
-            Message::OpenChat(id) => return self.open(id),
+            Message::OpenChat(id) => {
+                return Task::batch([self.open(id), self.request_missing_history()]);
+            }
             Message::LoadOlder => {
                 if let Some(chat) = &mut self.open_chat {
                     chat.limit += PAGE_SIZE;
                 }
 
                 self.reload();
+
+                return self.request_missing_history();
             }
-            Message::LoadNewer => return self.load_newer(),
+            Message::LoadNewer => {
+                return Task::batch([self.load_newer(), self.request_missing_history()]);
+            }
             Message::ShowNewest => return self.show_newest(),
             Message::Scrolled(from_end) => return self.notice_scroll(from_end),
             Message::Jumped(from_end) => return self.finish_jump(from_end),
@@ -373,10 +388,12 @@ impl App {
                 self.avatars.clear();
                 self.waiting_avatars.clear();
                 self.own_id = None;
+                self.history_requests = HistoryRequests::default();
                 self.command(Command::LinkAgain);
             }
             Message::DismissNotice => self.notice = None,
             Message::RemoveExpired => self.remove_expired(),
+            Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
 
             Message::Edit(action) => {
                 if let Some(chat) = &self.open_chat
@@ -449,7 +466,14 @@ impl App {
                 self.connection = Connection::Online;
                 self.learn_own_id();
 
-                return Task::batch([self.mark_open_chat_read(), self.fetch_waiting_avatars()]);
+                // an answer from before does not come any more
+                self.history_requests = HistoryRequests::default();
+
+                return Task::batch([
+                    self.mark_open_chat_read(),
+                    self.fetch_waiting_avatars(),
+                    self.request_missing_history(),
+                ]);
             }
             Update::Disconnected => self.connection = Connection::Offline,
             Update::Stopped(reason) => {
@@ -458,6 +482,7 @@ impl App {
             }
 
             Update::ChatsChanged => self.reload(),
+            Update::HistoryAnswered(id) => return self.finish_history_request(&id),
             Update::AvatarChanged(id) => return self.reload_avatar(id),
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::Closed => return iced::exit(),

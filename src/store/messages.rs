@@ -20,7 +20,7 @@ pub enum Status {
 }
 
 impl Status {
-    fn to_number(self) -> i64 {
+    pub fn to_number(self) -> i64 {
         match self {
             Status::Failed => 0,
             Status::Sending => 1,

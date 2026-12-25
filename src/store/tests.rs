@@ -427,3 +427,62 @@ fn receipts_belong_to_my_own_messages_and_keep_the_first_time() {
         .unwrap();
     assert_eq!(receipts, [("A".into(), 20)]);
 }
+
+#[test]
+fn a_gap_is_asked_for_from_the_message_after_it() {
+    let store = open_empty();
+
+    for (id, sent_at) in [("A", 10), ("B", 20), ("C", 30), ("D", 40)] {
+        let mut stored = message(ANA, id, sent_at);
+        // A and B are from an earlier version
+        stored.proto = (sent_at > 20).then(|| vec![1]);
+        store.add_message(&stored).unwrap();
+    }
+
+    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
+    assert_eq!((anchor.id.as_str(), anchor.sent_at), ("C", 30));
+
+    // out of sight, so nobody asks for it
+    assert_eq!(store.find_history_gap(ANA, 25, 100).unwrap(), None);
+
+    // the answer covers one message, the next question is about the one before
+    store.mark_history_asked(ANA, &anchor, 1).unwrap();
+    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
+    assert_eq!(anchor.id, "B");
+
+    store.mark_history_asked(ANA, &anchor, 1).unwrap();
+    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
+}
+
+#[test]
+fn the_newest_message_is_asked_for_once_and_unsent_ones_never() {
+    let store = open_empty();
+    store.add_message(&message(ANA, "A", 10)).unwrap();
+
+    let mut unsent = message(ANA, "local-1", 20);
+    unsent.from_me = true;
+    unsent.status = Status::Failed;
+    store.add_message(&unsent).unwrap();
+
+    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
+    assert_eq!(anchor.id, "A");
+
+    store.mark_history_asked(ANA, &anchor, 50).unwrap();
+    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
+}
+
+#[test]
+fn messages_nobody_can_bring_back_leave_no_gap() {
+    let store = open_empty();
+
+    for (id, kind) in [("A", Kind::ViewOnce), ("B", Kind::Unsupported), ("C", Kind::Waiting)] {
+        let mut stored = message(ANA, id, 10);
+        stored.kind = kind;
+        store.add_message(&stored).unwrap();
+    }
+
+    store.add_message(&message(ANA, "D", 20)).unwrap();
+    store.delete_message(ANA, "D", ANA, false).unwrap();
+
+    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
+}

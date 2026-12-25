@@ -12,6 +12,7 @@ This is not made by WhatsApp and it breaks their terms of service. They can ban 
 - stickers, also animated ones
 - profile pictures
 - reactions, edits, stars and deletes made on other devices
+- stickers and other parts of old messages that an earlier version did not store, asked from your phone when you open the chat
 - pinned, archived and marked chats, as set on your phone
 - disappearing messages, which also disappear here
 - read receipts, following the setting on your account

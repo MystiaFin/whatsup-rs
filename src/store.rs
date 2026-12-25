@@ -2,6 +2,7 @@ mod account;
 mod avatars;
 mod chats;
 mod contacts;
+mod gaps;
 mod messages;
 mod migrate;
 mod reactions;
@@ -12,6 +13,7 @@ mod settings;
 
 pub use avatars::SavedAvatar;
 pub use chats::Chat;
+pub use gaps::HistoryAnchor;
 pub use messages::{DELETED, Kind, ME, Media, Message, NewMessage, Quote, Status};
 pub use reactions::Reaction;
 pub use receipts::Seen;

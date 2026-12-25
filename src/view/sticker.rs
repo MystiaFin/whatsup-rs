@@ -17,7 +17,11 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
 
     // older versions of the app did not save what is needed to download it
     if is_lost {
-        return tile("Sticker not stored");
+        return tile(if app.is_asking_phone() {
+            "Asking your phone for this sticker"
+        } else {
+            "This sticker is only on your phone"
+        });
     }
 
     let sticker = app.stickers.get(&message.id);

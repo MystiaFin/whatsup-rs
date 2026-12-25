@@ -8,6 +8,7 @@ mod session;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::{notice, preview};
+pub use history::request_history;
 pub use media::download_media;
 pub use send::{mark_read, send_image, send_text};
 pub use session::run;
@@ -28,6 +29,8 @@ pub enum Update {
     Disconnected,
     /// something in the store is different now
     ChatsChanged,
+    /// the phone sent older messages for the request with this id
+    HistoryAnswered(String),
     /// the profile picture of this id is new or gone
     AvatarChanged(String),
     NewMessage(Incoming),

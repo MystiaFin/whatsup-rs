@@ -1,29 +1,75 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use whatsapp_rust::prelude::wa;
+use whatsapp_rust::MessageId;
+use whatsapp_rust::prelude::{Client, Jid, wa};
 use whatsapp_rust::types::events::LazyHistorySync;
+use wa::history_sync::HistorySyncType;
 
 use super::Update;
 use super::content::{self, Content, to_seconds};
-use crate::store::{DELETED, Kind, ME, NewMessage, Seen, Status, Store};
+use crate::store::{DELETED, HistoryAnchor, Kind, ME, NewMessage, Seen, Status, Store};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
 pub async fn import(sync: &LazyHistorySync, store: Arc<Store>) -> Result<Option<Update>, Problem> {
     let sync = sync.clone();
 
-    // unpacking thousands of messages would freeze the async threads
-    tokio::task::spawn_blocking(move || import_blocking(&sync, &store)).await??;
+    let is_answer = sync.sync_type() == HistorySyncType::ON_DEMAND as i32;
+    let request_id = sync.peer_data_request_session_id().map(String::from);
 
-    Ok(Some(Update::ChatsChanged))
+    // unpacking thousands of messages would freeze the async threads
+    tokio::task::spawn_blocking(move || import_blocking(&sync, is_answer, &store)).await??;
+
+    let update = match request_id {
+        Some(id) if is_answer => Update::HistoryAnswered(id),
+        _ => Update::ChatsChanged,
+    };
+
+    Ok(Some(update))
 }
 
-fn import_blocking(sync: &LazyHistorySync, store: &Store) -> Result<(), Problem> {
+// asks the phone for messages before this one. the answer arrives as a history sync
+pub async fn request_history(
+    client: Arc<Client>,
+    anchor: HistoryAnchor,
+    message_count: u32,
+    request_id: MessageId,
+) -> Result<(), String> {
+    let chat: Jid = anchor
+        .address
+        .parse()
+        .map_err(|_| String::from("the chat has no valid address"))?;
+    let count = i32::try_from(message_count).unwrap_or(i32::MAX);
+
+    client
+        .fetch_message_history_with_id(
+            &chat,
+            &anchor.id,
+            anchor.from_me,
+            anchor.sent_at * 1000,
+            count,
+            &request_id,
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+fn import_blocking(sync: &LazyHistorySync, is_answer: bool, store: &Store) -> Result<(), Problem> {
     let mut stream = sync.stream();
 
     while let Some(conversation) = stream.next_conversation()? {
-        import_conversation(&conversation, store)?;
+        if !is_chat(&conversation.id) {
+            continue;
+        }
+
+        // an answer brings old messages, what it says about the chat can be out of date
+        if !is_answer {
+            import_chat_facts(&conversation, store)?;
+        }
+
+        import_timer(&conversation, store)?;
+        import_messages(&conversation, store)?;
     }
 
     let rest = stream.remainder()?;
@@ -43,15 +89,14 @@ fn import_blocking(sync: &LazyHistorySync, store: &Store) -> Result<(), Problem>
     Ok(())
 }
 
-fn import_conversation(conversation: &wa::Conversation, store: &Store) -> Result<(), Problem> {
-    let chat = &conversation.id;
-    let is_chat = ["@s.whatsapp.net", "@g.us", "@lid"]
+fn is_chat(id: &str) -> bool {
+    ["@s.whatsapp.net", "@g.us", "@lid"]
         .iter()
-        .any(|server| chat.ends_with(server));
+        .any(|server| id.ends_with(server))
+}
 
-    if !is_chat {
-        return Ok(());
-    }
+fn import_chat_facts(conversation: &wa::Conversation, store: &Store) -> Result<(), Problem> {
+    let chat = &conversation.id;
 
     if chat.ends_with("@lid")
         && let Some(phone) = &conversation.pn_jid
@@ -87,17 +132,28 @@ fn import_conversation(conversation: &wa::Conversation, store: &Store) -> Result
         store.set_mentions(chat, mentions)?;
     }
 
-    if let Some(timer_seconds) = conversation.ephemeral_expiration {
-        let set_at = conversation
-            .ephemeral_setting_timestamp
-            .map_or(0, to_seconds);
+    Ok(())
+}
 
-        store.set_timer(chat, timer_seconds, set_at)?;
-    }
+// also taken from an answer, because the store keeps the newest choice
+fn import_timer(conversation: &wa::Conversation, store: &Store) -> Result<(), Problem> {
+    let Some(timer_seconds) = conversation.ephemeral_expiration else {
+        return Ok(());
+    };
 
+    let set_at = conversation
+        .ephemeral_setting_timestamp
+        .map_or(0, to_seconds);
+
+    store.set_timer(&conversation.id, timer_seconds, set_at)?;
+
+    Ok(())
+}
+
+fn import_messages(conversation: &wa::Conversation, store: &Store) -> Result<(), Problem> {
     for item in &conversation.messages {
         if let Some(message) = item.message.as_option() {
-            import_message(chat, message, store)?;
+            import_message(&conversation.id, message, store)?;
         }
     }
 
@@ -287,11 +343,112 @@ fn read_status(info: &wa::WebMessageInfo) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use whatsapp_rust::prelude::{MessageBuilderExt, MessageField};
 
     #[test]
     fn mute_times_end_up_in_seconds() {
         assert_eq!(mute_end_seconds(0), 0);
         assert_eq!(mute_end_seconds(1_800_000_000_000), 1_800_000_000);
         assert_eq!(mute_end_seconds(u64::MAX), i64::MAX);
+    }
+
+    const FRIEND: &str = "1@s.whatsapp.net";
+    const DAY: u32 = 24 * 60 * 60;
+
+    fn key(id: &str) -> wa::MessageKey {
+        let mut key = wa::MessageKey::default();
+        key.id = Some(id.into());
+
+        key
+    }
+
+    fn conversation(message: wa::WebMessageInfo) -> wa::Conversation {
+        let mut item = wa::HistorySyncMsg::default();
+        item.message = MessageField::some(message);
+
+        let mut conversation = wa::Conversation::default();
+        conversation.id = FRIEND.into();
+        conversation.messages.push(item);
+
+        conversation
+    }
+
+    fn open_store() -> Store {
+        Store::open(Path::new(":memory:")).expect("failed to open store")
+    }
+
+    #[test]
+    fn history_brings_what_belongs_to_a_message() {
+        let mut reaction_key = key("R");
+        reaction_key.from_me = Some(true);
+        let mut reaction = wa::Reaction::default();
+        reaction.key = MessageField::some(reaction_key);
+        reaction.text = Some("👍".into());
+
+        let mut info = wa::WebMessageInfo::default();
+        info.key = MessageField::some(key("A"));
+        info.message = MessageField::some(wa::Message::text("halo"));
+        info.message_timestamp = Some(100);
+        info.starred = Some(true);
+        info.reactions.push(reaction);
+        info.ephemeral_start_timestamp = Some(200);
+        info.ephemeral_duration = Some(60);
+
+        let store = open_store();
+        import_messages(&conversation(info), &store).expect("failed to import");
+
+        let messages = store.messages(FRIEND, 10, None).expect("failed to read");
+        assert_eq!(messages[0].text, "halo");
+        assert!(messages[0].is_starred);
+        assert_eq!(messages[0].reactions[0].emoji, "👍");
+
+        // it counts from the start of the timer, not from when it was sent
+        assert_eq!(store.remove_expired(259).expect("failed to remove"), 0);
+        assert_eq!(store.remove_expired(260).expect("failed to remove"), 1);
+    }
+
+    #[test]
+    fn history_brings_what_belongs_to_a_chat() {
+        let mut info = wa::WebMessageInfo::default();
+        info.key = MessageField::some(key("A"));
+        info.message = MessageField::some(wa::Message::text("halo"));
+
+        let mut conversation = conversation(info);
+        conversation.archived = Some(true);
+        conversation.pinned = Some(5);
+        conversation.unread_count = Some(3);
+        conversation.unread_mention_count = Some(1);
+        conversation.marked_as_unread = Some(true);
+        conversation.ephemeral_expiration = Some(DAY);
+
+        let store = open_store();
+        import_chat_facts(&conversation, &store).expect("failed to import");
+        import_timer(&conversation, &store).expect("failed to import");
+        import_messages(&conversation, &store).expect("failed to import");
+
+        let chat = &store.chats().expect("failed to read")[0];
+        assert!(chat.is_archived && chat.is_pinned && chat.is_marked_unread);
+        assert_eq!((chat.unread, chat.mentions), (3, 1));
+        assert_eq!(store.timer(FRIEND).expect("failed to read"), Some(DAY));
+    }
+
+    #[test]
+    fn deleted_and_encrypted_messages_leave_a_trace() {
+        use wa::web_message_info::StubType;
+
+        let store = open_store();
+
+        for (id, stub_type) in [("A", StubType::REVOKE), ("B", StubType::CIPHERTEXT)] {
+            let mut info = wa::WebMessageInfo::default();
+            info.key = MessageField::some(key(id));
+            info.message_stub_type = Some(stub_type);
+
+            import_messages(&conversation(info), &store).expect("failed to import");
+        }
+
+        let messages = store.messages(FRIEND, 10, None).expect("failed to read");
+        assert!(messages[0].is_deleted());
+        assert_eq!(messages[1].kind, Kind::Waiting);
     }
 }
