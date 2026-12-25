@@ -59,6 +59,7 @@ impl App {
 
                 return Task::batch([
                     self.restart_media(),
+                    self.send_everything_unsent(),
                     self.mark_open_chat_read(),
                     self.load_open_group(),
                     self.fetch_waiting_avatars(),

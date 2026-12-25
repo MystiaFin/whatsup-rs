@@ -11,6 +11,7 @@ const MOST_PINNED: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum MessageAction {
+    SendAgain,
     Info,
     Reply,
     ReplyPrivately,
@@ -59,6 +60,10 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
     let mut actions = Vec::new();
     let is_known = can_be_answered(message);
 
+    if message.status == Status::Failed {
+        actions.push(SendAgain);
+    }
+
     if is_known && message.from_me {
         actions.push(Info);
     }
@@ -87,9 +92,7 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
         ]);
     }
 
-    if message.status != Status::Sending {
-        actions.push(Select);
-    }
+    actions.push(Select);
 
     if is_known && !message.from_me {
         actions.push(AskReport);
@@ -99,9 +102,7 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
         actions.push(Edit);
     }
 
-    if message.status != Status::Sending {
-        actions.push(Delete);
-    }
+    actions.push(Delete);
 
     actions
 }
@@ -126,6 +127,7 @@ impl App {
         let menu = self.layer.take();
 
         match action {
+            MessageAction::SendAgain => self.send_again(&id),
             MessageAction::Info => {
                 self.show_message_info(id);
 
@@ -285,22 +287,6 @@ impl App {
         )
     }
 
-    pub(super) fn send_edit(&mut self, id: String, text: String) -> Task<Message> {
-        let is_the_same = self
-            .message(&id)
-            .is_some_and(|message| message.text == text);
-
-        if is_the_same {
-            return Task::none();
-        }
-
-        self.change_message(
-            &id,
-            |change| change.edit(text),
-            "Could not change the message",
-        )
-    }
-
     fn report_message(&mut self, id: &str) -> Task<Message> {
         let Some(change) = self.message_change(id) else {
             return self.say_offline();
@@ -418,7 +404,10 @@ pub mod tests {
             status: Status::Failed,
             ..message(true, 1000)
         };
-        assert_eq!(actions_for(&failed, false, 1010), [Copy, Select, Delete]);
+        assert_eq!(
+            actions_for(&failed, false, 1010),
+            [SendAgain, Copy, Select, Delete]
+        );
 
         let waiting = store::Message {
             kind: Kind::Waiting,
@@ -432,11 +421,12 @@ pub mod tests {
         };
         assert_eq!(actions_for(&deleted, true, 1010), [Select, Delete]);
 
-        let sending = store::Message {
+        // it can wait for a long time without a connection
+        let unsent = store::Message {
             status: Status::Sending,
             ..message(true, 1000)
         };
-        assert_eq!(actions_for(&sending, false, 1010), [Copy]);
+        assert_eq!(actions_for(&unsent, false, 1010), [Copy, Select, Delete]);
     }
 
     #[test]

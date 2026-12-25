@@ -64,6 +64,13 @@ fn emoji_bar_width() -> f32 {
     USUAL_EMOJIS.len() as f32 * (EMOJI_SIZE * 1.25 + 12.0)
 }
 
+pub fn unsent<'a>(message: &store::Message) -> Element<'a, Message> {
+    let choices = [MessageAction::SendAgain, MessageAction::Delete];
+    let entries = choices.map(|action| entry(message, action));
+
+    popup::entries(entries.into()).into()
+}
+
 pub fn pin_times<'a>(id: &str) -> Element<'a, Message> {
     let times = [
         ("24 hours", PinDuration::Hours24),
@@ -137,6 +144,7 @@ fn reactor_row<'a>(app: &App, id: &str, reactor: &Reactor) -> Element<'a, Messag
 
 fn entry(message: &store::Message, action: MessageAction) -> Entry {
     let (icon, label) = match &action {
+        MessageAction::SendAgain => (Icon::Send, "Try again"),
         MessageAction::Info => (Icon::Info, "Message info"),
         MessageAction::Reply => (Icon::Reply, "Reply"),
         MessageAction::ReplyPrivately => (Icon::Reply, "Reply privately"),

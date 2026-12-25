@@ -9,14 +9,14 @@ use super::{DraftMessage, Message};
 // nobody closes a window that fast, so it never opened
 const FASTEST_PERSON: Duration = Duration::from_millis(250);
 
-pub fn pick_image() -> Task<Message> {
+pub fn pick_image(chat: String) -> Task<Message> {
     let window = AsyncFileDialog::new()
         .add_filter("Images", &["jpg", "jpeg", "png", "webp"])
         .pick_file();
 
-    Task::future(async {
+    Task::future(async move {
         match wait_for_choice(window).await {
-            Ok(Some(path)) => Message::Draft(DraftMessage::ImagePicked(path)),
+            Ok(Some(path)) => Message::Draft(DraftMessage::ImagePicked { chat, path }),
             Ok(None) => Message::Nothing,
             Err(problem) => Message::Toast(problem),
         }

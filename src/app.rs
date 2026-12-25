@@ -13,6 +13,7 @@ mod history;
 mod layers;
 mod links;
 mod message_menu;
+mod outbox;
 mod panel;
 mod photos;
 mod search;
@@ -36,6 +37,7 @@ pub use layers::{Dialog, Layer, Menu, open_menu};
 pub use message_menu::tests::message as made_up_message;
 pub use links::split_links;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
+pub use outbox::OutboxMessage;
 pub use panel::Panel;
 pub use photos::{Photo, PhotoMessage, PhotoState};
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
@@ -63,6 +65,7 @@ use self::appearance::{Appearance, ask_for_theme};
 use self::deletion::PendingDeletion;
 use self::first_load::FirstLoad;
 use self::history::HistoryRequests;
+use self::outbox::Outbox;
 use crate::store::{Chat, Store};
 use crate::whatsapp::{self, Command, Group, Update};
 
@@ -109,6 +112,7 @@ pub struct App {
     /// asked for while offline
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
+    outbox: Outbox,
     history_requests: HistoryRequests,
     // none once the chats are there
     pub first_load: Option<FirstLoad>,
@@ -143,6 +147,7 @@ pub enum Message {
     Delete(DeletionMessage),
     Forward(ForwardMessage),
     Draft(DraftMessage),
+    Outbox(OutboxMessage),
 
     // the id of a message in the open chat
     Sticker(String, StickerMessage),
@@ -170,10 +175,6 @@ pub enum Message {
 
 impl App {
     pub fn new(store: Arc<Store>) -> (Self, Task<Message>) {
-        if let Err(error) = store.fail_unfinished_sends() {
-            log::error!("failed to clean up unfinished sends: {error}");
-        }
-
         let mut app = Self {
             store: store.clone(),
             client: None,
@@ -197,6 +198,7 @@ impl App {
             avatars: HashMap::new(),
             waiting_avatars: HashSet::new(),
             own_id: None,
+            outbox: Outbox::default(),
             history_requests: HistoryRequests::default(),
             first_load: None,
             appearance: Appearance::load(&store),
@@ -256,6 +258,7 @@ impl App {
             Message::Delete(message) => return self.update_deletion(message),
             Message::Forward(message) => return self.update_forward(message),
             Message::Draft(message) => return self.update_draft(message),
+            Message::Outbox(message) => return self.update_outbox(message),
 
             Message::Sticker(id, message) => return self.update_sticker(id, message),
             Message::Photo(id, message) => return self.update_photo(id, message),

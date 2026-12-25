@@ -2,10 +2,12 @@ use iced::widget::{row, text};
 use iced::{Center, Element};
 
 use super::TIME_SIZE;
+use super::super::click::on_press;
 use super::super::icon::{Icon, icon};
+use super::super::over::over;
 use super::super::style::{self, Pick};
 use super::super::time;
-use crate::app::Message;
+use crate::app::{Menu, Message, open_menu};
 use crate::store::{self, Status};
 
 const MARK_SIZE: f32 = 12.0;
@@ -29,10 +31,25 @@ pub fn footer(message: &store::Message, pick: Pick) -> Element<'_, Message> {
     line = line.push(label);
 
     if message.from_me {
-        line = line.push(ticks(message.status, pick));
+        line = line.push(mark(message, pick));
     }
 
     line.into()
+}
+
+// one that was not sent offers what can be done about it
+fn mark(message: &store::Message, pick: Pick) -> Element<'_, Message> {
+    let ticks = ticks(message.status, pick);
+
+    if message.status != Status::Failed {
+        return ticks;
+    }
+
+    over(
+        ticks,
+        on_press(open_menu(Menu::Failed(message.id.clone()))),
+    )
+    .into()
 }
 
 // as wide as the footer. blanks at the end of a text would be ignored,

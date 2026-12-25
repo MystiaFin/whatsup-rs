@@ -10,7 +10,7 @@ use whatsapp_rust::{EditRequest, MessageId, MessageRef, SpamFlow, SpamReportRequ
 pub use whatsapp_rust::PinDuration;
 
 use super::content::quote_text;
-use crate::store::{Kind, ME, Original, Quote, Status, Store, Target};
+use crate::store::{Kind, ME, OWN_NUMBER, Original, Quote, Status, Store, Target};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
@@ -230,7 +230,6 @@ pub struct Answered {
 }
 
 pub fn answer(
-    client: &Client,
     store: &Store,
     chat: &str,
     id: &str,
@@ -242,7 +241,7 @@ pub fn answer(
 
     let sender = match address.sender {
         Some(sender) => sender.to_non_ad(),
-        None => client.pn().ok_or("This device is not linked")?.to_non_ad(),
+        None => own_id(store)?,
     };
 
     // at least the words, when the message itself was not stored
@@ -257,6 +256,15 @@ pub fn answer(
         },
         context,
     })
+}
+
+// from the store, it is also known without a connection
+fn own_id(store: &Store) -> Result<Jid, Problem> {
+    let number = store
+        .setting(OWN_NUMBER)?
+        .ok_or("This device is not linked")?;
+
+    Ok(Jid::pn(number))
 }
 
 // a plain text has no room for a context, so it becomes the longer kind

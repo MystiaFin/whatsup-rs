@@ -49,9 +49,20 @@ impl App {
     fn hide_deleted(&mut self, ids: Vec<String>) -> Task<Message> {
         let earlier = self.delete_pending();
 
-        let Some(chat) = &self.open_chat else {
+        let Some(chat) = self.open_chat.as_ref().map(|chat| chat.id.clone()) else {
             return earlier;
         };
+
+        // nobody has an unsent one, so it goes at once
+        let mut ids = ids;
+        ids.retain(|id| !self.drop_unsent(&chat, id));
+
+        if ids.is_empty() {
+            self.stop_selecting();
+            self.reload();
+
+            return earlier;
+        }
 
         let words = match ids.len() {
             1 => String::from("Message deleted for me"),
@@ -59,7 +70,7 @@ impl App {
         };
 
         self.pending_deletion = Some(PendingDeletion {
-            chat: chat.id.clone(),
+            chat,
             ids,
             starts_at: Instant::now() + UNDO_TIME,
         });

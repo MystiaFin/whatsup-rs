@@ -4,7 +4,7 @@ use rusqlite::{Connection, Params, Result, params};
 
 use super::Store;
 use super::contacts::resolve_id;
-use super::messages::Kind;
+use super::messages::{Kind, Status};
 
 impl Store {
     /// Disappearing messages whose time is over. Returns how many there were.
@@ -19,6 +19,20 @@ impl Store {
         remove(&connection, "chat = ?1 AND id = ?2", params![chat, id])?;
 
         Ok(())
+    }
+
+    // returns false for a message that whatsapp already has
+    pub fn remove_unsent(&self, chat: &str, id: &str) -> Result<bool> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        let removed_count = remove(
+            &connection,
+            "chat = ?1 AND id = ?2 AND from_me = 1 AND status < ?3",
+            params![chat, id, Status::Sent.to_number()],
+        )?;
+
+        Ok(removed_count > 0)
     }
 
     /// Everything in a chat up to that second, the chat itself keeps its name and settings.

@@ -118,7 +118,15 @@ CREATE TABLE calls (
 );
 ";
 
-const NEWEST: i64 = 3;
+const VERSION_4: &str = "
+-- earlier versions gave an unsent message a temporary id and nothing sends it by itself
+UPDATE messages SET status = 0 WHERE status = 1;
+UPDATE messages SET id = '3EB0' || hex(randomblob(9)) WHERE id LIKE 'local-%';
+
+CREATE INDEX unsent_messages ON messages (chat) WHERE status = 1;
+";
+
+const NEWEST: i64 = 4;
 
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -139,7 +147,11 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         forget_old_view_once(&transaction)?;
     }
 
-    transaction.execute_batch(VERSION_3)?;
+    if version < 3 {
+        transaction.execute_batch(VERSION_3)?;
+    }
+
+    transaction.execute_batch(VERSION_4)?;
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
@@ -308,6 +320,37 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
             .unwrap();
         assert_eq!(setting_count, 0);
+    }
+
+    #[test]
+    fn an_old_unsent_message_gets_a_real_id_and_waits_for_the_user() {
+        let mut connection = old_database();
+
+        for version in [VERSION_1, VERSION_2, VERSION_3] {
+            connection.execute_batch(version).unwrap();
+        }
+
+        connection.pragma_update(None, "user_version", 3).unwrap();
+        connection
+            .execute_batch(
+                "UPDATE messages SET id = 'local-1-0', status = 1 WHERE id = 'A';
+                 UPDATE messages SET id = 'local-2-0', status = 0 WHERE id = 'C';",
+            )
+            .unwrap();
+
+        run(&mut connection).unwrap();
+
+        let mut statement = connection
+            .prepare("SELECT DISTINCT id FROM messages WHERE status = 0")
+            .unwrap();
+        let ids: Vec<String> = statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+
+        assert_eq!(ids.len(), 2);
+        assert!(ids.iter().all(|id| id.starts_with("3EB0") && id.len() == 22));
     }
 
     #[test]

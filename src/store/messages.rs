@@ -1,8 +1,10 @@
 mod add;
 mod change;
 mod target;
+mod unsent;
 
 pub use target::{Original, PinnedMessage, Target};
+pub use unsent::Sent;
 
 use std::path::PathBuf;
 

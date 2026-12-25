@@ -17,6 +17,8 @@ pub enum Menu {
     // only the emojis
     React(String),
     PinTime(String),
+    // what to do with one that was not sent
+    Failed(String),
     // who gave which emoji
     Reactors {
         id: String,

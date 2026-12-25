@@ -21,43 +21,6 @@ impl Store {
         Ok(())
     }
 
-    /// Swaps the temporary id for the one WhatsApp knows, `proto` is what was sent.
-    pub fn finish_send(
-        &self,
-        chat: &str,
-        local_id: &str,
-        id: &str,
-        proto: &[u8],
-        timer: Option<u32>,
-    ) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET id = ?3, status = ?4, proto = ?5, expires_at = sent_at + ?6
-             WHERE chat = ?1 AND id = ?2",
-            params![chat, local_id, id, Status::Sent.to_number(), proto, timer],
-        )?;
-
-        Ok(())
-    }
-
-    pub fn fail_send(&self, chat: &str, local_id: &str) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2",
-            params![chat, local_id, Status::Failed.to_number()],
-        )?;
-
-        Ok(())
-    }
-
-    /// Nothing is being sent right after a start, so leftovers never arrived.
-    pub fn fail_unfinished_sends(&self) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET status = ?1 WHERE status = ?2",
-            params![Status::Failed.to_number(), Status::Sending.to_number()],
-        )?;
-
-        Ok(())
-    }
-
     /// Does nothing unless the change comes from the author of the message.
     pub fn edit_message(
         &self,

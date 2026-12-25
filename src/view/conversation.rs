@@ -260,13 +260,12 @@ fn composer(app: &App) -> Element<'_, Message> {
         return column![].into();
     };
 
-    let online = app.is_online();
     let has_text = !draft.content.text().trim().is_empty();
 
     let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press_maybe(online.then_some(Message::Draft(DraftMessage::PickImage)));
+        .on_press(Message::Draft(DraftMessage::PickImage));
 
     let input = text_editor(&draft.content)
         .id(COMPOSER)
@@ -285,7 +284,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
             .padding(8)
             .style(style::accent_button)
-            .on_press_maybe(online.then_some(Message::Draft(DraftMessage::Send)));
+            .on_press(Message::Draft(DraftMessage::Send));
 
         line = line.push(container(send).padding([2, 0]));
     }

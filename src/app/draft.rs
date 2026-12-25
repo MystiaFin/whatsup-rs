@@ -13,7 +13,9 @@ pub enum DraftMessage {
     Stop,
     Send,
     PickImage,
-    ImagePicked(PathBuf),
+    // for the chat that was open when the window for choosing opened
+    ImagePicked { chat: String, path: PathBuf },
+    EditFailed { chat: String, id: String, text: String },
 }
 
 // what is being written in one chat
@@ -44,6 +46,17 @@ pub struct Answer {
 }
 
 impl Draft {
+    fn start_edit(&mut self, id: String, text: &str) {
+        self.stop();
+        self.purpose = Purpose::Edit {
+            id,
+            kept_text: self.content.text(),
+        };
+        self.content = text_editor::Content::with_text(text);
+        self.content
+            .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+    }
+
     fn stop(&mut self) {
         let purpose = std::mem::take(&mut self.purpose);
 
@@ -61,8 +74,13 @@ impl App {
                 self.stop_answering();
             }
             DraftMessage::Send => return self.send_draft(),
-            DraftMessage::PickImage => return file_window::pick_image(),
-            DraftMessage::ImagePicked(path) => return self.send_picture(path),
+            DraftMessage::PickImage => {
+                if let Some(chat) = &self.open_chat {
+                    return file_window::pick_image(chat.id.clone());
+                }
+            }
+            DraftMessage::ImagePicked { chat, path } => return self.write_picture(chat, path),
+            DraftMessage::EditFailed { chat, id, text } => self.take_back_edit(chat, id, &text),
         }
 
         Task::none()
@@ -97,15 +115,7 @@ impl App {
 
     pub(super) fn start_edit(&mut self, id: String, text: &str) -> Task<Message> {
         if let Some(draft) = self.draft_mut() {
-            draft.stop();
-            draft.purpose = Purpose::Edit {
-                id,
-                kept_text: draft.content.text(),
-            };
-            draft.content = text_editor::Content::with_text(text);
-            draft
-                .content
-                .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+            draft.start_edit(id, text);
         }
 
         operation::focus(COMPOSER)
@@ -127,20 +137,7 @@ impl App {
     }
 
     fn send_draft(&mut self) -> Task<Message> {
-        if !self.is_online() {
-            self.show_toast("You are offline, the message was not sent.");
-
-            return Task::none();
-        }
-
-        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
-            return Task::none();
-        };
-
-        let client = client.clone();
-        let chat = chat.id.clone();
-
-        let Some(draft) = self.drafts.get_mut(&chat) else {
+        let Some(draft) = self.draft() else {
             return Task::none();
         };
 
@@ -150,60 +147,85 @@ impl App {
             return Task::none();
         }
 
-        let answers = match std::mem::take(&mut draft.purpose) {
-            Purpose::Edit { id, kept_text } => {
-                draft.content = text_editor::Content::with_text(&kept_text);
+        if let Purpose::Edit { id, .. } = &draft.purpose {
+            let id = id.clone();
 
-                return self.send_edit(id, text);
-            }
-            Purpose::Answer(answer) => Some(answer.place),
-            Purpose::NewMessage => None,
-        };
+            return self.send_edit(id, text);
+        }
 
-        draft.content = text_editor::Content::new();
-
-        let outgoing = TextToSend {
-            chat,
-            text,
-            answers,
-        };
-        let send = whatsapp::send_text(client, self.store.clone(), outgoing);
-
-        self.start_send(send)
+        self.write_text(text)
     }
 
-    fn send_picture(&mut self, path: PathBuf) -> Task<Message> {
-        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
+    fn write_text(&mut self, text: String) -> Task<Message> {
+        let Some(chat) = self.open_chat.as_ref().map(|chat| chat.id.clone()) else {
             return Task::none();
         };
 
-        let send = whatsapp::send_image(
-            client.clone(),
-            self.store.clone(),
-            chat.id.clone(),
-            path,
-        );
-
-        self.start_send(send)
-    }
-
-    fn start_send(
-        &mut self,
-        send: impl Future<Output = Result<(), String>> + Send + 'static,
-    ) -> Task<Message> {
-        let show_pending = async {
-            // the send stores its bubble first, give it a moment before reloading
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-
-            Ok(())
+        let Some(draft) = self.drafts.get_mut(&chat) else {
+            return Task::none();
         };
 
-        Task::batch([
-            self.show_newest(),
-            Task::perform(send, |result| {
-                Message::Finished(result.map_err(|error| format!("Not sent: {error}")))
-            }),
-            Task::perform(show_pending, Message::Finished),
-        ])
+        let answers = match &draft.purpose {
+            Purpose::Answer(answer) => Some(answer.place.clone()),
+            _ => None,
+        };
+        let outgoing = TextToSend {
+            chat: chat.clone(),
+            text,
+            answers,
+        };
+
+        // the field keeps the text until it is stored
+        if let Err(error) = whatsapp::write_text(&self.store, outgoing) {
+            log::error!("failed to write a message: {error}");
+            self.show_toast("The message could not be sent");
+
+            return Task::none();
+        }
+
+        *draft = Draft::default();
+
+        Task::batch([self.show_newest(), self.send_next(chat)])
+    }
+
+    // whatsapp has to agree to an edit. when it does not, the text comes back
+    fn send_edit(&mut self, id: String, text: String) -> Task<Message> {
+        let is_the_same = self
+            .message(&id)
+            .is_some_and(|message| message.text == text);
+
+        if is_the_same {
+            self.stop_answering();
+
+            return Task::none();
+        }
+
+        let Some(change) = self.message_change(&id) else {
+            return self.say_offline();
+        };
+
+        self.stop_answering();
+
+        let chat = change.chat.clone();
+        let edit = change.edit(text.clone());
+
+        Task::perform(edit, move |result| match result {
+            Ok(()) => Message::Finished(Ok(())),
+            Err(error) => {
+                log::warn!("failed to edit a message: {error}");
+
+                Message::Draft(DraftMessage::EditFailed {
+                    chat: chat.clone(),
+                    id: id.clone(),
+                    text: text.clone(),
+                })
+            }
+        })
+    }
+
+    fn take_back_edit(&mut self, chat: String, id: String, text: &str) {
+        self.show_toast("The message could not be changed");
+
+        self.drafts.entry(chat).or_default().start_edit(id, text);
     }
 }

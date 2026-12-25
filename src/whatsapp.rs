@@ -8,9 +8,11 @@ mod group;
 mod history;
 mod media;
 mod message;
-mod send;
+mod outbox;
+mod read_marks;
 mod session;
 mod timer;
+mod write;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::{notice, preview, quote_text};
@@ -20,9 +22,12 @@ pub use forward::{Forward, forward};
 pub use group::Member;
 pub use group::{Group, load_group};
 pub use history::request_history;
+pub use media::prepare_image;
 pub use message::{MessageChange, PinDuration};
-pub use send::{MessagePlace, TextToSend, mark_read, send_image, send_text};
+pub use outbox::{SendResult, send_unsent};
+pub use read_marks::mark_read;
 pub use session::run;
+pub use write::{MessagePlace, PhotoToSend, TextToSend, write_photo, write_text};
 
 use std::sync::Arc;
 

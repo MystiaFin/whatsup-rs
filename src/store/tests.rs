@@ -128,20 +128,6 @@ fn only_the_author_can_change_a_message() {
 }
 
 #[test]
-fn failed_sends_are_marked_after_a_restart() {
-    let store = open_empty();
-    let mut mine = message("1@s.whatsapp.net", "local-1", 10);
-    mine.from_me = true;
-    mine.status = Status::Sending;
-    store.add_message(&mine).unwrap();
-
-    store.fail_unfinished_sends().unwrap();
-
-    let messages = store.messages("1@s.whatsapp.net", 50, None).unwrap();
-    assert_eq!(messages[0].status, Status::Failed);
-}
-
-#[test]
 fn old_sticker_gets_its_keys_when_it_comes_again() {
     let store = open_empty();
     let mut sticker = message("1@s.whatsapp.net", "A", 10);
@@ -331,24 +317,6 @@ fn an_older_timer_does_not_replace_a_newer_one() {
 
     store.set_timer(ANA, 0, 101).unwrap();
     assert_eq!(store.timer(ANA).unwrap(), Some(0));
-}
-
-#[test]
-fn my_message_follows_the_timer_of_the_chat() {
-    let store = open_empty();
-    let mut mine = message(ANA, "local-1", 10);
-    mine.from_me = true;
-    mine.status = Status::Sending;
-    store.add_message(&mine).unwrap();
-
-    store
-        .finish_send(ANA, "local-1", "A", &[1], Some(60))
-        .unwrap();
-
-    let sent = read_only_message(&store, ANA);
-    assert_eq!((sent.id.as_str(), sent.status), ("A", Status::Sent));
-    assert_eq!(store.remove_expired(69).unwrap(), 0);
-    assert_eq!(store.remove_expired(70).unwrap(), 1);
 }
 
 #[test]

@@ -19,6 +19,7 @@ fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<Element<'a, Message>
         Menu::Message(id) => message_menu::view(app.message(id)?, is_group),
         Menu::React(id) => message_menu::emoji_bar(app.message(id)?),
         Menu::PinTime(id) => message_menu::pin_times(id),
+        Menu::Failed(id) => message_menu::unsent(app.message(id)?),
         Menu::Reactors { id, reactors } => message_menu::reactors(app, id, reactors),
     };
 

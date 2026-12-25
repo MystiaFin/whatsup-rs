@@ -1,6 +1,6 @@
 use iced::Task;
 
-use super::{App, Dialog, Layer, Message, message_menu};
+use super::{App, Dialog, Layer, Message};
 use crate::store::Chat;
 use crate::whatsapp::{self, Forward};
 
@@ -21,6 +21,8 @@ pub enum ForwardMessage {
     Toggle(String),
     Note(String),
     Send,
+    // the copies are in their chats and only have to be sent
+    Written(Result<(), String>),
 }
 
 impl ForwardDialog {
@@ -52,6 +54,10 @@ impl App {
     }
 
     pub(super) fn update_forward(&mut self, message: ForwardMessage) -> Task<Message> {
+        if let ForwardMessage::Written(result) = message {
+            return self.finish_forward(result);
+        }
+
         let Some(Layer::Dialog(Dialog::Forward(dialog))) = &mut self.layer else {
             return Task::none();
         };
@@ -65,17 +71,25 @@ impl App {
 
                 return self.send_forward(dialog);
             }
+            ForwardMessage::Written(_) => {}
         }
 
         Task::none()
     }
 
-    fn send_forward(&mut self, dialog: ForwardDialog) -> Task<Message> {
-        if !self.is_online() {
-            return self.say_offline();
+    fn finish_forward(&mut self, result: Result<(), String>) -> Task<Message> {
+        if let Err(error) = result {
+            log::warn!("failed to forward: {error}");
+            self.show_toast("Not everything was forwarded");
         }
 
-        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
+        self.reload();
+
+        self.send_everything_unsent()
+    }
+
+    fn send_forward(&mut self, dialog: ForwardDialog) -> Task<Message> {
+        let Some(chat) = &self.open_chat else {
             return Task::none();
         };
 
@@ -89,15 +103,13 @@ impl App {
             to_chats: dialog.to_chats,
             note: String::from(dialog.note.trim()),
         };
-        let send = whatsapp::forward(client.clone(), self.store.clone(), forward);
+        let write = whatsapp::forward(self.store.clone(), forward);
 
         self.layer = None;
         self.stop_selecting();
         self.show_toast("Forwarding");
 
-        Task::perform(send, |result| {
-            message_menu::report("Not everything was forwarded", result)
-        })
+        Task::perform(write, |result| Message::Forward(ForwardMessage::Written(result)))
     }
 }
 

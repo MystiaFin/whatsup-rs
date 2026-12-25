@@ -88,7 +88,8 @@ pub fn read(message: &wa::Message) -> Content {
             text: photo.caption.clone().unwrap_or_default(),
             kind: Kind::Photo,
             media: Some(Media {
-                proto: Some(photo.encode_to_vec()),
+                // without a key it is one from here that was not uploaded yet
+                proto: photo.media_key.is_some().then(|| photo.encode_to_vec()),
                 width: photo.width,
                 height: photo.height,
             }),

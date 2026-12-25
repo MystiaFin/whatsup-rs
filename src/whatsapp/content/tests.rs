@@ -52,6 +52,7 @@ fn reads_text() {
 fn reads_a_photo_with_its_caption() {
     let mut photo = wa::message::ImageMessage::default();
     photo.caption = Some("cat".into());
+    photo.media_key = Some(vec![1]);
 
     let shown = expect_shown(&build(|message| {
         message.image_message = MessageField::some(photo);
