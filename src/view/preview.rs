@@ -1,0 +1,261 @@
+//! Draws the app without a window, with made-up chats. To look at the result:
+//! `WA_ICED_SHOTS=/some/folder cargo test preview -- --ignored`
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use iced::advanced::renderer::{Headless, Style};
+use iced::advanced::widget::Tree;
+use iced::advanced::{Layout, Renderer as _, layout, mouse};
+use iced::theme::Mode;
+use iced::{Pixels, Rectangle, Renderer, Size};
+use image::{Rgba, RgbaImage};
+
+use super::style;
+use crate::app::{App, Message, Screen, Sticker};
+use crate::picture;
+use crate::store::{Kind, Media, NewMessage, Status, Store};
+
+const SCALE: f32 = 1.25;
+
+struct Preview {
+    folder: PathBuf,
+    app: App,
+}
+
+fn draw_picture(path: &Path, width: u32, height: u32) {
+    let picture = RgbaImage::from_fn(width, height, |x, y| {
+        let red = (x * 255 / width) as u8;
+        let blue = (y * 255 / height) as u8;
+
+        Rgba([red, 140, blue, 255])
+    });
+
+    picture.save(path).unwrap();
+}
+
+fn round_sticker() -> Vec<u8> {
+    let picture = RgbaImage::from_fn(512, 512, |x, y| {
+        let distance = (x as f32 - 256.0).hypot(y as f32 - 256.0);
+
+        if distance < 230.0 {
+            Rgba([255, 200, 60, 255])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    });
+
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut bytes, image::ImageFormat::WebP)
+        .unwrap();
+
+    bytes.into_inner()
+}
+
+struct Line<'a> {
+    chat: &'a str,
+    sender: &'a str,
+    text: &'a str,
+    /// minutes before now
+    age: i64,
+    status: Status,
+    kind: Kind,
+}
+
+fn add(store: &Store, id: &str, line: Line<'_>) {
+    let has_file = line.kind != Kind::Text;
+
+    store
+        .add_message(&NewMessage {
+            chat: line.chat.into(),
+            id: id.into(),
+            sender: line.sender.into(),
+            from_me: line.sender == "me",
+            text: line.text.into(),
+            sent_at: chrono::Utc::now().timestamp() - line.age * 60,
+            status: line.status,
+            media: has_file.then(|| Media {
+                kind: line.kind,
+                proto: (id != "lost").then(|| vec![1]),
+                width: Some(1200),
+                height: Some(800),
+            }),
+        })
+        .unwrap();
+}
+
+fn made_up_store(folder: &Path) -> Arc<Store> {
+    use Kind::{LottieSticker, Photo, Sticker, Text};
+    use Status::{Delivered, Failed, Read, Sending, Sent};
+
+    const GROUP: &str = "100@g.us";
+    const ANA: &str = "1@s.whatsapp.net";
+    const BIMA: &str = "2@s.whatsapp.net";
+    const DAY: i64 = 24 * 60;
+
+    let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
+
+    store.set_chat_name(GROUP, "Weekend climbing trip planning group with a very long name").unwrap();
+    store.set_chat_name("101@g.us", "Book club").unwrap();
+    store.set_full_name(ANA, "Ana Example").unwrap();
+    store.set_push_name(BIMA, "Bima").unwrap();
+    store.set_full_name("3@s.whatsapp.net", "Citra Sample").unwrap();
+    store.set_full_name("4@s.whatsapp.net", "Dewi Placeholder").unwrap();
+    store.set_full_name("5@s.whatsapp.net", "مثال طويل لاسم شخص لا يتسع له المكان هنا أبدا").unwrap();
+    store.set_unread(GROUP, 3).unwrap();
+    store.set_unread("3@s.whatsapp.net", 128).unwrap();
+
+    let long = "A longer message that wraps over more than one line, so the time has to find its \
+                place at the end of the last line and never on top of a word.";
+    let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
+
+    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 27] = [
+        ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
+        ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
+        ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
+        ("g04", GROUP, BIMA, long, DAY + 40, Sent, Text),
+        ("g05", GROUP, BIMA, link, DAY + 39, Sent, Text),
+        ("photo", GROUP, "me", "", DAY + 20, Read, Photo),
+        ("captioned", GROUP, ANA, "The wall from last time, it has a caption that is wider than the photo above it", DAY + 10, Sent, Photo),
+        ("g06", GROUP, "me", "One\nTwo\nThree", 90, Delivered, Text),
+        ("round", GROUP, "me", "", 80, Read, Sticker),
+        ("lottie", GROUP, BIMA, "", 70, Sent, LottieSticker),
+        ("lost", GROUP, BIMA, "", 60, Sent, Sticker),
+        ("g07", GROUP, ANA, "ok", 50, Sent, Text),
+        ("g08", GROUP, ANA, "مرحبا، هل أنت قادم يوم السبت معنا إلى الجبل؟", 49, Sent, Text),
+        ("g09", GROUP, "me", "ok", 30, Read, Text),
+        ("g10", GROUP, "me", "See you there 👋", 29, Delivered, Text),
+        ("g11", GROUP, "me", "On my way", 28, Sent, Text),
+        ("g12", GROUP, "me", "Just now", 1, Sending, Text),
+        ("g13", GROUP, "me", "This one did not arrive", 1, Failed, Text),
+        ("gone", GROUP, ANA, "x", 1, Sent, Text),
+        ("p1", ANA, ANA, "I packed the blue tent", DAY, Sent, Text),
+        ("p2", BIMA, "me", "Bring two ropes please", DAY + 5, Read, Text),
+        ("p3", "3@s.whatsapp.net", "3@s.whatsapp.net", long, 2, Sent, Text),
+        ("p4", "4@s.whatsapp.net", "4@s.whatsapp.net", "", 2 * DAY, Sent, Sticker),
+        ("p5", "5@s.whatsapp.net", "me", "", 3 * DAY, Delivered, Photo),
+        ("p6", "101@g.us", BIMA, "Chapter 4", 4 * DAY, Sent, Text),
+        ("p7", "6@s.whatsapp.net", "6@s.whatsapp.net", "x", 9 * DAY, Sent, Text),
+        ("p8", "7@s.whatsapp.net", "me", "hello", 20 * DAY, Sent, Text),
+    ];
+
+    for (id, chat, sender, text, age, status, kind) in lines {
+        let line = Line {
+            chat,
+            sender,
+            text,
+            age,
+            status,
+            kind,
+        };
+
+        add(&store, id, line);
+    }
+
+    store.delete_message(GROUP, "gone", ANA, false).unwrap();
+    store
+        .delete_message("6@s.whatsapp.net", "p7", "6@s.whatsapp.net", false)
+        .unwrap();
+
+    let photo = folder.join("made-up-photo.png");
+    draw_picture(&photo, 1200, 800);
+    store.set_media_path(GROUP, "photo", &photo).unwrap();
+    store.set_media_path(GROUP, "captioned", &photo).unwrap();
+
+    store
+}
+
+impl Preview {
+    fn new(folder: PathBuf) -> Self {
+        // the task would connect to whatsapp, it only runs when iced polls it
+        let (app, task) = App::new(made_up_store(&folder));
+        drop(task);
+
+        Self { folder, app }
+    }
+
+    fn open(&mut self, chat: &str) {
+        self.send(Message::OpenChat(chat.into()));
+
+        let frames = picture::decode_sticker(&round_sticker()).unwrap();
+        self.app.stickers.insert("round".into(), Sticker::Ready(frames));
+        self.app.stickers.insert(
+            "lottie".into(),
+            Sticker::Lottie {
+                picture: None,
+                emoji: Some("🎉".into()),
+            },
+        );
+    }
+
+    fn send(&mut self, message: Message) {
+        drop(self.app.update(message));
+    }
+
+    fn save(&self, name: &str, size: Size) {
+        let theme = self.app.theme();
+        let new_renderer = Renderer::new(style::FONT, Pixels(16.0), None);
+        let mut renderer =
+            iced::futures::executor::block_on(new_renderer).expect("no way to draw here");
+
+        let mut element = super::view(&self.app);
+        let mut tree = Tree::new(&element);
+        let limits = layout::Limits::new(Size::ZERO, size);
+        let window = Rectangle::with_size(size);
+        let mut pixels = Vec::new();
+        let physical = Size::new((size.width * SCALE) as u32, (size.height * SCALE) as u32);
+
+        // photos load on another thread and show up in a later frame
+        for _ in 0..3 {
+            let node = element
+                .as_widget_mut()
+                .layout(&mut tree, &renderer, &limits);
+
+            renderer.reset(window);
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &theme,
+                &Style {
+                    text_color: style::colors(&theme).text,
+                },
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &window,
+            );
+
+            let background = style::colors(&theme).surface;
+            pixels = renderer.screenshot(physical, SCALE, background);
+            std::thread::sleep(Duration::from_millis(400));
+        }
+
+        RgbaImage::from_raw(physical.width, physical.height, pixels)
+            .unwrap()
+            .save(self.folder.join(format!("{name}.png")))
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to look at, see the top of the file"]
+fn preview() {
+    let folder = PathBuf::from(std::env::var("WA_ICED_SHOTS").expect("set WA_ICED_SHOTS"));
+    let mut preview = Preview::new(folder);
+    let wide = Size::new(1510.0, 800.0);
+
+    for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
+        preview.send(Message::SystemTheme(mode));
+        preview.app.open_chat = None;
+        preview.save(&format!("{name}-empty"), wide);
+
+        preview.open("100@g.us");
+        preview.save(&format!("{name}-chat"), wide);
+        preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
+
+        preview.app.screen = Screen::Stopped("This device was unlinked.".into());
+        preview.save(&format!("{name}-stopped"), Size::new(900.0, 600.0));
+        preview.app.screen = Screen::Chats;
+    }
+}

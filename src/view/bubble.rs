@@ -1,0 +1,381 @@
+use iced::alignment::Horizontal;
+use iced::widget::{
+    Column, Space, button, center, column, container, image, mouse_area, rich_text, row, span,
+    stack, text,
+};
+use iced::{Alignment, Center, ContentFit, Element, Fill, Padding, Pixels, padding};
+
+use super::avatar::avatar;
+use super::ellipsis::ellipsis;
+use super::icon::{Icon, icon};
+use super::style::{self, Pick};
+use super::{sticker, time};
+use crate::app::{App, Message};
+use crate::store::{self, Kind, Status};
+
+const WIDEST: f32 = 560.0;
+const TEXT_SIZE: f32 = 14.2;
+const LINE_HEIGHT: f32 = 19.0;
+const TIME_SIZE: f32 = 11.0;
+const LARGEST_PHOTO: f32 = 330.0;
+const SMALLEST_PHOTO: f32 = 100.0;
+const PHOTO_PADDING: f32 = 3.0;
+
+/// from the edge of the chat to the tail
+const SIDE_MARGIN: f32 = 48.0;
+/// one more than what sticks out, a gap would show at some screen scales
+const TAIL_WIDTH: f32 = 9.0;
+const TAIL_OVERLAP: f32 = 1.0;
+const TAIL_HEIGHT: f32 = 13.0;
+const SENDER_AVATAR: f32 = 28.0;
+
+/// The first of several bubbles in a row, on the same side and day from the same person.
+pub fn starts_run(previous: Option<&store::Message>, message: &store::Message) -> bool {
+    let Some(previous) = previous else {
+        return true;
+    };
+
+    if previous.from_me != message.from_me {
+        return true;
+    }
+
+    // my own id differs between this device and the phone
+    if !message.from_me && previous.sender != message.sender {
+        return true;
+    }
+
+    time::day_of(previous.sent_at) != time::day_of(message.sent_at)
+}
+
+pub fn view<'a>(
+    app: &'a App,
+    message: &'a store::Message,
+    is_group: bool,
+    is_first: bool,
+) -> Element<'a, Message> {
+    let is_sticker = matches!(message.kind, Kind::Sticker | Kind::LottieSticker);
+    let has_tail = is_first && !is_sticker;
+    let names_sender = is_first && is_group && !message.from_me;
+
+    let content = if is_sticker {
+        sticker_with_time(app, message)
+    } else {
+        framed(message, names_sender, has_tail)
+    };
+
+    // iced text cannot be selected, right click copies the whole message
+    let content = mouse_area(content).on_right_press(Message::Copy(message.text.clone()));
+
+    let tail: Element<'_, Message> = if has_tail {
+        let shape = if message.from_me {
+            Icon::TailOut
+        } else {
+            Icon::TailIn
+        };
+
+        shape
+            .draw(TAIL_WIDTH, TAIL_HEIGHT, style::bubble_color(message.from_me))
+            .into()
+    } else {
+        Space::new().width(TAIL_WIDTH).into()
+    };
+
+    if message.from_me {
+        return container(row![content, tail].spacing(-TAIL_OVERLAP))
+            .width(Fill)
+            .padding([0.0, SIDE_MARGIN])
+            .align_x(Horizontal::Right)
+            .into();
+    }
+
+    let margin: Element<'_, Message> = if names_sender {
+        let picture = avatar(&message.sender, &message.sender_name, SENDER_AVATAR);
+
+        container(picture)
+            .width(SIDE_MARGIN)
+            .padding(padding::left(12))
+            .into()
+    } else {
+        Space::new().width(SIDE_MARGIN).into()
+    };
+
+    let bubble = row![tail, content].spacing(-TAIL_OVERLAP);
+
+    row![margin, bubble, Space::new().width(SIDE_MARGIN)].into()
+}
+
+fn framed(message: &store::Message, names_sender: bool, has_tail: bool) -> Element<'_, Message> {
+    let is_photo = message.kind == Kind::Photo;
+    let has_text = !message.text.is_empty();
+    let photo_size = message.media_size.map(fit_photo);
+
+    // a long caption must not make the bubble wider than its photo
+    let widest = match photo_size {
+        Some((width, _)) if is_photo => width,
+        _ if is_photo => LARGEST_PHOTO,
+        _ => WIDEST,
+    };
+    let mut content = Column::new().max_width(widest);
+
+    // text is further from the edge than a photo
+    let (edge, inset) = if is_photo {
+        (Padding::new(PHOTO_PADDING), Padding::from([4, 5]))
+    } else {
+        (Padding::new(7.0).bottom(5).left(9), Padding::ZERO)
+    };
+
+    if names_sender {
+        let name = ellipsis(message.sender_name.as_str(), 12.8, |colors| colors.text)
+            .font(style::MEDIUM)
+            .style(style::person_name(&message.sender_name))
+            .shrink();
+
+        content = content.push(container(name).padding(inset));
+    }
+
+    if is_photo {
+        let picture = photo(message, photo_size);
+
+        content = content.push(if has_text {
+            picture
+        } else {
+            stack![picture, time_on_photo(message)].into()
+        });
+    }
+
+    if has_text {
+        content = content.push(container(body(message)).padding(inset));
+    }
+
+    let bubble = if has_text {
+        let time = container(time_and_ticks(message, style::time_color(message.from_me)))
+            .padding(padding::right(inset.right))
+            .align_right(Fill)
+            .align_bottom(Fill);
+
+        // the extra room below puts the time a little lower than the words
+        container(stack![container(content).padding(padding::bottom(3)), time])
+    } else {
+        container(content)
+    };
+
+    bubble
+        .padding(edge)
+        .style(style::bubble(message.from_me, has_tail))
+        .into()
+}
+
+fn body(message: &store::Message) -> Element<'_, Message> {
+    let time = time::clock(message.sent_at).replace(' ', "\u{a0}");
+
+    // invisible, keeps the last line clear of the time or starts a new line for it.
+    // blanks at the end would be ignored, so the ticks are held open by letters
+    let ticks = if message.from_me { "mm" } else { "" };
+    let gap = if is_right_to_left(&message.text) {
+        "\n"
+    } else {
+        " \u{a0}"
+    };
+    let reserved = span(format!("{gap}{time}{ticks}"))
+        .size(TIME_SIZE)
+        .color(iced::Color::TRANSPARENT);
+
+    let is_deleted = message.is_deleted();
+    let pick: Pick = if is_deleted {
+        style::time_color(message.from_me)
+    } else {
+        |colors| colors.text
+    };
+    let font = if is_deleted {
+        style::ITALIC
+    } else {
+        style::FONT
+    };
+
+    let words = rich_text![span(message.text.as_str()), reserved]
+        .on_link_click(iced::never)
+        .size(TEXT_SIZE)
+        .line_height(Pixels(LINE_HEIGHT))
+        .font(font)
+        .style(style::ink(pick))
+        .wrapping(text::Wrapping::WordOrGlyph);
+
+    if is_deleted {
+        return row![icon(Icon::Blocked, 16.0, pick), words]
+            .spacing(4)
+            .align_y(Center)
+            .into();
+    }
+
+    words.into()
+}
+
+/// Hebrew and Arabic lines end on the left, the room for the time would be on the wrong side.
+fn is_right_to_left(text: &str) -> bool {
+    text.chars()
+        .any(|letter| matches!(letter, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}'))
+}
+
+fn time_and_ticks(message: &store::Message, pick: Pick) -> Element<'_, Message> {
+    let time = text(time::clock(message.sent_at))
+        .size(TIME_SIZE)
+        .style(style::ink(pick));
+
+    if !message.from_me {
+        return time.into();
+    }
+
+    row![time, ticks(message.status, pick)]
+        .spacing(3)
+        .align_y(Center)
+        .into()
+}
+
+pub fn ticks(status: Status, pick: Pick) -> Element<'static, Message> {
+    let (shape, pick): (Icon, Pick) = match status {
+        Status::Failed => (Icon::Failed, |colors| colors.danger),
+        Status::Sending => (Icon::Clock, pick),
+        Status::Sent => (Icon::Tick, pick),
+        Status::Delivered => (Icon::Ticks, pick),
+        Status::Read => (Icon::Ticks, |colors| colors.read),
+    };
+
+    shape.draw(16.0, 11.0, pick).into()
+}
+
+fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message> {
+    let time = container(time_and_ticks(message, style::time_color(message.from_me)))
+        .padding([3, 7])
+        .style(style::bubble(message.from_me, false));
+
+    column![sticker::view(app, message), time]
+        .spacing(13)
+        .align_x(Alignment::End)
+        .into()
+}
+
+/// As big as the bubble allows, known before the file is here so nothing moves later.
+fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
+    let width = width.max(1) as f32;
+    let height = height.max(1) as f32;
+    let scale = (LARGEST_PHOTO / width).min(LARGEST_PHOTO / height);
+
+    (
+        (width * scale).max(SMALLEST_PHOTO),
+        (height * scale).max(SMALLEST_PHOTO),
+    )
+}
+
+fn photo(message: &store::Message, size: Option<(f32, f32)>) -> Element<'_, Message> {
+    let Some(path) = &message.media_path else {
+        let hint = column![
+            icon(Icon::Photo, 32.0, |colors| colors.secondary),
+            text("Load photo").size(13)
+        ]
+        .spacing(6)
+        .align_x(Center);
+
+        let (width, height) = size.unwrap_or((LARGEST_PHOTO, LARGEST_PHOTO / 2.0));
+        let hint = container(center(hint))
+            .width(width)
+            .height(height)
+            .style(style::photo_box);
+
+        return button(hint)
+            .padding(0)
+            .style(style::bare_button)
+            .on_press_with(|| Message::LoadImage(message.id.clone()))
+            .into();
+    };
+
+    let picture = image(path).border_radius(6);
+
+    let picture = match size {
+        Some((width, height)) => container(
+            picture
+                .width(width)
+                .height(height)
+                .content_fit(ContentFit::Cover),
+        )
+        .style(style::photo_box),
+        // photos from older versions have no size
+        None => container(picture)
+            .max_width(LARGEST_PHOTO)
+            .max_height(LARGEST_PHOTO),
+    };
+
+    button(picture)
+        .padding(0)
+        .style(style::bare_button)
+        .on_press_with(|| Message::OpenImage(path.clone()))
+        .into()
+}
+
+fn time_on_photo(message: &store::Message) -> Element<'_, Message> {
+    let shade = container(time_and_ticks(message, style::photo_text))
+        .padding(padding::right(7).bottom(4))
+        .align_right(Fill)
+        .align_bottom(40)
+        .style(style::photo_shade);
+
+    container(shade).align_bottom(Fill).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: i64 = 24 * 60 * 60;
+
+    fn message(sender: &str, from_me: bool, sent_at: i64) -> store::Message {
+        store::Message {
+            row: 1,
+            id: "A".into(),
+            sender: sender.into(),
+            sender_name: sender.into(),
+            from_me,
+            text: "halo".into(),
+            sent_at,
+            status: Status::Sent,
+            kind: Kind::Text,
+            has_media: false,
+            media_path: None,
+            media_size: None,
+        }
+    }
+
+    #[test]
+    fn a_run_ends_at_a_new_sender_side_or_day() {
+        let noon = 20 * DAY + DAY / 2;
+        let first = message("1@s.whatsapp.net", false, noon);
+
+        let same = message("1@s.whatsapp.net", false, noon + 60);
+        let other_sender = message("2@s.whatsapp.net", false, noon + 60);
+        let other_side = message("me", true, noon + 60);
+        let next_day = message("1@s.whatsapp.net", false, noon + DAY);
+
+        assert!(starts_run(None, &first));
+        assert!(!starts_run(Some(&first), &same));
+        assert!(starts_run(Some(&first), &other_sender));
+        assert!(starts_run(Some(&first), &other_side));
+        assert!(starts_run(Some(&first), &next_day));
+
+        // sent from here and from the phone
+        let from_phone = message("9@s.whatsapp.net", true, noon + 90);
+        assert!(!starts_run(Some(&other_side), &from_phone));
+    }
+
+    #[test]
+    fn photos_fill_the_box_and_never_vanish() {
+        assert_eq!(fit_photo((1000, 500)), (330.0, 165.0));
+        assert_eq!(fit_photo((10, 10_000)), (100.0, 330.0));
+        assert_eq!(fit_photo((0, 0)), (330.0, 330.0));
+    }
+
+    #[test]
+    fn finds_text_that_runs_to_the_left() {
+        assert!(is_right_to_left("مرحبا"));
+        assert!(is_right_to_left("ok שלום"));
+        assert!(!is_right_to_left("halo 👋 こんにちは"));
+    }
+}

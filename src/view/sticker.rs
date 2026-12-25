@@ -2,6 +2,7 @@ use iced::widget::{Space, button, center, column, container, sensor, text};
 use iced::{Center, Element};
 
 use super::animation::animation;
+use super::icon::{Icon, icon};
 use super::style;
 use crate::app::{App, Message, Sticker};
 use crate::picture::Frame;
@@ -48,26 +49,33 @@ fn still(frame: &Frame) -> Element<'_, Message> {
 }
 
 fn lottie_tile(emoji: Option<&str>) -> Element<'_, Message> {
-    let hint = text("Animated sticker, open it on your phone")
+    let picture: Element<'_, Message> = match emoji {
+        Some(emoji) => text(emoji).size(56).into(),
+        None => sticker_icon(),
+    };
+
+    tile_with(picture, "Animated sticker, open it on your phone")
+}
+
+fn tile(label: &str) -> Element<'_, Message> {
+    tile_with(sticker_icon(), label)
+}
+
+fn sticker_icon<'a>() -> Element<'a, Message> {
+    icon(Icon::Sticker, 40.0, |colors| colors.secondary).into()
+}
+
+fn tile_with<'a>(picture: Element<'a, Message>, label: &'a str) -> Element<'a, Message> {
+    let label = text(label)
         .size(13)
+        .style(style::ink(|colors| colors.secondary))
         .align_x(Center);
-    let content = column![text(emoji.unwrap_or_default()).size(56), hint]
-        .spacing(8)
-        .align_x(Center);
+
+    let content = column![picture, label].spacing(8).align_x(Center);
 
     container(center(content).padding(16))
         .width(SIDE)
         .height(SIDE)
-        .style(style::raised)
-        .into()
-}
-
-fn tile(label: &str) -> Element<'_, Message> {
-    let label = text(label).size(13).align_x(Center);
-
-    container(center(label).padding(16))
-        .width(SIDE)
-        .height(SIDE)
-        .style(style::raised)
+        .style(style::bubble(false, false))
         .into()
 }

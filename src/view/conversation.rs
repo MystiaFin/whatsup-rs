@@ -1,146 +1,114 @@
-use iced::alignment::Horizontal;
 use iced::keyboard::{Key, key};
 use iced::widget::text_editor::{Binding, KeyPress, Status as EditorStatus};
 use iced::widget::{
-    Column, button, center, column, container, image, mouse_area, row, scrollable, text,
-    text_editor,
+    button, center, column, container, keyed_column, row, scrollable, stack, text, text_editor,
 };
-use iced::{Center, Element, Fill};
+use iced::{Alignment, Center, Element, Fill, Padding, padding};
 
-use super::sidebar::local_time;
-use super::{sticker, style};
+use super::avatar::avatar;
+use super::ellipsis::ellipsis;
+use super::icon::{Icon, icon};
+use super::wallpaper::Wallpaper;
+use super::{bubble, style, time};
 use crate::app::{App, COMPOSER, MESSAGE_LIST, Message, OpenChat};
-use crate::store::{self, Kind, Status};
+use crate::store::Kind;
 
-const WIDEST_BUBBLE: f32 = 480.0;
-const LARGEST_PHOTO: f32 = 320.0;
+const HEADER_HEIGHT: f32 = 64.0;
+const AVATAR_SIZE: f32 = 40.0;
+const RUN_GAP: f32 = 12.0;
+const BUBBLE_GAP: f32 = 2.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let Some(chat) = &app.open_chat else {
-        return center(text("Pick a chat").color(style::MUTED)).into();
+        let hint = text("Pick a chat").style(style::ink(|colors| colors.secondary));
+
+        return container(center(hint))
+            .style(style::fill(|colors| colors.chat))
+            .into();
     };
 
-    let header = container(text(&chat.name).size(17))
-        .padding(16)
-        .width(Fill)
-        .style(style::sidebar);
+    let messages = container(message_list(app, chat)).align_bottom(Fill);
+    let background = container(Wallpaper).style(style::fill(|colors| colors.chat));
+    let body = stack![background, column![messages, composer(app)]];
 
-    column![header, message_list(app, chat), composer(app)].into()
+    column![header(chat), body].into()
+}
+
+fn header(chat: &OpenChat) -> Element<'_, Message> {
+    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text).font(style::MEDIUM);
+
+    let line = row![avatar(&chat.id, &chat.name, AVATAR_SIZE), name]
+        .spacing(14)
+        .align_y(Center);
+
+    container(line)
+        .height(HEADER_HEIGHT)
+        .padding([0, 16])
+        .align_y(Center)
+        .style(style::fill(|colors| colors.surface))
+        .into()
 }
 
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
-    let mut list = Column::new().spacing(6).padding(16).width(Fill);
+    let mut items: Vec<(i64, Element<'a, Message>)> = Vec::new();
 
     if chat.has_older {
         let load_older = button(text("Load older messages").size(13))
             .style(style::plain_button)
             .on_press(Message::LoadOlder);
 
-        list = list.push(container(load_older).center_x(Fill));
+        items.push((i64::MIN, container(load_older).center_x(Fill).into()));
     }
 
+    let today = time::today();
+    let mut previous = None;
     let mut last_day = None;
 
     for message in &chat.messages {
-        let day = local_time(message.sent_at).map(|time| time.date_naive());
+        let day = time::day_of(message.sent_at);
+        let is_new_day = last_day != Some(day);
 
-        if day != last_day {
-            let label = day.map(|day| day.format("%A, %-d %B %Y").to_string());
-            let label = text(label.unwrap_or_default()).size(12).color(style::MUTED);
+        if is_new_day {
+            // rows count up from 1, so days get the numbers below
+            let key = -i64::from(day.to_epoch_days());
 
-            list = list.push(container(label).center_x(Fill).padding([8, 0]));
-            last_day = day;
+            items.push((key, date_chip(time::day_label(day, today))));
+            last_day = Some(day);
         }
 
-        list = list.push(message_row(app, message, chat.is_group));
+        let is_first = bubble::starts_run(previous, message);
+        let is_sticker = matches!(message.kind, Kind::Sticker | Kind::LottieSticker);
+        let gap = if is_first && !is_new_day || is_sticker {
+            RUN_GAP
+        } else {
+            BUBBLE_GAP
+        };
+        let bubble = bubble::view(app, message, chat.is_group, is_first);
+
+        items.push((message.row, container(bubble).padding(padding::top(gap)).into()));
+        previous = Some(message);
     }
+
+    // the key keeps the state of a message with it when older ones load above
+    let list = keyed_column(items)
+        .width(Fill)
+        .padding(Padding::ZERO.top(8).bottom(8));
 
     scrollable(list)
         .id(MESSAGE_LIST)
+        .direction(style::thin_scrollbar())
         .anchor_bottom()
         .width(Fill)
-        .height(Fill)
+        .style(style::scrollbar)
         .into()
 }
 
-fn message_row<'a>(
-    app: &'a App,
-    message: &'a store::Message,
-    is_group: bool,
-) -> Element<'a, Message> {
-    let mut content = Column::new().spacing(4);
+fn date_chip(label: String) -> Element<'static, Message> {
+    let chip = container(text(label).size(12.5).font(style::MEDIUM))
+        .padding([4, 12])
+        .style(style::date_chip);
 
-    if is_group && !message.from_me {
-        content = content.push(text(&message.sender_name).size(13).color(style::ACCENT));
-    }
-
-    if message.kind == Kind::Photo {
-        content = content.push(photo(message));
-    }
-
-    if matches!(message.kind, Kind::Sticker | Kind::LottieSticker) {
-        content = content.push(sticker::view(app, message));
-    } else if !message.text.is_empty() {
-        content = content.push(text(&message.text).size(15));
-    }
-
-    content = content.push(text(footer(message)).size(11).color(style::MUTED));
-
-    let bubble = container(content)
-        .padding([8, 12])
-        .max_width(WIDEST_BUBBLE)
-        .style(style::bubble(message.from_me));
-
-    // iced text cannot be selected, right click copies the whole message
-    let bubble = mouse_area(bubble).on_right_press(Message::Copy(message.text.clone()));
-
-    let side = if message.from_me {
-        Horizontal::Right
-    } else {
-        Horizontal::Left
-    };
-
-    container(bubble).width(Fill).align_x(side).into()
-}
-
-fn photo(message: &store::Message) -> Element<'_, Message> {
-    let Some(path) = &message.media_path else {
-        return button(text("Load photo").size(14))
-            .padding(0)
-            .style(style::plain_button)
-            .on_press_with(|| Message::LoadImage(message.id.clone()))
-            .into();
-    };
-
-    let picture = container(image(path).border_radius(6))
-        .max_width(LARGEST_PHOTO)
-        .max_height(LARGEST_PHOTO);
-
-    button(picture)
-        .padding(0)
-        .style(style::bare_button)
-        .on_press_with(|| Message::OpenImage(path.clone()))
-        .into()
-}
-
-fn footer(message: &store::Message) -> String {
-    let time = local_time(message.sent_at)
-        .map(|time| time.format("%H:%M").to_string())
-        .unwrap_or_default();
-
-    if !message.from_me {
-        return time;
-    }
-
-    let status = match message.status {
-        Status::Failed => "not sent",
-        Status::Sending => "sending",
-        Status::Sent => "sent",
-        Status::Delivered => "delivered",
-        Status::Read => "read",
-    };
-
-    format!("{time}  {status}")
+    container(chip).center_x(Fill).padding([12, 0]).into()
 }
 
 fn composer(app: &App) -> Element<'_, Message> {
@@ -149,31 +117,42 @@ fn composer(app: &App) -> Element<'_, Message> {
     };
 
     let online = app.is_online();
+    let has_text = !draft.text().trim().is_empty();
 
-    let photo = button(text("Photo").size(14))
-        .padding(10)
-        .style(style::plain_button)
+    let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::round_button)
         .on_press_maybe(online.then_some(Message::PickImage));
 
     let input = text_editor(draft)
         .id(COMPOSER)
-        .placeholder("Write a message")
+        .placeholder("Type a message")
         .on_action(Message::Edit)
         .key_binding(send_on_enter)
-        .padding(10)
+        .padding([10, 4])
         .size(15)
-        .min_height(22)
+        .min_height(20)
         .max_height(160)
+        .style(style::composer_input);
+
+    let mut line = row![attach, input].spacing(4).align_y(Alignment::End);
+
+    if has_text {
+        let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
+            .padding(8)
+            .style(style::accent_button)
+            .on_press_maybe(online.then_some(Message::Send));
+
+        line = line.push(container(send).padding([2, 0]));
+    }
+
+    let pill = container(line)
+        .padding(Padding::new(6.0).left(8).right(10))
         .style(style::composer);
 
-    let send = button(text("Send").size(14))
-        .padding([10, 18])
-        .style(style::accent_button)
-        .on_press_maybe(online.then_some(Message::Send));
-
-    let line = row![photo, input, send].spacing(8).align_y(Center);
-
-    container(line).padding(12).style(style::sidebar).into()
+    container(pill)
+        .padding(Padding::new(12.0).top(4))
+        .into()
 }
 
 /// Enter sends, shift+enter starts a new line.

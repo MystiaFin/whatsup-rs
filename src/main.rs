@@ -9,6 +9,7 @@ mod whatsapp;
 use std::sync::Arc;
 
 use app::App;
+use iced::{Size, window};
 use store::Store;
 
 fn main() -> iced::Result {
@@ -35,9 +36,14 @@ fn main() -> iced::Result {
 
     iced::application(move || App::new(store.clone()), App::update, view::view)
         .title("wa-iced")
-        .theme(view::style::theme)
+        .theme(App::theme)
+        .default_font(view::style::FONT)
         .subscription(App::subscription)
-        .window_size((1080.0, 720.0))
+        .window(window::Settings {
+            size: Size::new(1280.0, 800.0),
+            min_size: Some(Size::new(860.0, 560.0)),
+            ..window::Settings::default()
+        })
         .exit_on_close_request(false)
         .run()
 }

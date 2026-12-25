@@ -7,7 +7,7 @@ use crate::app::Message;
 const QR_SIZE: f32 = 300.0;
 
 pub fn waiting() -> Element<'static, Message> {
-    center(text("Connecting to WhatsApp").color(style::MUTED)).into()
+    center(text("Connecting to WhatsApp").style(style::ink(|colors| colors.secondary))).into()
 }
 
 pub fn qr(data: &qr_code::Data) -> Element<'_, Message> {
@@ -27,7 +27,7 @@ pub fn qr(data: &qr_code::Data) -> Element<'_, Message> {
          WhatsApp can ban accounts that use it, so link a number you can afford to lose.",
     )
     .size(13)
-    .color(style::MUTED)
+    .style(style::ink(|colors| colors.secondary))
     .width(420)
     .align_x(Center);
 
@@ -46,7 +46,7 @@ pub fn stopped(reason: &str) -> Element<'_, Message> {
 
     let hint = text("Linking again removes the chats stored on this computer.")
         .size(13)
-        .color(style::MUTED);
+        .style(style::ink(|colors| colors.secondary));
 
     let content = column![text(reason).size(18), link_again, hint]
         .spacing(20)

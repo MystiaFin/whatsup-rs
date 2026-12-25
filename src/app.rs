@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::widget::{operation, qr_code, scrollable, text_editor};
-use iced::{Event, Subscription, Task, clipboard, event, stream, window};
+use iced::theme::Mode;
+use iced::{Event, Subscription, Task, Theme, clipboard, event, stream, system, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
 use crate::notification;
 use crate::store::{self, Chat, Store};
+use crate::view::style;
 use crate::whatsapp::{self, Command, Incoming, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
@@ -38,6 +40,7 @@ pub struct App {
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
 
+    system_theme: Mode,
     window_is_focused: bool,
 }
 
@@ -69,6 +72,7 @@ pub struct OpenChat {
 pub enum Message {
     WhatsApp(Update),
     Window(window::Event),
+    SystemTheme(Mode),
 
     Search(String),
     OpenChat(String),
@@ -110,6 +114,7 @@ impl App {
             open_chat: None,
             drafts: HashMap::new(),
             stickers: HashMap::new(),
+            system_theme: Mode::None,
             window_is_focused: true,
         };
 
@@ -124,18 +129,33 @@ impl App {
             whatsapp::run(store, sender).await;
         });
 
-        (app, Task::run(updates, Message::WhatsApp))
+        let start = Task::batch([
+            Task::run(updates, Message::WhatsApp),
+            system::theme().map(Message::SystemTheme),
+        ]);
+
+        (app, start)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        event::listen_with(|event, _status, _window| match event {
+        let window_events = event::listen_with(|event, _status, _window| match event {
             Event::Window(
                 event @ (window::Event::CloseRequested
                 | window::Event::Focused
                 | window::Event::Unfocused),
             ) => Some(Message::Window(event)),
             _ => None,
-        })
+        });
+
+        Subscription::batch([
+            window_events,
+            system::theme_changes().map(Message::SystemTheme),
+        ])
+    }
+
+    /// Dark unless the desktop says it is light.
+    pub fn theme(&self) -> Theme {
+        style::theme(self.system_theme != Mode::Light)
     }
 
     pub fn draft(&self) -> Option<&text_editor::Content> {
@@ -152,6 +172,7 @@ impl App {
         match message {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),
+            Message::SystemTheme(mode) => self.system_theme = mode,
 
             Message::Search(text) => self.search = text,
             Message::OpenChat(id) => return self.open(id),

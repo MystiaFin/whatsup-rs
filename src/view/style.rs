@@ -1,48 +1,189 @@
 use iced::border::{self, Radius};
+use iced::font::{Font, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, text_editor, text_input};
-use iced::{Background, Border, Color, Theme, color};
+use iced::widget::{button, container, qr_code, scrollable, svg, text, text_editor, text_input};
+use iced::{Background, Border, Color, Shadow, Theme, Vector, color, gradient};
 
-pub const MUTED: Color = color!(0x8c9196);
-pub const ACCENT: Color = color!(0x5fb38a);
+/// what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
+pub const FONT: Font = Font::with_name("Roboto");
+pub const MEDIUM: Font = Font {
+    weight: Weight::Medium,
+    ..FONT
+};
+pub const BOLD: Font = Font {
+    weight: Weight::Bold,
+    ..FONT
+};
+pub const ITALIC: Font = Font {
+    style: iced::font::Style::Italic,
+    ..FONT
+};
 
-const BACKGROUND: Color = color!(0x15181b);
-const SIDEBAR: Color = color!(0x1b1f23);
-const RAISED: Color = color!(0x262b30);
-const TEXT: Color = color!(0xe4e6e8);
-const MY_BUBBLE: Color = color!(0x23483a);
+const ROUND: f32 = 100.0;
+const BUBBLE_RADIUS: f32 = 7.5;
 
-const BUBBLE_RADIUS: f32 = 12.0;
+/// Every colour of the app. Both themes fill in all of it.
+pub struct Colors {
+    pub surface: Color,
+    pub rail: Color,
+    pub rail_line: Color,
+    pub list_line: Color,
+    pub field: Color,
+    pub row_open: Color,
+    pub row_hover: Color,
 
-const AVATAR_COLORS: [Color; 6] = [
-    color!(0x4f7a94),
-    color!(0x8a5f7d),
-    color!(0x8c6d45),
-    color!(0x5d7d52),
-    color!(0x6c65a0),
-    color!(0x94584f),
-];
+    pub chat: Color,
+    pub wallpaper: Color,
+    pub bubble_in: Color,
+    pub bubble_out: Color,
+    pub composer: Color,
+    pub date_chip: Color,
+    pub date_text: Color,
 
-pub fn theme<State>(_state: &State) -> Theme {
+    pub text: Color,
+    pub secondary: Color,
+    pub time_in: Color,
+    pub time_out: Color,
+    pub shadow: Color,
+    pub accent: Color,
+    pub on_accent: Color,
+    pub read: Color,
+    pub danger: Color,
+    pub scrollbar: Color,
+
+    /// fill and letter of the round placeholders, the letter colour also names people in groups
+    pub people: [(Color, Color); 8],
+}
+
+const DARK: Colors = Colors {
+    surface: color!(0x161717),
+    rail: color!(0x1d1f1f),
+    rail_line: color!(0x343636),
+    list_line: color!(0x2e2f2f),
+    field: color!(0x2e2f2f),
+    row_open: color!(0x2e2f2f),
+    row_hover: color!(0x242626),
+
+    chat: color!(0x161717),
+    wallpaper: color!(0x252626),
+    bubble_in: color!(0x242626),
+    bubble_out: color!(0x144d37),
+    composer: color!(0x242626),
+    date_chip: color!(0x1d1f1f),
+    date_text: color!(0xa5a5a5),
+
+    text: color!(0xfafafa),
+    secondary: color!(0xa2a2a2),
+    time_in: color!(0xa7a8a8),
+    time_out: color!(0xa1b8af),
+    shadow: Color::TRANSPARENT,
+    accent: color!(0x21c063),
+    on_accent: color!(0x0a0a0a),
+    read: color!(0x53bdeb),
+    danger: color!(0xf15c6d),
+    scrollbar: color!(0x3b3c3c),
+
+    people: [
+        (color!(0x092c3d), color!(0x53bdeb)),
+        (color!(0x362c1f), color!(0xffd279)),
+        (color!(0x321622), color!(0xfb5061)),
+        (color!(0x103529), color!(0x42c795)),
+        (color!(0x2a2145), color!(0xa791ff)),
+        (color!(0x3a2114), color!(0xfa8f5b)),
+        (color!(0x36183a), color!(0xe58bf0)),
+        (color!(0x0c3336), color!(0x3fc7cf)),
+    ],
+};
+
+const LIGHT: Colors = Colors {
+    surface: color!(0xffffff),
+    rail: color!(0xf7f5f3),
+    rail_line: color!(0xdedcda),
+    list_line: color!(0xdcd8d3),
+    field: color!(0xf6f5f4),
+    row_open: color!(0xf6f5f4),
+    row_hover: color!(0xfaf9f8),
+
+    chat: color!(0xf5f1eb),
+    wallpaper: color!(0xeee6dd),
+    bubble_in: color!(0xffffff),
+    bubble_out: color!(0xd9fdd3),
+    composer: color!(0xffffff),
+    date_chip: color!(0xffffff),
+    date_text: color!(0x666565),
+
+    text: color!(0x0a0a0a),
+    secondary: color!(0x666666),
+    time_in: color!(0x666666),
+    time_out: color!(0x576554),
+    shadow: color!(0x000000, 0.12),
+    accent: color!(0x1daa61),
+    on_accent: color!(0xffffff),
+    read: color!(0x007bfc),
+    danger: color!(0xd6293e),
+    scrollbar: color!(0xc4c1bc),
+
+    people: [
+        (color!(0xcaecfa), color!(0x0a6ea4)),
+        (color!(0xfff0d4), color!(0x9d6c2c)),
+        (color!(0xfbd8dc), color!(0xb80531)),
+        (color!(0xd3f3e4), color!(0x15603e)),
+        (color!(0xe6e0ff), color!(0x5b3fd0)),
+        (color!(0xfee4d6), color!(0xb04a12)),
+        (color!(0xf8def9), color!(0x9b2fa8)),
+        (color!(0xd0f1f2), color!(0x0b6f76)),
+    ],
+};
+
+/// Shows on top of a photo, so it is the same in both themes.
+const PHOTO_TEXT: Color = Color::WHITE;
+const PHOTO_SHADE: Color = color!(0x000000, 0.55);
+
+pub fn theme(is_dark: bool) -> Theme {
+    let (name, colors) = if is_dark {
+        ("wa-iced dark", &DARK)
+    } else {
+        ("wa-iced light", &LIGHT)
+    };
+
     Theme::custom(
-        "wa-iced",
+        name,
         Palette {
-            background: BACKGROUND,
-            text: TEXT,
-            primary: ACCENT,
-            success: ACCENT,
-            warning: color!(0xd9a65c),
-            danger: color!(0xd9706c),
+            background: colors.surface,
+            text: colors.text,
+            primary: colors.accent,
+            success: colors.accent,
+            warning: colors.danger,
+            danger: colors.danger,
         },
     )
 }
 
-pub fn sidebar(_theme: &Theme) -> container::Style {
-    container::Style::default().background(SIDEBAR)
+pub fn colors(theme: &Theme) -> &'static Colors {
+    if theme.extended_palette().is_dark {
+        &DARK
+    } else {
+        &LIGHT
+    }
 }
 
-pub fn raised(_theme: &Theme) -> container::Style {
-    container::Style::default().background(RAISED)
+/// Points at one colour, the theme is only known while drawing.
+pub type Pick = fn(&Colors) -> Color;
+
+pub fn ink(pick: Pick) -> impl Fn(&Theme) -> text::Style {
+    move |theme| text::Style {
+        color: Some(pick(colors(theme))),
+    }
+}
+
+pub fn icon(pick: Pick) -> impl Fn(&Theme, svg::Status) -> svg::Style {
+    move |theme, _status| svg::Style {
+        color: Some(pick(colors(theme))),
+    }
+}
+
+pub fn fill(pick: Pick) -> impl Fn(&Theme) -> container::Style {
+    move |theme| container::Style::default().background(pick(colors(theme)))
 }
 
 /// Dark-on-light with a margin, phone cameras struggle with inverted codes.
@@ -52,71 +193,152 @@ pub fn qr_frame(_theme: &Theme) -> container::Style {
         .border(border::rounded(12))
 }
 
-pub fn qr_colors(_theme: &Theme) -> iced::widget::qr_code::Style {
-    iced::widget::qr_code::Style {
+pub fn qr_colors(_theme: &Theme) -> qr_code::Style {
+    qr_code::Style {
         cell: Color::BLACK,
         background: Color::WHITE,
     }
 }
 
-pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style + use<> {
+fn person(theme: &Theme, name: &str) -> (Color, Color) {
+    let people = &colors(theme).people;
     let sum: usize = name.bytes().map(usize::from).sum();
-    let color = AVATAR_COLORS[sum % AVATAR_COLORS.len()];
 
-    move |_theme| {
+    people[sum % people.len()]
+}
+
+pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let (fill, letter) = person(theme, name);
+
         container::Style::default()
-            .background(color)
-            .color(Color::WHITE)
-            .border(border::rounded(100))
+            .background(fill)
+            .color(letter)
+            .border(border::rounded(ROUND))
     }
 }
 
-pub fn badge(_theme: &Theme) -> container::Style {
-    container::Style::default()
-        .background(ACCENT)
-        .color(BACKGROUND)
-        .border(border::rounded(100))
+pub fn group_icon(name: &str) -> impl Fn(&Theme, svg::Status) -> svg::Style {
+    move |theme, _status| svg::Style {
+        color: Some(person(theme, name).1),
+    }
 }
 
-pub fn bubble(from_me: bool) -> impl Fn(&Theme) -> container::Style {
-    move |_theme| {
-        let background = if from_me { MY_BUBBLE } else { RAISED };
+pub fn person_name(name: &str) -> impl Fn(&Theme) -> text::Style {
+    move |theme| text::Style {
+        color: Some(person(theme, name).1),
+    }
+}
 
-        // the tight corner points at the side the message came from
-        let radius = if from_me {
-            Radius::new(BUBBLE_RADIUS).bottom_right(3)
-        } else {
-            Radius::new(BUBBLE_RADIUS).bottom_left(3)
+pub fn badge(theme: &Theme) -> container::Style {
+    let colors = colors(theme);
+
+    container::Style::default()
+        .background(colors.accent)
+        .color(colors.on_accent)
+        .border(border::rounded(ROUND))
+}
+
+fn shadow(theme: &Theme) -> Shadow {
+    Shadow {
+        color: colors(theme).shadow,
+        offset: Vector::new(0.0, 1.0),
+        blur_radius: 1.0,
+    }
+}
+
+/// The corner next to the tail is square.
+pub fn bubble(from_me: bool, has_tail: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let radius = match (has_tail, from_me) {
+            (false, _) => Radius::new(BUBBLE_RADIUS),
+            (true, true) => Radius::new(BUBBLE_RADIUS).top_right(0),
+            (true, false) => Radius::new(BUBBLE_RADIUS).top_left(0),
         };
 
         container::Style::default()
-            .background(background)
+            .background(bubble_color(from_me)(colors(theme)))
             .border(Border::default().rounded(radius))
+            .shadow(shadow(theme))
     }
 }
 
+pub fn bubble_color(from_me: bool) -> Pick {
+    if from_me {
+        |colors| colors.bubble_out
+    } else {
+        |colors| colors.bubble_in
+    }
+}
+
+pub fn time_color(from_me: bool) -> Pick {
+    if from_me {
+        |colors| colors.time_out
+    } else {
+        |colors| colors.time_in
+    }
+}
+
+pub fn date_chip(theme: &Theme) -> container::Style {
+    let colors = colors(theme);
+
+    container::Style::default()
+        .background(colors.date_chip)
+        .color(colors.date_text)
+        .border(border::rounded(BUBBLE_RADIUS))
+        .shadow(shadow(theme))
+}
+
+/// Box of a photo that is not here yet.
+pub fn photo_box(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).text.scale_alpha(0.08))
+        .border(border::rounded(6))
+}
+
+/// Keeps white text readable on a bright photo.
+pub fn photo_shade(_theme: &Theme) -> container::Style {
+    let shade = gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+        .add_stop(0.0, Color::TRANSPARENT)
+        .add_stop(1.0, PHOTO_SHADE);
+
+    container::Style::default()
+        .background(shade)
+        .color(PHOTO_TEXT)
+        .border(Border::default().rounded(Radius::default().bottom(6)))
+}
+
+pub fn photo_text(_colors: &Colors) -> Color {
+    PHOTO_TEXT
+}
+
 pub fn chat_row(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_theme, status| {
+    move |theme, status| {
+        let colors = colors(theme);
+
         let background = match status {
-            _ if is_open => Some(RAISED),
-            button::Status::Hovered | button::Status::Pressed => Some(RAISED.scale_alpha(0.5)),
+            _ if is_open => Some(colors.row_open),
+            button::Status::Hovered | button::Status::Pressed => Some(colors.row_hover),
             _ => None,
         };
 
         button::Style {
             background: background.map(Background::Color),
-            text_color: TEXT,
-            border: border::rounded(8),
+            text_color: colors.text,
+            border: border::rounded(12),
             ..button::Style::default()
         }
     }
 }
 
-pub fn plain_button(_theme: &Theme, status: button::Status) -> button::Style {
+/// A word that can be clicked.
+pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
     let text_color = match status {
-        button::Status::Hovered | button::Status::Pressed => TEXT,
-        button::Status::Active => ACCENT,
-        button::Status::Disabled => MUTED.scale_alpha(0.6),
+        button::Status::Hovered | button::Status::Pressed => colors.text,
+        button::Status::Active => colors.accent,
+        button::Status::Disabled => colors.secondary.scale_alpha(0.6),
     };
 
     button::Style {
@@ -126,11 +348,28 @@ pub fn plain_button(_theme: &Theme, status: button::Status) -> button::Style {
 }
 
 /// Used around photos, where any background would show as a frame.
-pub fn bare_button(_theme: &Theme, _status: button::Status) -> button::Style {
-    button::Style::default()
+pub fn bare_button(theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        text_color: colors(theme).text,
+        ..button::Style::default()
+    }
 }
 
-pub fn accent_button(_theme: &Theme, status: button::Status) -> button::Style {
+/// An icon that lights up in a circle.
+pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let light = colors(theme).text.scale_alpha(0.1);
+
+    button::Style {
+        background: is_lit.then_some(Background::Color(light)),
+        border: border::rounded(ROUND),
+        ..button::Style::default()
+    }
+}
+
+pub fn accent_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
     let strength = match status {
         button::Status::Active => 1.0,
         button::Status::Hovered | button::Status::Pressed => 0.85,
@@ -138,25 +377,86 @@ pub fn accent_button(_theme: &Theme, status: button::Status) -> button::Style {
     };
 
     button::Style {
-        background: Some(Background::Color(ACCENT.scale_alpha(strength))),
-        text_color: BACKGROUND,
-        border: border::rounded(8),
+        background: Some(Background::Color(colors.accent.scale_alpha(strength))),
+        text_color: colors.on_accent,
+        border: border::rounded(ROUND),
         ..button::Style::default()
     }
 }
 
-pub fn search(theme: &Theme, status: text_input::Status) -> text_input::Style {
+pub fn search_field(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).field)
+        .border(border::rounded(ROUND))
+}
+
+/// The field around it draws the background.
+pub fn search_input(theme: &Theme, _status: text_input::Status) -> text_input::Style {
+    let colors = colors(theme);
+
     text_input::Style {
-        background: Background::Color(BACKGROUND),
-        border: border::rounded(8),
-        ..text_input::default(theme, status)
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        icon: colors.secondary,
+        placeholder: colors.secondary,
+        value: colors.text,
+        selection: colors.accent.scale_alpha(0.4),
     }
 }
 
-pub fn composer(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
+pub fn composer(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).composer)
+        .border(border::rounded(26))
+}
+
+pub fn composer_input(theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let colors = colors(theme);
+
     text_editor::Style {
-        background: Background::Color(RAISED),
-        border: border::rounded(8),
-        ..text_editor::default(theme, status)
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        placeholder: colors.secondary,
+        value: colors.text,
+        selection: colors.accent.scale_alpha(0.4),
+    }
+}
+
+pub fn thin_scrollbar() -> scrollable::Direction {
+    let bar = scrollable::Scrollbar::new().width(6).scroller_width(6);
+
+    scrollable::Direction::Vertical(bar)
+}
+
+pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let colors = colors(theme);
+
+    let is_used = matches!(
+        status,
+        scrollable::Status::Hovered {
+            is_vertical_scrollbar_hovered: true,
+            ..
+        } | scrollable::Status::Dragged { .. }
+    );
+
+    let thumb = if is_used {
+        colors.secondary
+    } else {
+        colors.scrollbar
+    };
+
+    let rail = scrollable::Rail {
+        background: None,
+        border: Border::default(),
+        scroller: scrollable::Scroller {
+            background: Background::Color(thumb),
+            border: border::rounded(3),
+        },
+    };
+
+    scrollable::Style {
+        vertical_rail: rail,
+        horizontal_rail: rail,
+        ..scrollable::default(theme, status)
     }
 }

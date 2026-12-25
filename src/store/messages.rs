@@ -36,6 +36,9 @@ impl Status {
     }
 }
 
+/// Text of a message its author took back.
+pub const DELETED: &str = "This message was deleted";
+
 /// What a message is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -107,6 +110,12 @@ pub struct Message {
     pub has_media: bool,
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
+}
+
+impl Message {
+    pub fn is_deleted(&self) -> bool {
+        self.kind == Kind::Text && self.text == DELETED
+    }
 }
 
 /// What a read receipt needs to point at a message.
@@ -328,12 +337,12 @@ impl Store {
 
         connection.execute(
             "UPDATE messages
-             SET text = 'This message was deleted', kind = 0, image = NULL, image_path = NULL,
+             SET text = ?5, kind = 0, image = NULL, image_path = NULL,
                  media_width = NULL, media_height = NULL
              WHERE chat = ?1 AND id = ?2 AND from_me = ?4
                AND (from_me = 1 OR ?3 = COALESCE(
                    (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
-            params![chat, id, sender, from_me],
+            params![chat, id, sender, from_me, DELETED],
         )?;
 
         Ok(())

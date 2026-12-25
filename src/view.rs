@@ -1,9 +1,17 @@
 mod animation;
+mod avatar;
+mod bubble;
 mod conversation;
+mod ellipsis;
+mod icon;
 mod login;
+#[cfg(test)]
+mod preview;
 mod sidebar;
 mod sticker;
 pub mod style;
+mod time;
+mod wallpaper;
 
 use iced::widget::{button, column, container, row, text};
 use iced::{Center, Element, Fill};
@@ -39,6 +47,6 @@ fn notice(message: &str) -> Element<'_, Message> {
     container(line)
         .padding([6, 16])
         .width(Fill)
-        .style(style::raised)
+        .style(style::fill(|colors| colors.rail))
         .into()
 }

@@ -1,15 +1,15 @@
-use chrono::{DateTime, Local, TimeZone};
 use iced::widget::{Column, button, center, column, container, row, scrollable, text, text_input};
 use iced::{Center, Element, Fill};
 
-use super::style;
+use super::avatar::avatar;
+use super::ellipsis::ellipsis;
+use super::{style, time};
 use crate::app::{App, Connection, Message};
 use crate::store::Chat;
 use crate::whatsapp;
 
 const WIDTH: f32 = 320.0;
-const AVATAR_SIZE: f32 = 42.0;
-const LONGEST_PREVIEW: usize = 80;
+const AVATAR_SIZE: f32 = 48.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let state = match app.connection {
@@ -21,7 +21,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let title = row![
         text("Chats").size(20).width(Fill),
-        text(state).size(13).color(style::MUTED),
+        text(state).size(13).style(style::ink(|colors| colors.secondary)),
     ]
     .align_y(Center);
 
@@ -29,7 +29,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .on_input(Message::Search)
         .padding(10)
         .size(14)
-        .style(style::search);
+        .style(style::search_input);
 
     let header = column![title, search].spacing(12).padding(16);
     let content = column![header, chat_list(app)];
@@ -37,7 +37,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     container(content)
         .width(WIDTH)
         .height(Fill)
-        .style(style::sidebar)
+        .style(style::fill(|colors| colors.surface))
         .into()
 }
 
@@ -63,38 +63,26 @@ fn chat_list(app: &App) -> Element<'_, Message> {
             "No chat with that name"
         };
 
-        return center(text(reason).size(14).color(style::MUTED)).into();
+        return center(text(reason).size(14).style(style::ink(|colors| colors.secondary))).into();
     }
 
-    scrollable(list).height(Fill).into()
+    scrollable(list)
+        .direction(style::thin_scrollbar())
+        .height(Fill)
+       .style(style::scrollbar).into()
 }
 
 fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
-    let initial = chat
-        .name
-        .chars()
-        .find(|letter| letter.is_alphanumeric())
-        .unwrap_or('#')
-        .to_uppercase()
-        .to_string();
+    let avatar = avatar(&chat.id, &chat.name, AVATAR_SIZE);
 
-    let avatar = container(text(initial).size(18))
-        .center(AVATAR_SIZE)
-        .style(style::avatar(&chat.name));
+    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
+    let time = text(time::list_label(chat.last_at))
+        .size(12)
+        .style(style::ink(|colors| colors.secondary));
 
-    let name = text(&chat.name)
-        .size(15)
-        .width(Fill)
-        .wrapping(text::Wrapping::None);
-    let time = text(short_time(chat.last_at)).size(12).color(style::MUTED);
+    let last_message = ellipsis(preview(chat), 14.0, |colors| colors.secondary);
 
-    let last_message = text(preview(chat))
-        .size(13)
-        .color(style::MUTED)
-        .width(Fill)
-        .wrapping(text::Wrapping::None);
-
-    let mut second_line = row![container(last_message).clip(true)]
+    let mut second_line = row![last_message]
         .spacing(8)
         .align_y(Center);
 
@@ -105,7 +93,7 @@ fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
         second_line = second_line.push(badge);
     }
 
-    let first_line = row![container(name).clip(true), time]
+    let first_line = row![name, time]
         .spacing(8)
         .align_y(Center);
     let lines = column![first_line, second_line].spacing(4);
@@ -120,27 +108,9 @@ fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
 
 fn preview(chat: &Chat) -> String {
     let line = whatsapp::preview(&chat.last_text, chat.last_kind);
-    let short_line: String = line.chars().take(LONGEST_PREVIEW).collect();
-
     if chat.last_from_me {
-        return format!("You: {short_line}");
+        return format!("You: {line}");
     }
 
-    short_line
-}
-
-/// Clock time for today, a date for anything older.
-fn short_time(seconds: i64) -> String {
-    let Some(time) = local_time(seconds) else {
-        return String::new();
-    };
-
-    let is_today = time.date_naive() == Local::now().date_naive();
-    let format = if is_today { "%H:%M" } else { "%d/%m/%y" };
-
-    time.format(format).to_string()
-}
-
-pub fn local_time(seconds: i64) -> Option<DateTime<Local>> {
-    Local.timestamp_opt(seconds, 0).single()
+    line.to_string()
 }
