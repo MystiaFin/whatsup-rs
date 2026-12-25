@@ -160,6 +160,7 @@ pub enum Message {
     ShowAvatar(String),
     AvatarLoaded(String, CachedAvatar),
     AvatarFetched(String, Result<FetchedAvatar, String>),
+    RetryAvatar(String),
     OpenImage(PathBuf),
     Copy(String),
 
@@ -338,7 +339,8 @@ impl App {
             Message::StickerLoaded(id, sticker) => self.finish_sticker(id, sticker),
             Message::ShowAvatar(id) => return self.show_avatar(id),
             Message::AvatarLoaded(id, cached) => return self.finish_avatar_load(id, cached),
-            Message::AvatarFetched(id, result) => self.finish_avatar_fetch(id, result),
+            Message::AvatarFetched(id, result) => return self.finish_avatar_fetch(id, result),
+            Message::RetryAvatar(id) => return self.retry_avatar(id),
             Message::OpenImage(path) => {
                 if let Err(error) = open::that_detached(path) {
                     self.notice = Some(format!("Could not open the photo: {error}"));

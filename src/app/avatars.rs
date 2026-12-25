@@ -1,8 +1,13 @@
+use std::time::Duration;
+
 use iced::Task;
 use iced::widget::image::Handle;
 
 use super::{App, Connection, Message};
 use crate::whatsapp::{self, CachedAvatar, FetchedAvatar};
+
+/// as long as the pause after too many questions, a broken picture is not asked for all the time
+const RETRY_PAUSE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone)]
 pub enum Avatar {
@@ -27,6 +32,10 @@ impl App {
     }
 
     pub(super) fn finish_avatar_load(&mut self, id: String, cached: CachedAvatar) -> Task<Message> {
+        if !self.avatars.contains_key(&id) {
+            return Task::none();
+        }
+
         let avatar = match cached.picture {
             Some(picture) => Avatar::Ready(picture),
             None => Avatar::Missing,
@@ -61,7 +70,16 @@ impl App {
         })
     }
 
-    pub(super) fn finish_avatar_fetch(&mut self, id: String, result: Result<FetchedAvatar, String>) {
+    pub(super) fn finish_avatar_fetch(
+        &mut self,
+        id: String,
+        result: Result<FetchedAvatar, String>,
+    ) -> Task<Message> {
+        // it was asked for before the device was linked again
+        if !self.avatars.contains_key(&id) {
+            return Task::none();
+        }
+
         match result {
             Ok(FetchedAvatar::New(picture)) => {
                 self.avatars.insert(id, Avatar::Ready(picture));
@@ -72,9 +90,24 @@ impl App {
             Ok(FetchedAvatar::Unchanged) => {}
             Err(error) => {
                 log::warn!("failed to load a profile picture: {error}");
-                self.waiting_avatars.insert(id);
+                self.waiting_avatars.insert(id.clone());
+
+                let pause = async { tokio::time::sleep(RETRY_PAUSE).await };
+
+                return Task::perform(pause, move |()| Message::RetryAvatar(id.clone()));
             }
         }
+
+        Task::none()
+    }
+
+    /// Does nothing when a new connection was faster.
+    pub(super) fn retry_avatar(&mut self, id: String) -> Task<Message> {
+        if !self.waiting_avatars.remove(&id) {
+            return Task::none();
+        }
+
+        self.fetch_avatar(id)
     }
 
     pub(super) fn fetch_waiting_avatars(&mut self) -> Task<Message> {
@@ -123,9 +156,23 @@ mod tests {
         assert!(app.waiting_avatars.contains(&id));
 
         app.waiting_avatars.clear();
-        app.finish_avatar_fetch(id.clone(), Err("no network".into()));
+        let _ = app.finish_avatar_fetch(id.clone(), Err("no network".into()));
         assert!(app.waiting_avatars.contains(&id));
         assert!(matches!(app.avatars[&id], Avatar::Ready(_)));
         assert_eq!(store.avatar(&id).unwrap(), None);
+
+        // still offline, so the next try waits for the connection again
+        let _ = app.update(Message::RetryAvatar(id.clone()));
+        assert!(app.waiting_avatars.contains(&id));
+
+        app.waiting_avatars.clear();
+        let _ = app.update(Message::RetryAvatar(id.clone()));
+        assert!(app.waiting_avatars.is_empty());
+
+        // the answer for an account that is gone
+        let _ = app.update(Message::LinkAgain);
+        let _ = app.finish_avatar_fetch(id.clone(), Err("no network".into()));
+        assert!(app.waiting_avatars.is_empty());
+        assert!(app.avatars.is_empty());
     }
 }
