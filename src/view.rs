@@ -6,6 +6,7 @@ mod ellipsis;
 mod icon;
 mod login;
 mod nav;
+mod over;
 mod presence;
 #[cfg(test)]
 mod preview;
@@ -14,7 +15,7 @@ mod sidebar;
 mod sticker;
 pub mod style;
 mod time;
-mod wallpaper;
+pub mod wallpaper;
 
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill};
@@ -24,6 +25,8 @@ use style::Pick;
 
 const SMALLEST_CHAT: f32 = 360.0;
 
+/// The window itself has the colour of a surface. Another fill on top of it is paid for again
+/// with every small part that is redrawn.
 pub fn view(app: &App) -> Element<'_, Message> {
     let screen = match &app.screen {
         Screen::Waiting => login::waiting(),

@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
@@ -14,7 +13,8 @@ use iced::{Pixels, Rectangle, Renderer, Size, window};
 use image::{Rgba, RgbaImage};
 
 use super::style;
-use crate::app::{App, Avatar, Message, Screen, ScrollToFound, Sticker};
+use super::wallpaper::Pattern;
+use crate::app::{App, Avatar, Message, Photo, Screen, ScrollToFound, Sticker};
 use crate::picture;
 use crate::store::{Kind, Media, NewMessage, Status, Store};
 use crate::whatsapp::Update;
@@ -171,9 +171,7 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
 }
 
 fn new_renderer() -> Renderer {
-    let renderer = Renderer::new(style::FONT, Pixels(16.0), None);
-
-    iced::futures::executor::block_on(renderer).expect("no way to draw here")
+    Renderer::new(style::FONT, Pixels(16.0))
 }
 
 impl Preview {
@@ -183,7 +181,29 @@ impl Preview {
         let (app, task) = App::new(store.clone());
         drop(task);
 
-        Self { folder, store, app }
+        let mut preview = Self { folder, store, app };
+        preview.send(Message::Rescaled(SCALE));
+
+        preview
+    }
+
+    /// Follows the theme and the open chat, the app does this on other threads.
+    fn load_pictures(&mut self) {
+        let pattern = Pattern::draw(self.app.is_dark(), SCALE);
+        self.send(Message::WallpaperDrawn(pattern));
+
+        for id in ["photo", "captioned"] {
+            let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
+            let (handle, (width, height)) =
+                picture::decode_photo(&file, Some((1200, 800)), SCALE, id == "photo").unwrap();
+            let photo = Photo::Ready {
+                handle,
+                width,
+                height,
+            };
+
+            self.app.photos.insert(id.into(), photo);
+        }
     }
 
     fn open(&mut self, chat: &str) {
@@ -240,6 +260,7 @@ impl Preview {
 
     fn save(&mut self, name: &str, size: Size) {
         self.send(Message::Window(window::Event::Resized(size)));
+        self.load_pictures();
 
         let theme = self.app.theme();
         let mut renderer = new_renderer();
@@ -251,8 +272,8 @@ impl Preview {
         let mut pixels = Vec::new();
         let physical = Size::new((size.width * SCALE) as u32, (size.height * SCALE) as u32);
 
-        // photos load on another thread and show up in a later frame
-        for _ in 0..3 {
+        // a search scrolls in the first round and shows the place in the second
+        for _ in 0..2 {
             let node = element
                 .as_widget_mut()
                 .layout(&mut tree, &renderer, &limits);
@@ -289,7 +310,6 @@ impl Preview {
 
             let background = style::colors(&theme).surface;
             pixels = renderer.screenshot(physical, SCALE, background);
-            std::thread::sleep(Duration::from_millis(400));
         }
 
         RgbaImage::from_raw(physical.width, physical.height, pixels)
@@ -309,6 +329,12 @@ fn messages_can_change_their_shape() {
 
     let renderer = new_renderer();
     let mut tree = Tree::empty();
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.load_pictures();
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.app.photos.insert("photo".into(), Photo::Failed);
     preview.lay_out(&mut tree, &renderer);
 
     preview.app.stickers.clear();

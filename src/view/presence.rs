@@ -2,21 +2,30 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::{Element, Event, Fill, Length, Rectangle, Renderer, Size, Theme, window};
 
-/// Tells on every frame whether the place it lies on can be seen.
+/// How far a place is from what can be seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distance {
+    Visible,
+    /// about one screen away
+    Close,
+    Far,
+}
+
+/// Tells on every frame how far the place it lies on is from the screen.
 /// iced's `sensor` remembers what it told, and the list of messages moves that memory
 /// to another message when new ones arrive.
 pub struct Presence<F> {
     tell: F,
 }
 
-/// `tell` gets true for visible, and returns a message only when something has to change.
+/// `tell` returns a message only when something has to change.
 pub fn presence<F>(tell: F) -> Presence<F> {
     Presence { tell }
 }
 
 impl<Message, F> Widget<Message, Theme, Renderer> for Presence<F>
 where
-    F: Fn(bool) -> Option<Message>,
+    F: Fn(Distance) -> Option<Message>,
 {
     fn size(&self) -> Size<Length> {
         Size::new(Fill, Fill)
@@ -46,9 +55,17 @@ where
             return;
         }
 
-        let is_visible = layout.bounds().intersects(viewport);
+        let bounds = layout.bounds();
 
-        if let Some(message) = (self.tell)(is_visible) {
+        let distance = if bounds.intersects(viewport) {
+            Distance::Visible
+        } else if bounds.intersects(&viewport.expand(viewport.height)) {
+            Distance::Close
+        } else {
+            Distance::Far
+        };
+
+        if let Some(message) = (self.tell)(distance) {
             shell.publish(message);
         }
     }
@@ -69,7 +86,7 @@ where
 impl<'a, Message, F> From<Presence<F>> for Element<'a, Message>
 where
     Message: 'a,
-    F: Fn(bool) -> Option<Message> + 'a,
+    F: Fn(Distance) -> Option<Message> + 'a,
 {
     fn from(presence: Presence<F>) -> Self {
         Element::new(presence)

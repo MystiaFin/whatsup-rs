@@ -2,7 +2,7 @@ use iced::border::{self, Radius};
 use iced::font::{Font, Weight};
 use iced::theme::Palette;
 use iced::widget::{button, container, qr_code, scrollable, svg, text, text_editor, text_input};
-use iced::{Background, Border, Color, Shadow, Theme, Vector, color, gradient};
+use iced::{Background, Border, Color, Shadow, Theme, Vector, color};
 
 /// what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
 pub const FONT: Font = Font::with_name("Roboto");
@@ -133,7 +133,8 @@ const LIGHT: Colors = Colors {
     secondary: color!(0x666666),
     time_in: color!(0x666666),
     time_out: color!(0x576554),
-    shadow: color!(0x000000, 0.12),
+    // black at 12% on the chat, mixed here because a see-through fill is slow to draw
+    shadow: color!(0xd8d4cf),
     accent: color!(0x1daa61),
     on_accent: color!(0xffffff),
     read: color!(0x007bfc),
@@ -158,7 +159,6 @@ const LIGHT: Colors = Colors {
 
 /// Shows on top of a photo, so it is the same in both themes.
 const PHOTO_TEXT: Color = Color::WHITE;
-const PHOTO_SHADE: Color = color!(0x000000, 0.55);
 
 pub fn theme(is_dark: bool) -> Theme {
     let (name, colors) = if is_dark {
@@ -260,12 +260,17 @@ pub fn badge(theme: &Theme) -> container::Style {
         .border(border::rounded(ROUND))
 }
 
-fn shadow(theme: &Theme) -> Shadow {
-    Shadow {
-        color: colors(theme).shadow,
-        offset: Vector::new(0.0, 1.0),
-        blur_radius: 1.0,
+/// Lies behind a bubble and sticks out below it.
+pub fn shadow(theme: &Theme) -> container::Style {
+    let color = colors(theme).shadow;
+
+    if color.a == 0.0 {
+        return container::Style::default();
     }
+
+    container::Style::default()
+        .background(color)
+        .border(border::rounded(BUBBLE_RADIUS))
 }
 
 /// The corner next to the tail is square.
@@ -280,7 +285,6 @@ pub fn bubble(from_me: bool, has_tail: bool) -> impl Fn(&Theme) -> container::St
         container::Style::default()
             .background(bubble_color(from_me)(colors(theme)))
             .border(Border::default().rounded(radius))
-            .shadow(shadow(theme))
     }
 }
 
@@ -312,7 +316,6 @@ pub fn date_chip(theme: &Theme) -> container::Style {
         .background(colors.date_chip)
         .color(colors.date_text)
         .border(border::rounded(BUBBLE_RADIUS))
-        .shadow(shadow(theme))
 }
 
 /// Box of a photo that is not here yet.
@@ -320,18 +323,6 @@ pub fn photo_box(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(colors(theme).text.scale_alpha(0.08))
         .border(border::rounded(6))
-}
-
-/// Keeps white text readable on a bright photo.
-pub fn photo_shade(_theme: &Theme) -> container::Style {
-    let shade = gradient::Linear::new(iced::Radians(std::f32::consts::PI))
-        .add_stop(0.0, Color::TRANSPARENT)
-        .add_stop(1.0, PHOTO_SHADE);
-
-    container::Style::default()
-        .background(shade)
-        .color(PHOTO_TEXT)
-        .border(Border::default().rounded(Radius::default().bottom(6)))
 }
 
 pub fn photo_text(_colors: &Colors) -> Color {
@@ -470,12 +461,12 @@ pub fn search_field(theme: &Theme) -> container::Style {
         .border(border::rounded(ROUND))
 }
 
-/// The field around it draws the background.
+/// Has the colour of the field around it, a see-through one is slower to draw.
 pub fn search_input(theme: &Theme, _status: text_input::Status) -> text_input::Style {
     let colors = colors(theme);
 
     text_input::Style {
-        background: Background::Color(Color::TRANSPARENT),
+        background: Background::Color(colors.field),
         border: Border::default(),
         icon: colors.secondary,
         placeholder: colors.secondary,
@@ -494,7 +485,7 @@ pub fn composer_input(theme: &Theme, _status: text_editor::Status) -> text_edito
     let colors = colors(theme);
 
     text_editor::Style {
-        background: Background::Color(Color::TRANSPARENT),
+        background: Background::Color(colors.composer),
         border: Border::default(),
         placeholder: colors.secondary,
         value: colors.text,

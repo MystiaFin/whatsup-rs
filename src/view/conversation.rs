@@ -1,14 +1,14 @@
 use iced::keyboard::{Key, key};
 use iced::widget::text_editor::{Binding, KeyPress, Status as EditorStatus};
 use iced::widget::{
-    button, center, column, container, keyed_column, row, scrollable, stack, text, text_editor,
+    Space, button, center, column, container, keyed_column, row, scrollable, stack, text, text_editor,
 };
 use iced::{Alignment, Center, Element, Fill, Padding, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
-use super::wallpaper::Wallpaper;
+use super::wallpaper::wallpaper;
 use super::{bubble, style, time};
 use crate::app::{
     App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, OpenChat, is_chat_search,
@@ -18,7 +18,7 @@ use crate::store::Kind;
 const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 40.0;
 const RUN_GAP: f32 = 12.0;
-const BUBBLE_GAP: f32 = 2.0;
+const BUBBLE_GAP: f32 = 2.0 - bubble::SHADOW;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let Some(chat) = &app.open_chat else {
@@ -35,7 +35,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
         messages = messages.push(newest_button());
     }
 
-    let background = container(Wallpaper).style(style::fill(|colors| colors.chat));
+    let background: Element<'_, Message> = match &app.wallpaper {
+        Some(pattern) => wallpaper(pattern).into(),
+        None => container(Space::new().width(Fill).height(Fill))
+            .style(style::fill(|colors| colors.chat))
+            .into(),
+    };
     let body = stack![background, column![messages, composer(app)]];
 
     column![header(app, chat), body].into()
@@ -57,7 +62,6 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .height(HEADER_HEIGHT)
         .padding([0, 16])
         .align_y(Center)
-        .style(style::fill(|colors| colors.surface))
         .into()
 }
 
@@ -154,7 +158,10 @@ fn date_chip(label: String) -> Element<'static, Message> {
         .padding([4, 12])
         .style(style::date_chip);
 
-    container(chip).center_x(Fill).padding([12, 0]).into()
+    container(bubble::with_shadow(chip))
+        .center_x(Fill)
+        .padding([12, 0])
+        .into()
 }
 
 fn composer(app: &App) -> Element<'_, Message> {

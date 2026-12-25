@@ -98,7 +98,6 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
 
     container(column![header, field, results])
         .height(Fill)
-        .style(style::fill(|colors| colors.surface))
         .into()
 }
 

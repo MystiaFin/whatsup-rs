@@ -151,6 +151,7 @@ impl App {
 
         self.open_chat = None;
         self.stickers.clear();
+        self.photos.clear();
     }
 
     pub(super) fn open_hit(&mut self, chat: String, id: String) -> Task<Message> {

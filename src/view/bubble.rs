@@ -1,16 +1,19 @@
 use iced::alignment::Horizontal;
 use iced::widget::{
     Column, Space, button, center, column, container, image, mouse_area, rich_text, row, span,
-    stack, text,
+    text,
 };
-use iced::{Alignment, Center, ContentFit, Element, Fill, Padding, Pixels, padding};
+use iced::{Alignment, Center, Element, Fill, Padding, Pixels, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
+use super::over::over;
+use super::presence::{Distance, presence};
 use super::style::{self, Pick};
 use super::{sticker, time};
-use crate::app::{App, Message};
+use crate::app::{App, Message, Photo};
+use crate::picture::fit_photo;
 use crate::store::{self, Kind, Status};
 
 const WIDEST: f32 = 560.0;
@@ -18,9 +21,10 @@ const TEXT_SIZE: f32 = 14.2;
 const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
 const LARGEST_PHOTO: f32 = 330.0;
-const SMALLEST_PHOTO: f32 = 100.0;
 const PHOTO_PADDING: f32 = 3.0;
 
+/// what the shadow sticks out below a bubble
+pub const SHADOW: f32 = 1.0;
 /// from the edge of the chat to the tail
 const SIDE_MARGIN: f32 = 48.0;
 /// one more than what sticks out, a gap would show at some screen scales
@@ -60,7 +64,7 @@ pub fn view<'a>(
     let content = if is_sticker {
         sticker_with_time(app, message)
     } else {
-        framed(message, names_sender, has_tail)
+        framed(app, message, names_sender, has_tail)
     };
 
     // iced text cannot be selected, right click copies the whole message
@@ -111,10 +115,19 @@ pub fn view<'a>(
     row![margin, bubble, Space::new().width(SIDE_MARGIN)].into()
 }
 
-fn framed(message: &store::Message, names_sender: bool, has_tail: bool) -> Element<'_, Message> {
+fn framed<'a>(
+    app: &'a App,
+    message: &'a store::Message,
+    names_sender: bool,
+    has_tail: bool,
+) -> Element<'a, Message> {
     let is_photo = message.kind == Kind::Photo;
     let has_text = !message.text.is_empty();
-    let photo_size = message.media_size.map(fit_photo);
+    let photo_state = app.photos.get(&message.id);
+    let photo_size = match photo_state {
+        Some(Photo::Ready { width, height, .. }) => Some((*width, *height)),
+        _ => message.media_size.map(fit_photo),
+    };
 
     // a long caption must not make the bubble wider than its photo
     let widest = match photo_size {
@@ -141,34 +154,47 @@ fn framed(message: &store::Message, names_sender: bool, has_tail: bool) -> Eleme
     }
 
     if is_photo {
-        let picture = photo(message, photo_size);
+        let picture = photo(message, photo_state, photo_size);
 
-        content = content.push(if has_text {
-            picture
-        } else {
-            stack![picture, time_on_photo(message)].into()
-        });
+        content = content.push(picture);
     }
 
     if has_text {
         content = content.push(container(body(message)).padding(inset));
     }
 
-    let bubble = if has_text {
-        let time = container(time_and_ticks(message, style::time_color(message.from_me)))
-            .padding(padding::right(inset.right))
-            .align_right(Fill)
-            .align_bottom(Fill);
-
-        // the extra room below puts the time a little lower than the words
-        container(stack![container(content).padding(padding::bottom(3)), time])
+    let is_on_photo = !has_text && matches!(photo_state, Some(Photo::Ready { .. }));
+    let (time_color, time_inset): (Pick, Padding) = if is_on_photo {
+        (style::photo_text, padding::right(7).bottom(4))
+    } else if has_text {
+        (style::time_color(message.from_me), padding::right(inset.right))
     } else {
-        container(content)
+        (style::time_color(message.from_me), padding::right(7).bottom(4))
     };
 
-    bubble
+    // the extra room below puts the time a little lower than the words
+    let room_below = if has_text { 3.0 } else { 0.0 };
+
+    let time = container(time_and_ticks(message, time_color))
+        .padding(time_inset)
+        .align_right(Fill)
+        .align_bottom(Fill);
+    let content = container(content).padding(padding::bottom(room_below));
+
+    let bubble = container(over(content, time));
+
+    let bubble = bubble
         .padding(edge)
-        .style(style::bubble(message.from_me, has_tail))
+        .style(style::bubble(message.from_me, has_tail));
+
+    with_shadow(bubble)
+}
+
+/// A strip below. The renderer needs a millisecond for each soft shadow.
+pub fn with_shadow<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .padding(padding::bottom(SHADOW))
+        .style(style::shadow)
         .into()
 }
 
@@ -254,6 +280,7 @@ fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'
     let time = container(time_and_ticks(message, style::time_color(message.from_me)))
         .padding([3, 7])
         .style(style::bubble(message.from_me, false));
+    let time = with_shadow(time);
 
     column![sticker::view(app, message), time]
         .spacing(13)
@@ -261,19 +288,13 @@ fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'
         .into()
 }
 
-/// As big as the bubble allows, known before the file is here so nothing moves later.
-fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
-    let width = width.max(1) as f32;
-    let height = height.max(1) as f32;
-    let scale = (LARGEST_PHOTO / width).min(LARGEST_PHOTO / height);
+fn photo<'a>(
+    message: &'a store::Message,
+    state: Option<&'a Photo>,
+    size: Option<(f32, f32)>,
+) -> Element<'a, Message> {
+    let (width, height) = size.unwrap_or((LARGEST_PHOTO, LARGEST_PHOTO / 2.0));
 
-    (
-        (width * scale).max(SMALLEST_PHOTO),
-        (height * scale).max(SMALLEST_PHOTO),
-    )
-}
-
-fn photo(message: &store::Message, size: Option<(f32, f32)>) -> Element<'_, Message> {
     let Some(path) = &message.media_path else {
         let hint = column![
             icon(Icon::Photo, 32.0, |colors| colors.secondary),
@@ -282,7 +303,6 @@ fn photo(message: &store::Message, size: Option<(f32, f32)>) -> Element<'_, Mess
         .spacing(6)
         .align_x(Center);
 
-        let (width, height) = size.unwrap_or((LARGEST_PHOTO, LARGEST_PHOTO / 2.0));
         let hint = container(center(hint))
             .width(width)
             .height(height)
@@ -295,37 +315,33 @@ fn photo(message: &store::Message, size: Option<(f32, f32)>) -> Element<'_, Mess
             .into();
     };
 
-    let picture = image(path).border_radius(6);
-
-    let picture = match size {
-        Some((width, height)) => container(
-            picture
-                .width(width)
-                .height(height)
-                .content_fit(ContentFit::Cover),
-        )
-        .style(style::photo_box),
-        // photos from older versions have no size
-        None => container(picture)
-            .max_width(LARGEST_PHOTO)
-            .max_height(LARGEST_PHOTO),
+    let picture: Element<'_, Message> = match state {
+        Some(Photo::Ready { handle, .. }) => image(handle).width(width).height(height).into(),
+        Some(Photo::Failed) => container(center(text("This photo cannot be shown").size(13)))
+            .width(width)
+            .height(height)
+            .style(style::photo_box)
+            .into(),
+        _ => container(Space::new().width(width).height(height))
+            .style(style::photo_box)
+            .into(),
     };
 
-    button(picture)
+    let picture = button(picture)
         .padding(0)
         .style(style::bare_button)
-        .on_press_with(|| Message::OpenImage(path.clone()))
-        .into()
-}
+        .on_press_with(|| Message::OpenImage(path.clone()));
 
-fn time_on_photo(message: &store::Message) -> Element<'_, Message> {
-    let shade = container(time_and_ticks(message, style::photo_text))
-        .padding(padding::right(7).bottom(4))
-        .align_right(Fill)
-        .align_bottom(40)
-        .style(style::photo_shade);
+    let is_missing = state.is_none();
+    let visibility = presence(move |distance| match distance {
+        Distance::Far if !is_missing => Some(Message::HidePhoto(message.id.clone())),
+        Distance::Visible | Distance::Close if is_missing => {
+            Some(Message::ShowPhoto(message.id.clone()))
+        }
+        _ => None,
+    });
 
-    container(shade).align_bottom(Fill).into()
+    over(picture, visibility).into()
 }
 
 #[cfg(test)]
@@ -370,13 +386,6 @@ mod tests {
         // sent from here and from the phone
         let from_phone = message("9@s.whatsapp.net", true, noon + 90);
         assert!(!starts_run(Some(&other_side), &from_phone));
-    }
-
-    #[test]
-    fn photos_fill_the_box_and_never_vanish() {
-        assert_eq!(fit_photo((1000, 500)), (330.0, 165.0));
-        assert_eq!(fit_photo((10, 10_000)), (100.0, 330.0));
-        assert_eq!(fit_photo((0, 0)), (330.0, 330.0));
     }
 
     #[test]

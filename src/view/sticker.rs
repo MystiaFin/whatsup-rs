@@ -1,9 +1,10 @@
-use iced::widget::{Space, button, center, column, container, image, stack, text};
+use iced::widget::{Space, button, center, column, container, image, text};
 use iced::{Center, Element};
 
 use super::animation::animation;
 use super::icon::{Icon, icon};
-use super::presence::presence;
+use super::over::over;
+use super::presence::{Distance, presence};
 use super::style;
 use crate::app::{App, Message, Sticker};
 use crate::picture::Frame;
@@ -43,13 +44,13 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
     let is_stopped = matches!(sticker, None | Some(Sticker::Paused(_)));
     let is_active = matches!(sticker, Some(Sticker::Loading(..) | Sticker::Playing(_)));
 
-    let visibility = presence(move |is_visible| match is_visible {
-        true if is_stopped => Some(Message::ShowSticker(message.id.clone())),
-        false if is_active => Some(Message::HideSticker(message.id.clone())),
+    let visibility = presence(move |distance| match distance {
+        Distance::Visible if is_stopped => Some(Message::ShowSticker(message.id.clone())),
+        Distance::Close | Distance::Far if is_active => Some(Message::HideSticker(message.id.clone())),
         _ => None,
     });
 
-    stack![content, visibility].into()
+    over(content, visibility).into()
 }
 
 fn still(frame: &Frame) -> Element<'_, Message> {

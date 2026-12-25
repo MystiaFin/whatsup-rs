@@ -8,11 +8,7 @@ use crate::app::{App, Avatar, Message};
 /// A round profile picture, asked for when it is seen for the first time.
 pub fn avatar<'a>(app: &'a App, id: &'a str, name: &'a str, size: f32) -> Element<'a, Message> {
     let picture = match app.avatars.get(id) {
-        Some(Avatar::Ready(handle)) => image(handle)
-            .width(size)
-            .height(size)
-            .border_radius(size / 2.0)
-            .into(),
+        Some(Avatar::Ready(handle)) => image(handle).width(size).height(size).into(),
         _ => placeholder(id, name, size),
     };
 

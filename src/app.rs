@@ -1,8 +1,10 @@
 mod avatars;
+mod photos;
 mod search;
 mod stickers;
 
 pub use avatars::Avatar;
+pub use photos::Photo;
 pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
 #[cfg(test)]
 pub use search::ScrollToFound;
@@ -22,6 +24,7 @@ use whatsapp_rust::Client;
 use crate::notification;
 use crate::store::{self, Chat, Hit, Store, THEME};
 use crate::view::style;
+use crate::view::wallpaper::Pattern;
 use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Incoming, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
@@ -56,6 +59,8 @@ pub struct App {
     drafts: HashMap<String, text_editor::Content>,
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
+    /// by message id, only for the open chat
+    pub photos: HashMap<String, Photo>,
     /// by chat or contact id
     pub avatars: HashMap<String, Avatar>,
     /// asked for while offline
@@ -66,6 +71,10 @@ pub struct App {
     chosen_theme: Option<Mode>,
     system_theme: Mode,
     pub window_width: f32,
+    /// pixels of the screen per logical one
+    scale: f32,
+    /// None until it is drawn in the colours of the theme
+    pub wallpaper: Option<Pattern>,
     window_is_focused: bool,
 }
 
@@ -123,6 +132,8 @@ pub enum Message {
     Window(window::Event),
     SystemTheme(Mode),
     SwitchTheme,
+    Rescaled(f32),
+    WallpaperDrawn(Pattern),
 
     Search(String),
     FocusSearch,
@@ -157,6 +168,10 @@ pub enum Message {
     RetrySticker(String),
     StickerLoaded(String, Sticker),
 
+    ShowPhoto(String),
+    HidePhoto(String),
+    PhotoLoaded(String, Photo),
+
     ShowAvatar(String),
     AvatarLoaded(String, CachedAvatar),
     AvatarFetched(String, Result<FetchedAvatar, String>),
@@ -189,12 +204,15 @@ impl App {
             open_chat: None,
             drafts: HashMap::new(),
             stickers: HashMap::new(),
+            photos: HashMap::new(),
             avatars: HashMap::new(),
             waiting_avatars: HashSet::new(),
             own_id: None,
             chosen_theme: None,
             system_theme: Mode::None,
             window_width: WINDOW_SIZE.width,
+            scale: 1.0,
+            wallpaper: None,
             window_is_focused: true,
         };
 
@@ -229,7 +247,8 @@ impl App {
                 | window::Event::Focused
                 | window::Event::Unfocused
                 | window::Event::Opened { .. }
-                | window::Event::Resized(_)),
+                | window::Event::Resized(_)
+                | window::Event::Rescaled(_)),
             ) => Some(Message::Window(event)),
             Event::Keyboard(event) => read_shortcut(event),
             _ => None,
@@ -264,6 +283,26 @@ impl App {
         }
     }
 
+    fn draw_wallpaper(&mut self) -> Task<Message> {
+        let (is_dark, scale) = (self.is_dark(), self.scale);
+
+        let fits = |pattern: &Pattern| pattern.fits(is_dark, scale);
+
+        if self.wallpaper.as_ref().is_some_and(fits) {
+            return Task::none();
+        }
+
+        self.wallpaper = None;
+
+        let draw = async move {
+            tokio::task::spawn_blocking(move || Pattern::draw(is_dark, scale))
+                .await
+                .ok()
+        };
+
+        Task::future(draw).and_then(|pattern| Task::done(Message::WallpaperDrawn(pattern)))
+    }
+
     pub fn draft(&self) -> Option<&text_editor::Content> {
         let chat = self.open_chat.as_ref()?;
 
@@ -278,8 +317,29 @@ impl App {
         match message {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),
-            Message::SystemTheme(mode) => self.system_theme = mode,
-            Message::SwitchTheme => self.switch_theme(),
+            Message::SystemTheme(mode) => {
+                self.system_theme = mode;
+
+                return self.draw_wallpaper();
+            }
+            Message::SwitchTheme => {
+                self.switch_theme();
+
+                return self.draw_wallpaper();
+            }
+            Message::Rescaled(scale) => {
+                self.scale = scale;
+                // they come back with the right number of pixels
+                self.photos.clear();
+
+                return self.draw_wallpaper();
+            }
+            Message::WallpaperDrawn(pattern) => {
+                // the theme can be a different one by now
+                if pattern.fits(self.is_dark(), self.scale) {
+                    self.wallpaper = Some(pattern);
+                }
+            }
 
             Message::Search(text) => return self.search_all(text),
             Message::FocusSearch => return operation::focus(SEARCH),
@@ -314,6 +374,7 @@ impl App {
                 self.chat_search = None;
                 self.drafts.clear();
                 self.stickers.clear();
+                self.photos.clear();
                 self.avatars.clear();
                 self.waiting_avatars.clear();
                 self.own_id = None;
@@ -337,6 +398,11 @@ impl App {
             Message::HideSticker(id) => self.hide_sticker(&id),
             Message::RetrySticker(id) => return self.retry_sticker(id),
             Message::StickerLoaded(id, sticker) => self.finish_sticker(id, sticker),
+            Message::ShowPhoto(id) => return self.show_photo(id),
+            Message::HidePhoto(id) => {
+                self.photos.remove(&id);
+            }
+            Message::PhotoLoaded(id, photo) => self.finish_photo(id, photo),
             Message::ShowAvatar(id) => return self.show_avatar(id),
             Message::AvatarLoaded(id, cached) => return self.finish_avatar_load(id, cached),
             Message::AvatarFetched(id, result) => return self.finish_avatar_fetch(id, result),
@@ -419,9 +485,16 @@ impl App {
                 return self.mark_open_chat_read();
             }
             window::Event::Unfocused => self.window_is_focused = false,
-            window::Event::Opened { size, .. } | window::Event::Resized(size) => {
+            window::Event::Opened { size, .. } => {
                 self.window_width = size.width;
+
+                // only a change is reported, not what it is at the start
+                return window::latest()
+                    .and_then(window::scale_factor)
+                    .map(Message::Rescaled);
             }
+            window::Event::Resized(size) => self.window_width = size.width,
+            window::Event::Rescaled(scale) => return Task::done(Message::Rescaled(scale)),
             window::Event::CloseRequested => {
                 // whatsapp answers with Closed once its state is saved
                 let was_asked = self.command(Command::Quit);
@@ -533,6 +606,7 @@ impl App {
             is_jumping: false,
         });
         self.stickers.clear();
+        self.photos.clear();
         self.chat_search = None;
         self.found = None;
         self.drafts.entry(id.to_string()).or_default();
@@ -571,6 +645,8 @@ impl App {
         // nothing on screen can stop a sticker whose message is no longer in the list
         let messages = &open.messages;
         self.stickers
+            .retain(|id, _| messages.iter().any(|message| message.id == *id));
+        self.photos
             .retain(|id, _| messages.iter().any(|message| message.id == *id));
 
         Ok(())

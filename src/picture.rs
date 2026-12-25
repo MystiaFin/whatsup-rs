@@ -22,8 +22,16 @@ use source::Source;
 /// Webp and still pictures cannot be read in pieces, they need all of their size in memory.
 /// A small file can claim a huge one, so this is checked before decoding.
 const LONGEST_SIDE: u32 = 2048;
-/// the picture, one frame on it and the result at the same time
-const MOST_MEMORY: u64 = 3 * 4 * (LONGEST_SIDE as u64).pow(2);
+/// twelve megapixels is what a phone takes
+const LONGEST_PHOTO_SIDE: u32 = 6000;
+
+const LARGEST_PHOTO: f32 = 330.0;
+const SMALLEST_PHOTO: f32 = 100.0;
+/// logical, like the two above
+const PHOTO_RADIUS: f32 = 6.0;
+/// how far the shade behind the time reaches up, and how dark it is at the edge
+const SHADE_HEIGHT: f32 = 40.0;
+const SHADE_STRENGTH: f32 = 0.55;
 const STICKER_SIDE: u32 = 256;
 const AVATAR_SIDE: u32 = 96;
 
@@ -57,7 +65,7 @@ fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
     if format == ImageFormat::WebP {
         let decoder =
             WebPDecoder::new(BufReader::new(source)).map_err(|error| error.to_string())?;
-        check_size(&decoder, &file)?;
+        check_size(&decoder, &file, LONGEST_SIDE)?;
 
         // asking a still webp for its frames panics
         if decoder.has_animation() {
@@ -71,43 +79,125 @@ fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
         }
     }
 
-    let picture = decode_still(&file)?.into_rgba8();
+    let picture = decode_still(&file, LONGEST_SIDE)?.into_rgba8();
     let frame = to_frame(&picture, Duration::ZERO);
 
     Ok(Box::new(std::iter::once(Ok(frame))))
 }
 
-/// A small square from the middle, the view rounds it.
+/// A small circle from the middle.
 pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
-    let picture = decode_still(bytes)?;
+    let picture = decode_still(bytes, LONGEST_SIDE)?;
     let filled = picture.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, FilterType::Triangle);
+    let mut circle = filled.into_rgba8();
 
-    Ok(Handle::from_rgba(
-        AVATAR_SIDE,
-        AVATAR_SIDE,
-        filled.into_rgba8().into_raw(),
-    ))
+    round_corners(&mut circle, AVATAR_SIDE as f32 / 2.0);
+
+    Ok(to_handle(circle))
 }
 
-fn decode_still(bytes: &[u8]) -> Result<DynamicImage, String> {
+/// As big as the bubble allows, known before the file is here so nothing moves later.
+pub fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
+    let width = width.max(1) as f32;
+    let height = height.max(1) as f32;
+    let scale = (LARGEST_PHOTO / width).min(LARGEST_PHOTO / height);
+
+    (
+        (width * scale).max(SMALLEST_PHOTO),
+        (height * scale).max(SMALLEST_PHOTO),
+    )
+}
+
+/// Fills the place the message has for it, and tells how big that is.
+/// `scale` is how many pixels of the screen a logical one has. White text at the lower edge
+/// can be read when it is `shaded`.
+pub fn decode_photo(
+    bytes: &[u8],
+    size: Option<(u32, u32)>,
+    scale: f32,
+    shaded: bool,
+) -> Result<(Handle, (f32, f32)), String> {
+    let picture = decode_still(bytes, LONGEST_PHOTO_SIDE)?;
+
+    // photos from older versions have no size
+    let place = fit_photo(size.unwrap_or((picture.width(), picture.height())));
+    let width = (place.0 * scale).round().max(1.0) as u32;
+    let height = (place.1 * scale).round().max(1.0) as u32;
+
+    let filled = picture.resize_to_fill(width, height, FilterType::Triangle);
+    let mut photo = filled.into_rgba8();
+
+    if shaded {
+        shade_end(&mut photo, SHADE_HEIGHT * scale);
+    }
+
+    round_corners(&mut photo, PHOTO_RADIUS * scale);
+
+    Ok((to_handle(photo), place))
+}
+
+fn to_handle(picture: RgbaImage) -> Handle {
+    Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())
+}
+
+fn shade_end(picture: &mut RgbaImage, reach: f32) {
+    let height = picture.height() as f32;
+
+    for (_, y, pixel) in picture.enumerate_pixels_mut() {
+        let from_end = height - y as f32 - 0.5;
+        let strength = (1.0 - from_end / reach).max(0.0) * SHADE_STRENGTH;
+
+        for color in &mut pixel.0[..3] {
+            *color = (f32::from(*color) * (1.0 - strength)).round() as u8;
+        }
+    }
+}
+
+/// The renderer draws pictures with square corners only.
+fn round_corners(picture: &mut RgbaImage, radius: f32) {
+    let (width, height) = (picture.width() as f32, picture.height() as f32);
+
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        // the middle of the pixel, counted from the closest corner
+        let across = (x as f32 + 0.5).min(width - x as f32 - 0.5);
+        let down = (y as f32 + 0.5).min(height - y as f32 - 0.5);
+
+        if across >= radius || down >= radius {
+            continue;
+        }
+
+        let distance = (radius - across).hypot(radius - down);
+        let covered = (radius - distance + 0.5).clamp(0.0, 1.0);
+
+        pixel.0[3] = (f32::from(pixel.0[3]) * covered).round() as u8;
+    }
+}
+
+fn decode_still(bytes: &[u8], longest: u32) -> Result<DynamicImage, String> {
     let mut limits = Limits::no_limits();
-    limits.max_alloc = Some(MOST_MEMORY);
+    // the picture and what the decoder needs besides it
+    limits.max_alloc = Some(3 * 4 * u64::from(longest).pow(2));
 
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
     reader.limits(limits);
 
-    let decoder = reader.into_decoder().map_err(|error| error.to_string())?;
-    check_size(&decoder, bytes)?;
+    let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+    check_size(&decoder, bytes, longest)?;
 
-    DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())
+    // phones store photos sideways and note the rotation in the file
+    let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    picture.apply_orientation(orientation);
+
+    Ok(picture)
 }
 
-fn check_size(decoder: &impl ImageDecoder, bytes: &[u8]) -> Result<(), String> {
+fn check_size(decoder: &impl ImageDecoder, bytes: &[u8], longest: u32) -> Result<(), String> {
     let (width, height) = decoder.dimensions();
 
-    if width.max(height) > LONGEST_SIDE {
+    if width.max(height) > longest {
         return Err(format!("the picture is too big: {width}x{height}"));
     }
 
@@ -141,7 +231,7 @@ fn to_frame(picture: &RgbaImage, delay: Duration) -> Frame {
     };
 
     Frame {
-        handle: Handle::from_rgba(small.width(), small.height(), small.into_raw()),
+        handle: to_handle(small),
         delay: delay.max(SHORTEST_DELAY),
     }
 }
@@ -304,6 +394,45 @@ pub mod tests {
 
         // a gif on a tiny screen whose only frame has 16 million pixels
         assert!(decode_avatar(&huge_frame(4000)).is_err());
+    }
+
+    #[test]
+    fn photos_fill_the_box_and_never_vanish() {
+        assert_eq!(fit_photo((1000, 500)), (330.0, 165.0));
+        assert_eq!(fit_photo((10, 10_000)), (100.0, 330.0));
+        assert_eq!(fit_photo((0, 0)), (330.0, 330.0));
+    }
+
+    #[test]
+    fn photo_has_the_pixels_of_the_screen_and_round_corners() {
+        let wide = RgbaImage::from_pixel(1000, 500, Rgba([10, 20, 30, 255]));
+        let file = encode(wide, ImageFormat::Png);
+
+        for size in [None, Some((1000, 500))] {
+            let (handle, place) = decode_photo(&file, size, 2.0, true).unwrap();
+            let Handle::Rgba {
+                width,
+                height,
+                pixels,
+                ..
+            } = handle
+            else {
+                panic!("expected decoded pixels");
+            };
+
+            assert_eq!(place, (330.0, 165.0));
+            assert_eq!((width, height), (660, 330));
+
+            let alpha_at = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize];
+            assert_eq!(alpha_at(0, 0), 0);
+            assert_eq!(alpha_at(width - 1, height - 1), 0);
+            assert_eq!(alpha_at(12, 0), 255);
+            assert_eq!(alpha_at(width / 2, height / 2), 255);
+
+            let blue_at = |y: u32| pixels[((y * width + width / 2) * 4 + 2) as usize];
+            assert_eq!(blue_at(height / 2), 30);
+            assert!(blue_at(height - 1) < 20);
+        }
     }
 
     #[test]

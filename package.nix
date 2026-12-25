@@ -6,17 +6,13 @@
   copyDesktopItems,
   wayland,
   libxkbcommon,
-  vulkan-loader,
-  libGL,
 }:
 
 let
-  # winit and wgpu open these while running, so nix cannot find them on its own
+  # winit opens these while running, so nix cannot find them on its own
   runtimeLibraries = [
     wayland
     libxkbcommon
-    vulkan-loader
-    libGL
   ];
 in
 rustPlatform.buildRustPackage {

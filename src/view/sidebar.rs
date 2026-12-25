@@ -18,7 +18,9 @@ const ROW_HEIGHT: f32 = 72.0;
 const AVATAR_SIZE: f32 = 48.0;
 
 pub fn width(app: &App) -> f32 {
-    (app.window_width * PART_OF_WINDOW).max(SMALLEST_WIDTH)
+    (app.window_width * PART_OF_WINDOW)
+        .round()
+        .max(SMALLEST_WIDTH)
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
@@ -33,7 +35,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     container(content)
         .width(width(app))
         .height(Fill)
-        .style(style::fill(|colors| colors.surface))
         .into()
 }
 
