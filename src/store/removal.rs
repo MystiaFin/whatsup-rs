@@ -39,33 +39,84 @@ impl Store {
 
         Ok(())
     }
+
+    // like clear_chat, and it leaves the list unless something newer arrived
+    pub fn delete_chat(&self, chat: &str, until: i64) -> Result<()> {
+        self.clear_chat(chat, until, true)?;
+
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.execute(
+            "UPDATE chats SET emptied_at = 0, pinned = 0, archived = 0
+             WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = ?1)",
+            [chat],
+        )?;
+
+        Ok(())
+    }
 }
 
-/// Takes the files along, they would stay on the disk for ever.
+// takes the files along, they would stay on the disk for ever
 fn remove(connection: &Connection, which: &str, values: impl Params) -> Result<usize> {
-    let mut statement = connection.prepare(&format!(
-        "DELETE FROM messages WHERE {which} RETURNING chat, id, image_path"
-    ))?;
+    // the lock on the connection makes sure that this is the only one
+    let transaction = connection.unchecked_transaction()?;
+    let removed = delete_rows(&transaction, which, values)?;
 
-    let rows = statement.query_map(values, |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-    })?;
-    let removed: Vec<(String, String, Option<String>)> = rows.collect::<Result<_>>()?;
-
-    for (chat, id, path) in &removed {
+    for message in &removed {
         for table in ["reactions", "receipts"] {
-            connection.execute(
+            transaction.execute(
                 &format!("DELETE FROM {table} WHERE chat = ?1 AND message = ?2"),
-                [chat, id],
+                [&message.chat, &message.id],
             )?;
         }
 
-        if let Some(path) = path {
-            remove_file(path.into());
-        }
+        // the chat stays where it was in the list, even without a message
+        transaction.execute(
+            "INSERT INTO chats (id, emptied_at) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET emptied_at = MAX(emptied_at, ?2)",
+            params![message.chat, message.sent_at],
+        )?;
     }
 
-    Ok(removed.len())
+    transaction.commit()?;
+
+    let removed_count = removed.len();
+
+    for path in removed.into_iter().filter_map(|message| message.path) {
+        remove_file(path);
+    }
+
+    Ok(removed_count)
+}
+
+struct RemovedMessage {
+    chat: String,
+    id: String,
+    sent_at: i64,
+    // none when it had no file
+    path: Option<PathBuf>,
+}
+
+fn delete_rows(
+    connection: &Connection,
+    which: &str,
+    values: impl Params,
+) -> Result<Vec<RemovedMessage>> {
+    let mut statement = connection.prepare(&format!(
+        "DELETE FROM messages WHERE {which} RETURNING chat, id, sent_at, image_path"
+    ))?;
+
+    let rows = statement.query_map(values, |row| {
+        Ok(RemovedMessage {
+            chat: row.get(0)?,
+            id: row.get(1)?,
+            sent_at: row.get(2)?,
+            path: row.get::<_, Option<String>>(3)?.map(PathBuf::from),
+        })
+    })?;
+
+    rows.collect()
 }
 
 pub fn remove_file(path: PathBuf) {

@@ -25,19 +25,14 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Kind, Status};
 
     fn chat(id: &str, unread: u32) -> Chat {
         Chat {
             id: id.into(),
             name: "Budi".into(),
             unread,
-            last_text: "halo".into(),
-            last_kind: Kind::Text,
-            last_from_me: false,
+            last: None,
             last_at: 0,
-            last_status: Status::Sent,
-            last_sender: "Budi".into(),
             muted_until: 0,
             is_pinned: false,
             is_archived: false,

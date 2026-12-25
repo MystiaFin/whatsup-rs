@@ -9,20 +9,27 @@ pub struct Chat {
     pub id: String,
     pub name: String,
     pub unread: u32,
-    pub last_text: String,
-    pub last_kind: Kind,
-    pub last_from_me: bool,
+    // none when all messages are gone
+    pub last: Option<LastMessage>,
+    // unix seconds, still there when the message is not
     pub last_at: i64,
-    pub last_status: Status,
-    pub last_sender: String,
-    /// unix seconds, 0 means not muted
+    // unix seconds, 0 means not muted
     pub muted_until: i64,
     pub is_pinned: bool,
     pub is_archived: bool,
-    /// by hand, without an unread message
+    // by hand, without an unread message
     pub is_marked_unread: bool,
-    /// unread messages that name me or answer me
+    // unread messages that name me or answer me
     pub mentions: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct LastMessage {
+    pub text: String,
+    pub kind: Kind,
+    pub from_me: bool,
+    pub status: Status,
+    pub sender_name: String,
 }
 
 impl Chat {
@@ -33,50 +40,61 @@ impl Chat {
     pub fn is_unread(&self) -> bool {
         self.unread > 0 || self.is_marked_unread
     }
+}
 
-    pub fn last_is_deleted(&self) -> bool {
-        self.last_kind == Kind::Text && self.last_text == DELETED
+impl LastMessage {
+    pub fn is_deleted(&self) -> bool {
+        self.kind == Kind::Text && self.text == DELETED
     }
 }
 
 impl Store {
-    /// Every chat that has a message, pinned ones and then the newest first.
+    // every chat that has or had a message, pinned ones and then the newest first
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let connection = self.lock();
 
         let mut statement = connection.prepare_cached(
-            "SELECT m.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
-                    m.text, m.from_me, m.sent_at, m.kind, m.status,
+            "SELECT known.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
+                    m.text, m.from_me, COALESCE(m.sent_at, c.emptied_at) AS last_at,
+                    m.kind, m.status,
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
                     COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,
                     COALESCE(c.archived, 0), COALESCE(c.marked_unread, 0),
                     COALESCE(c.mentions, 0)
-             FROM (SELECT DISTINCT chat FROM messages) known
-             JOIN messages m ON m.rowid = (
+             FROM (SELECT chat FROM messages
+                   UNION SELECT id FROM chats WHERE emptied_at > 0) known
+             LEFT JOIN messages m ON m.rowid = (
                  SELECT rowid FROM messages WHERE chat = known.chat
                  ORDER BY sent_at DESC, rowid DESC LIMIT 1)
-             LEFT JOIN chats c ON c.id = m.chat
-             LEFT JOIN contacts p ON p.id = m.chat
+             LEFT JOIN chats c ON c.id = known.chat
+             LEFT JOIN contacts p ON p.id = known.chat
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts s ON s.id = COALESCE(l.phone, m.sender)
-             ORDER BY COALESCE(c.pinned, 0) DESC, m.sent_at DESC, m.rowid DESC",
+             ORDER BY COALESCE(c.pinned, 0) DESC, last_at DESC, m.rowid DESC",
         )?;
 
         let rows = statement.query_map([], |row| {
             let id: String = row.get(0)?;
             let name = choose_name(&id, row.get(1)?, row.get(2)?, row.get(3)?);
-            let sender: String = row.get(10)?;
+            let sender: Option<String> = row.get(10)?;
+
+            let last = match sender {
+                Some(sender) => Some(LastMessage {
+                    text: row.get(5)?,
+                    from_me: row.get(6)?,
+                    kind: Kind::from_number(row.get(8)?),
+                    status: Status::from_number(row.get(9)?),
+                    sender_name: choose_name(&sender, None, row.get(11)?, row.get(12)?),
+                }),
+                None => None,
+            };
 
             Ok(Chat {
                 id,
                 name,
                 unread: row.get(4)?,
-                last_text: row.get(5)?,
-                last_from_me: row.get(6)?,
+                last,
                 last_at: row.get(7)?,
-                last_kind: Kind::from_number(row.get(8)?),
-                last_status: Status::from_number(row.get(9)?),
-                last_sender: choose_name(&sender, None, row.get(11)?, row.get(12)?),
                 muted_until: row.get(13)?,
                 is_pinned: row.get(14)?,
                 is_archived: row.get(15)?,

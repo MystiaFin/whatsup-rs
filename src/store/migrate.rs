@@ -78,7 +78,14 @@ INSERT OR REPLACE INTO settings SELECT 'resync_chats', '1'
     WHERE EXISTS (SELECT 1 FROM messages);
 ";
 
-const NEWEST: i64 = 2;
+// the user can already have version 2, so everything new goes in here
+const VERSION_3: &str = "
+-- when the newest removed message was sent. keeps an empty chat in the list, 0 for one
+-- that was deleted or never used
+ALTER TABLE chats ADD COLUMN emptied_at INTEGER NOT NULL DEFAULT 0;
+";
+
+const NEWEST: i64 = 3;
 
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -94,8 +101,12 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(VERSION_1)?;
     }
 
-    transaction.execute_batch(VERSION_2)?;
-    forget_old_view_once(&transaction)?;
+    if version < 2 {
+        transaction.execute_batch(VERSION_2)?;
+        forget_old_view_once(&transaction)?;
+    }
+
+    transaction.execute_batch(VERSION_3)?;
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
@@ -240,6 +251,29 @@ mod tests {
         let changes = connection.total_changes();
         run(&mut connection).unwrap();
         assert_eq!(connection.total_changes(), changes);
+    }
+
+    #[test]
+    fn version_2_only_gets_what_is_new() {
+        let mut connection = old_database();
+        connection.execute_batch(VERSION_1).unwrap();
+        connection.execute_batch(VERSION_2).unwrap();
+        connection
+            .pragma_update(None, "user_version", 2)
+            .unwrap();
+        connection.execute("DELETE FROM settings", []).unwrap();
+        let kinds = read_kinds(&connection);
+
+        run(&mut connection).unwrap();
+
+        assert_eq!(read_kinds(&connection), kinds);
+        assert!(connection.prepare("SELECT emptied_at FROM chats").is_ok());
+
+        // the pins are loaded by now, they must not be asked for again
+        let setting_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(setting_count, 0);
     }
 
     #[test]

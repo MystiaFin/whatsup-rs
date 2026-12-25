@@ -44,7 +44,8 @@ fn linking_ids_merges_both_chats() {
     assert_eq!(chats[0].id, "1@s.whatsapp.net");
     assert_eq!(chats[0].name, "Budi");
     assert_eq!(chats[0].unread, 1);
-    assert_eq!(chats[0].last_text, "text of C");
+    let last = chats[0].last.as_ref().expect("the chat has messages");
+    assert_eq!(last.text, "text of C");
     assert_eq!(store.messages("1@s.whatsapp.net", 50, None).unwrap().len(), 3);
 }
 
@@ -66,9 +67,10 @@ fn chat_list_shows_the_last_message() {
     store.set_muted_until(group, i64::MAX).unwrap();
 
     let chat = &store.chats().unwrap()[0];
-    assert_eq!(chat.last_text, "text of B");
-    assert_eq!(chat.last_sender, "Budi");
-    assert_eq!(chat.last_status, Status::Sent);
+    let last = chat.last.as_ref().expect("the chat has messages");
+    assert_eq!(last.text, "text of B");
+    assert_eq!(last.sender_name, "Budi");
+    assert_eq!(last.status, Status::Sent);
     assert_eq!(chat.muted_until, i64::MAX);
 }
 
@@ -485,4 +487,29 @@ fn messages_nobody_can_bring_back_leave_no_gap() {
     store.delete_message(ANA, "D", ANA, false).unwrap();
 
     assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
+}
+
+#[test]
+fn an_empty_chat_stays_in_the_list_until_it_is_deleted() {
+    let store = open_empty();
+    store.add_message(&message(ANA, "A", 10)).unwrap();
+    store.add_message(&message(BIMA, "B", 20)).unwrap();
+    store.add_message(&message("5@g.us", "C", 30)).unwrap();
+    // a group that was joined but never used
+    store.set_chat_name("6@g.us", "Quiet").unwrap();
+
+    store.clear_chat(BIMA, 20, true).unwrap();
+
+    let chats = store.chats().unwrap();
+    let ids: Vec<&str> = chats.iter().map(|chat| chat.id.as_str()).collect();
+    assert_eq!(ids, ["5@g.us", BIMA, ANA]);
+    assert!(chats[1].last.is_none());
+    assert_eq!(chats[1].last_at, 20);
+
+    store.delete_chat(BIMA, 20).unwrap();
+    assert_eq!(store.chats().unwrap().len(), 2);
+
+    // something newer than the deletion keeps the chat
+    store.delete_chat(ANA, 5).unwrap();
+    assert_eq!(store.chats().unwrap().len(), 2);
 }

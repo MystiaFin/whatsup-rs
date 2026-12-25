@@ -57,9 +57,9 @@ impl Store {
 
         transaction.execute(
             "INSERT INTO chats (id, name, unread, muted_until, pinned, archived, marked_unread,
-                                mentions, timer, timer_set_at)
+                                mentions, timer, timer_set_at, emptied_at)
              SELECT ?2, name, unread, muted_until, pinned, archived, marked_unread,
-                    mentions, timer, timer_set_at FROM chats WHERE id = ?1
+                    mentions, timer, timer_set_at, emptied_at FROM chats WHERE id = ?1
              ON CONFLICT (id) DO UPDATE SET
                  name = COALESCE(name, excluded.name),
                  unread = unread + excluded.unread,
@@ -70,7 +70,8 @@ impl Store {
                  mentions = mentions + excluded.mentions,
                  timer = CASE WHEN excluded.timer_set_at > timer_set_at
                      THEN excluded.timer ELSE timer END,
-                 timer_set_at = MAX(timer_set_at, excluded.timer_set_at)",
+                 timer_set_at = MAX(timer_set_at, excluded.timer_set_at),
+                 emptied_at = MAX(emptied_at, excluded.emptied_at)",
             params![lid, phone],
         )?;
         transaction.execute("DELETE FROM chats WHERE id = ?1", [lid])?;

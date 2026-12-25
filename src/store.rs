@@ -12,7 +12,7 @@ mod search;
 mod settings;
 
 pub use avatars::SavedAvatar;
-pub use chats::Chat;
+pub use chats::{Chat, LastMessage};
 pub use gaps::HistoryAnchor;
 pub use messages::{DELETED, Kind, ME, Media, Message, NewMessage, Quote, Status};
 pub use reactions::Reaction;

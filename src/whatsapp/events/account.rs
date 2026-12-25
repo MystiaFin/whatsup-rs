@@ -78,7 +78,7 @@ pub fn apply_account_change(event: &Event, store: &Store) -> Outcome {
             let last_deleted_at = read_end(&deletion.action.message_range)
                 .unwrap_or(deletion.timestamp.as_secs());
 
-            store.clear_chat(&deletion.jid.to_non_ad_string(), last_deleted_at, true)?;
+            store.delete_chat(&deletion.jid.to_non_ad_string(), last_deleted_at)?;
         }
         Event::ClearChatUpdate(clearing) if !clearing.from_full_sync => {
             let last_cleared_at = read_end(&clearing.action.message_range)

@@ -8,7 +8,7 @@ use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::{search, style, time};
 use crate::app::{App, Connection, Filter, Message, SEARCH};
-use crate::store::{Chat, Kind};
+use crate::store::{Chat, Kind, LastMessage};
 use crate::whatsapp;
 
 const SMALLEST_WIDTH: f32 = 340.0;
@@ -236,7 +236,12 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
     let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
     let first_line = row![name, time].spacing(8).align_y(Center);
 
-    let mut second_line = row![last_message(chat)]
+    let preview = match &chat.last {
+        Some(last) => last_message(last, chat.is_group()),
+        None => Space::new().width(Fill).into(),
+    };
+
+    let mut second_line = row![preview]
         .spacing(6)
         .height(20)
         .align_y(Center);
@@ -283,11 +288,11 @@ pub fn list_row<'a>(
         .into()
 }
 
-fn last_message(chat: &Chat) -> Element<'_, Message> {
-    let is_deleted = chat.last_is_deleted();
-    let preview = whatsapp::preview(&chat.last_text, chat.last_kind);
+fn last_message(last: &LastMessage, is_group: bool) -> Element<'_, Message> {
+    let is_deleted = last.is_deleted();
+    let preview = whatsapp::preview(&last.text, last.kind);
 
-    let shape = match chat.last_kind {
+    let shape = match last.kind {
         Kind::Photo => Some(Icon::Photo),
         Kind::Sticker | Kind::LottieSticker => Some(Icon::Sticker),
         Kind::Text if is_deleted => Some(Icon::Blocked),
@@ -295,11 +300,10 @@ fn last_message(chat: &Chat) -> Element<'_, Message> {
     };
 
     let mut line = row![].spacing(3).width(Fill).align_y(Center);
-    let sender =
-        (chat.is_group() && !chat.last_from_me).then(|| format!("{}:", chat.last_sender));
+    let sender = (is_group && !last.from_me).then(|| format!("{}:", last.sender_name));
 
-    if chat.last_from_me && !is_deleted {
-        line = line.push(ticks(chat.last_status, |colors| colors.secondary));
+    if last.from_me && !is_deleted {
+        line = line.push(ticks(last.status, |colors| colors.secondary));
     }
 
     // without an icon in between, the name is part of the text
@@ -316,7 +320,7 @@ fn last_message(chat: &Chat) -> Element<'_, Message> {
         line = line.push(icon(shape, 18.0, |colors| colors.secondary));
     }
 
-    let is_notice = is_deleted || whatsapp::notice(chat.last_kind).is_some();
+    let is_notice = is_deleted || whatsapp::notice(last.kind).is_some();
     let font = if is_notice {
         style::ITALIC
     } else {
