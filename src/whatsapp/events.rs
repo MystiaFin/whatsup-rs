@@ -1,3 +1,4 @@
+mod account;
 mod connected;
 mod receive;
 
@@ -7,16 +8,17 @@ use std::sync::Arc;
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use whatsapp_rust::prelude::{Client, Event};
-use whatsapp_rust::types::events::Receipt;
+use whatsapp_rust::types::events::{GroupUpdate, Receipt};
 use whatsapp_rust::types::presence::ReceiptType;
+use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
 use whatsapp_rust::wacore_binary::JidExt;
 
-use super::avatar::forget_avatar;
 use super::{Update, history};
-use crate::store::{Status, Store};
+use crate::store::{Seen, Status, Store};
 
-use self::connected::load_group_names;
-use self::receive::receive;
+use self::account::apply_account_change;
+use self::connected::{load_groups, load_missing_chat_facts};
+use self::receive::{receive, receive_undecryptable};
 
 type Outcome = Result<Option<Update>, Box<dyn Error + Send + Sync>>;
 
@@ -35,9 +37,13 @@ pub async fn handle(
 
             return;
         }
+        Event::UndecryptableMessage(undecryptable) => {
+            receive_undecryptable(undecryptable, &client, &store).await
+        }
         Event::HistorySync(sync) => history::import(sync, store).await,
         Event::Connected(_) => {
-            load_group_names(client, store, updates.clone());
+            load_missing_chat_facts(client.clone(), store.clone());
+            load_groups(client, store, updates.clone());
 
             Ok(Some(Update::Connected))
         }
@@ -83,58 +89,22 @@ fn apply(event: &Event, store: &Store) -> Outcome {
 
         Event::Receipt(receipt) => return apply_receipt(receipt, store),
 
-        Event::ContactUpdate(contact) => {
-            let id = contact.jid.to_non_ad_string();
+        Event::GroupUpdate(change) => return apply_group_change(change, store),
 
-            if let Some(lid) = &contact.action.lid_jid
-                && contact.jid.is_pn()
-            {
-                store.link_ids(lid, &id)?;
-            }
-
-            if let Some(name) = &contact.action.full_name {
-                store.set_full_name(&id, name)?;
-            }
-
-            Update::ChatsChanged
-        }
-        Event::PictureUpdate(change) => {
-            let id = store.resolve(&change.jid.to_non_ad_string())?;
-
-            if change.removed {
-                forget_avatar(store, &id)?;
-            } else {
-                store.expire_avatar(&id)?;
-            }
-
-            Update::AvatarChanged(id)
-        }
-        Event::MuteUpdate(mute) => {
-            let muted_until = match (mute.action.muted, mute.action.mute_end_timestamp) {
-                (Some(true), Some(end)) if end > 0 => end / 1000,
-                (Some(true), _) => i64::MAX,
-                _ => 0,
-            };
-
-            store.set_muted_until(&mute.jid.to_non_ad_string(), muted_until)?;
-
-            return Ok(None);
-        }
-        Event::MarkChatAsReadUpdate(mark) => {
-            let is_read = mark.action.read == Some(true);
-
-            if !is_read {
-                return Ok(None);
-            }
-
-            store.set_unread(&mark.jid.to_non_ad_string(), 0)?;
-
-            Update::ChatsChanged
-        }
-        _ => return Ok(None),
+        other => return apply_account_change(other, store),
     };
 
     Ok(Some(update))
+}
+
+fn apply_group_change(change: &GroupUpdate, store: &Store) -> Outcome {
+    if let GroupNotificationAction::Ephemeral { expiration, .. } = &*change.action {
+        let group = change.group_jid.to_non_ad_string();
+
+        store.set_timer(&group, *expiration, change.timestamp.as_secs())?;
+    }
+
+    Ok(None)
 }
 
 fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
@@ -147,20 +117,40 @@ fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
         return Ok(Some(Update::ChatsChanged));
     }
 
-    // one member reading does not mean the whole group did
-    if receipt.source.chat.is_group() {
-        return Ok(None);
-    }
+    let received_at = Some(receipt.timestamp.as_secs());
+    let mut seen = Seen::default();
 
     let status = match receipt.r#type {
-        ReceiptType::Delivered => Status::Delivered,
-        ReceiptType::Read | ReceiptType::Played => Status::Read,
+        ReceiptType::Delivered => {
+            seen.delivered_at = received_at;
+
+            Status::Delivered
+        }
+        ReceiptType::Read => {
+            seen.read_at = received_at;
+
+            Status::Read
+        }
+        ReceiptType::Played => {
+            seen.played_at = received_at;
+
+            Status::Read
+        }
         _ => return Ok(None),
     };
 
+    let reader = receipt.source.sender.to_non_ad_string();
+
+    // one member reading does not mean the whole group did
+    let is_group = receipt.source.chat.is_group();
+
     for id in &receipt.message_ids {
-        store.raise_status(&chat, id.as_ref(), status)?;
+        store.add_receipt(&chat, id.as_ref(), &reader, seen)?;
+
+        if !is_group {
+            store.raise_status(&chat, id.as_ref(), status)?;
+        }
     }
 
-    Ok(Some(Update::ChatsChanged))
+    Ok((!is_group).then_some(Update::ChatsChanged))
 }

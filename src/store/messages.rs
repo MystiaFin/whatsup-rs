@@ -7,6 +7,7 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 use super::contacts::choose_name;
+use super::reactions::{Reaction, reactions_in};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Status {
@@ -43,6 +44,9 @@ impl Status {
 /// Text of a message its author took back.
 pub const DELETED: &str = "This message was deleted";
 
+// stands in for my own id as the sender of messages and reactions
+pub const ME: &str = "me";
+
 /// What a message is made of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -52,15 +56,24 @@ pub enum Kind {
     Sticker,
     /// a vector animation the app has no renderer for
     LottieSticker,
+    /// something this version cannot show, the whole message is stored for a later one
+    Unsupported,
+    /// may be opened once and only on the phone, so nothing of it is stored
+    ViewOnce,
+    /// it could not be decrypted yet
+    Waiting,
 }
 
 impl Kind {
-    fn to_number(self) -> i64 {
+    pub fn to_number(self) -> i64 {
         match self {
             Kind::Text => 0,
             Kind::Photo => 1,
             Kind::Sticker => 2,
             Kind::LottieSticker => 3,
+            Kind::Unsupported => 9,
+            Kind::ViewOnce => 10,
+            Kind::Waiting => 11,
         }
     }
 
@@ -70,6 +83,9 @@ impl Kind {
             1 => Kind::Photo,
             2 => Kind::Sticker,
             3 => Kind::LottieSticker,
+            9 => Kind::Unsupported,
+            10 => Kind::ViewOnce,
+            11 => Kind::Waiting,
             _ => Kind::Text,
         }
     }
@@ -84,6 +100,14 @@ pub struct Media {
     pub height: Option<u32>,
 }
 
+/// The message another one answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Quote {
+    pub id: String,
+    pub sender: String,
+    pub text: String,
+}
+
 /// A message on its way into the store.
 #[derive(Debug, Clone, Default)]
 pub struct NewMessage {
@@ -96,6 +120,13 @@ pub struct NewMessage {
     pub status: Status,
     pub kind: Kind,
     pub media: Option<Media>,
+    /// the whole message as protobuf
+    pub proto: Option<Vec<u8>>,
+    pub quote: Option<Quote>,
+    pub is_starred: bool,
+    pub is_edited: bool,
+    /// unix seconds, only for disappearing messages
+    pub expires_at: Option<i64>,
 }
 
 /// A message as the UI shows it.
@@ -115,6 +146,10 @@ pub struct Message {
     pub has_media: bool,
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
+    pub is_starred: bool,
+    pub is_edited: bool,
+    /// most frequent first
+    pub reactions: Vec<Reaction>,
 }
 
 impl Message {
@@ -139,6 +174,11 @@ pub struct MediaSource {
     pub path: Option<PathBuf>,
 }
 
+/// Ids are chosen by the sender, so a message only changes for the one who wrote it.
+/// Expects that person as ?3.
+const SAME_AUTHOR: &str = "(from_me = 1 OR ?3 = COALESCE(
+    (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))";
+
 impl Store {
     /// The newest `limit` messages, oldest first. With a row they end there instead.
     pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
@@ -147,7 +187,7 @@ impl Store {
         let mut statement = connection.prepare_cached(
             "SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
                     m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path,
-                    m.rowid, m.kind, m.media_width, m.media_height
+                    m.rowid, m.kind, m.media_width, m.media_height, m.starred, m.edited
              FROM messages m
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
@@ -178,11 +218,20 @@ impl Store {
                 has_media: row.get(8)?,
                 media_path: media_path.map(PathBuf::from),
                 media_size: width.zip(height),
+                is_starred: row.get(14)?,
+                is_edited: row.get(15)?,
+                reactions: Vec::new(),
             })
         })?;
 
         let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
         messages.reverse();
+
+        let mut reactions = reactions_in(&connection, chat)?;
+
+        for message in &mut messages {
+            message.reactions = reactions.remove(&message.id).unwrap_or_default();
+        }
 
         Ok(messages)
     }

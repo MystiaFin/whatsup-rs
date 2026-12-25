@@ -7,7 +7,7 @@ mod send;
 mod session;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
-pub use content::preview;
+pub use content::{notice, preview};
 pub use media::download_media;
 pub use send::{mark_read, send_image, send_text};
 pub use session::run;

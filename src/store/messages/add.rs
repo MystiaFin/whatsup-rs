@@ -1,27 +1,39 @@
-use rusqlite::{Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::{Kind, NewMessage};
+use super::super::removal::forget_view_once;
+use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
 
 impl Store {
     /// Returns false when the message was already stored.
     pub fn add_message(&self, message: &NewMessage) -> Result<bool> {
         let connection = self.lock();
         let chat = resolve_id(&connection, &message.chat)?;
+        let sender = resolve_id(&connection, &message.sender)?;
+
+        if message.kind != Kind::Waiting {
+            // here is what the placeholder was waiting for
+            connection.execute(
+                &format!(
+                    "DELETE FROM messages
+                     WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND kind = ?5 AND {SAME_AUTHOR}"
+                ),
+                params![chat, message.id, sender, message.from_me, Kind::Waiting.to_number()],
+            )?;
+        }
 
         let media = message.media.as_ref();
-        let kind = message.kind;
-        let proto = media.and_then(|media| media.proto.as_ref());
-        let width = media.and_then(|media| media.width);
-        let height = media.and_then(|media| media.height);
+        let quote = message.quote.as_ref();
 
         // the image columns are older than the other kinds, they hold the file of any kind
         let added = connection.execute(
             "INSERT OR IGNORE INTO messages
                  (chat, id, address, sender, from_me, text, sent_at, status,
-                  image, kind, media_width, media_height)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                  image, kind, media_width, media_height, proto, starred, edited, expires_at,
+                  quote_id, quote_sender, quote_text)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                     ?17, ?18, ?19)",
             params![
                 chat,
                 message.id,
@@ -31,39 +43,102 @@ impl Store {
                 message.text,
                 message.sent_at,
                 message.status.to_number(),
-                proto,
-                kind.to_number(),
-                width,
-                height,
+                media.and_then(|media| media.proto.as_ref()),
+                message.kind.to_number(),
+                media.and_then(|media| media.width),
+                media.and_then(|media| media.height),
+                message.proto,
+                message.is_starred,
+                message.is_edited,
+                message.expires_at,
+                quote.map(|quote| &quote.id),
+                quote.map(|quote| &quote.sender),
+                quote.map(|quote| &quote.text),
             ],
         )?;
 
-        let is_sticker = matches!(kind, Kind::Sticker | Kind::LottieSticker);
-
-        if added == 0 && is_sticker && proto.is_some() {
-            let sender = resolve_id(&connection, &message.sender)?;
-
-            // earlier versions threw the sticker keys away, history can bring them back
-            connection.execute(
-                "UPDATE messages
-                 SET kind = ?5, image = ?6, media_width = ?7, media_height = ?8, text = ?9
-                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND kind = 2 AND image IS NULL
-                   AND (from_me = 1 OR ?3 = COALESCE(
-                       (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
-                params![
-                    chat,
-                    message.id,
-                    sender,
-                    message.from_me,
-                    kind.to_number(),
-                    proto,
-                    width,
-                    height,
-                    message.text,
-                ],
-            )?;
+        if added == 0 {
+            complete(&connection, &chat, &sender, message)?;
         }
 
         Ok(added > 0)
     }
+}
+
+/// The same message came again, from the history. It fills what an earlier version threw away.
+fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMessage) -> Result<()> {
+    let stored: Option<(i64, i64, String)> = connection
+        .query_row(
+            &format!(
+                "SELECT rowid, kind, text FROM messages
+                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
+            ),
+            params![chat, message.id, sender, message.from_me],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+
+    let Some((row, kind, text)) = stored else {
+        return Ok(());
+    };
+
+    let kind = Kind::from_number(kind);
+    let is_deleted = kind == Kind::Text && text == DELETED;
+
+    if is_deleted || kind == Kind::ViewOnce || message.kind == Kind::Waiting {
+        return Ok(());
+    }
+
+    if message.kind == Kind::ViewOnce {
+        return forget_view_once(connection, row);
+    }
+
+    let media = message.media.as_ref();
+    let mut keys = media.and_then(|media| media.proto.as_ref());
+    let is_sticker = |kind| matches!(kind, Kind::Sticker | Kind::LottieSticker);
+
+    if is_sticker(kind) && is_sticker(message.kind) {
+        // only a label was stored once
+        if keys.is_some() {
+            connection.execute(
+                "UPDATE messages
+                 SET kind = ?2, media_width = ?3, media_height = ?4, text = ?5
+                 WHERE rowid = ?1 AND image IS NULL",
+                params![
+                    row,
+                    message.kind.to_number(),
+                    media.and_then(|media| media.width),
+                    media.and_then(|media| media.height),
+                    message.text,
+                ],
+            )?;
+        }
+    } else if kind != message.kind {
+        // they belong to a file of another kind
+        keys = None;
+    }
+
+    let quote = message.quote.as_ref();
+
+    connection.execute(
+        "UPDATE messages
+         SET proto = COALESCE(proto, ?2), image = COALESCE(image, ?3),
+             starred = MAX(starred, ?4), edited = MAX(edited, ?5),
+             expires_at = COALESCE(expires_at, ?6), quote_id = COALESCE(quote_id, ?7),
+             quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9)
+         WHERE rowid = ?1",
+        params![
+            row,
+            message.proto,
+            keys,
+            message.is_starred,
+            message.is_edited,
+            message.expires_at,
+            quote.map(|quote| &quote.id),
+            quote.map(|quote| &quote.sender),
+            quote.map(|quote| &quote.text),
+        ],
+    )?;
+
+    Ok(())
 }

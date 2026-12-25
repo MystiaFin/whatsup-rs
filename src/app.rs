@@ -1,4 +1,5 @@
 mod avatars;
+mod expiry;
 mod photos;
 mod search;
 mod stickers;
@@ -157,6 +158,7 @@ pub enum Message {
     Jumped(f32),
     LinkAgain,
     DismissNotice,
+    RemoveExpired,
 
     Edit(text_editor::Action),
     Send,
@@ -221,6 +223,7 @@ impl App {
             Err(error) => log::error!("failed to read the theme: {error}"),
         }
 
+        app.remove_expired();
         app.reload();
 
         // chats from last time are readable before the connection is up
@@ -257,6 +260,7 @@ impl App {
         Subscription::batch([
             events,
             system::theme_changes().map(Message::SystemTheme),
+            expiry::watch_expiry(),
         ])
     }
 
@@ -381,6 +385,7 @@ impl App {
                 self.command(Command::LinkAgain);
             }
             Message::DismissNotice => self.notice = None,
+            Message::RemoveExpired => self.remove_expired(),
 
             Message::Edit(action) => {
                 if let Some(chat) = &self.open_chat
@@ -812,6 +817,10 @@ mod tests {
             last_status: Status::Sent,
             last_sender: "Budi".into(),
             muted_until: 0,
+            is_pinned: false,
+            is_archived: false,
+            is_marked_unread: false,
+            mentions: 0,
         }
     }
 

@@ -63,7 +63,11 @@ pub async fn download_media(
 
             (download(&client, &sticker, LARGEST_STICKER).await?, "webp")
         }
-        Kind::Text | Kind::LottieSticker => return Err("there is nothing to download".into()),
+        Kind::Text
+        | Kind::LottieSticker
+        | Kind::Unsupported
+        | Kind::ViewOnce
+        | Kind::Waiting => return Err("there is nothing to download".into()),
     };
 
     let path = paths::media_file(&chat, &id, extension);

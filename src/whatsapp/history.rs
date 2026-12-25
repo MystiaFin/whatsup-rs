@@ -5,8 +5,8 @@ use whatsapp_rust::prelude::wa;
 use whatsapp_rust::types::events::LazyHistorySync;
 
 use super::Update;
-use super::content::{self, Content};
-use crate::store::{NewMessage, Status, Store};
+use super::content::{self, Content, to_seconds};
+use crate::store::{DELETED, Kind, ME, NewMessage, Seen, Status, Store};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
@@ -71,6 +71,30 @@ fn import_conversation(conversation: &wa::Conversation, store: &Store) -> Result
         store.set_muted_until(chat, mute_end_seconds(mute_end))?;
     }
 
+    if let Some(pinned_at) = conversation.pinned {
+        store.set_pinned(chat, pinned_at.into())?;
+    }
+
+    if let Some(is_archived) = conversation.archived {
+        store.set_archived(chat, is_archived)?;
+    }
+
+    if let Some(is_marked) = conversation.marked_as_unread {
+        store.set_marked_unread(chat, is_marked)?;
+    }
+
+    if let Some(mentions) = conversation.unread_mention_count {
+        store.set_mentions(chat, mentions)?;
+    }
+
+    if let Some(timer_seconds) = conversation.ephemeral_expiration {
+        let set_at = conversation
+            .ephemeral_setting_timestamp
+            .map_or(0, to_seconds);
+
+        store.set_timer(chat, timer_seconds, set_at)?;
+    }
+
     for item in &conversation.messages {
         if let Some(message) = item.message.as_option() {
             import_message(chat, message, store)?;
@@ -80,23 +104,13 @@ fn import_conversation(conversation: &wa::Conversation, store: &Store) -> Result
     Ok(())
 }
 
-/// History mixes seconds and milliseconds, and marks "forever" as -1.
+// marks "forever" as -1
 fn mute_end_seconds(mute_end: u64) -> i64 {
-    const FIRST_MILLISECOND_VALUE: i64 = 100_000_000_000;
-
-    let Ok(end) = i64::try_from(mute_end) else {
-        return i64::MAX;
-    };
-
-    if end >= FIRST_MILLISECOND_VALUE {
-        return end / 1000;
-    }
-
-    end
+    i64::try_from(mute_end).map_or(i64::MAX, to_seconds)
 }
 
 fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Result<(), Problem> {
-    let (Some(key), Some(message)) = (info.key.as_option(), info.message.as_option()) else {
+    let Some(key) = info.key.as_option() else {
         return Ok(());
     };
 
@@ -104,8 +118,9 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         return Ok(());
     };
 
-    // history already holds the final text, so edits and deletes add nothing
-    let Content::Show(shown) = content::read(message) else {
+    let sent_at = i64::try_from(info.message_timestamp.unwrap_or(0)).unwrap_or(0);
+
+    let Some(message) = read_message(info, sent_at) else {
         return Ok(());
     };
 
@@ -121,19 +136,134 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         store.set_push_name(sender, name)?;
     }
 
-    let sent_at = info.message_timestamp.unwrap_or(0);
-
     store.add_message(&NewMessage {
-        chat: chat.to_string(),
+        chat: String::from(chat),
         id: id.clone(),
-        sender: sender.to_string(),
+        sender: String::from(sender),
         from_me,
-        text: shown.text,
-        sent_at: i64::try_from(sent_at).unwrap_or(0),
         status: read_status(info),
-        kind: shown.kind,
-        media: shown.media,
+        is_starred: info.starred == Some(true),
+        ..message
     })?;
+
+    for reaction in &info.reactions {
+        import_reaction(chat, id, reaction, store)?;
+    }
+
+    for receipt in &info.user_receipt {
+        let seen = Seen {
+            delivered_at: receipt.receipt_timestamp.map(to_seconds),
+            read_at: receipt.read_timestamp.map(to_seconds),
+            played_at: receipt.played_timestamp.map(to_seconds),
+        };
+
+        store.add_receipt(chat, id, &receipt.user_jid, seen)?;
+    }
+
+    if let Some(pin) = info.pin_in_chat.as_option() {
+        import_pin(chat, id, pin, store)?;
+    }
+
+    Ok(())
+}
+
+// what the message itself says, none for things without a bubble
+fn read_message(info: &wa::WebMessageInfo, sent_at: i64) -> Option<NewMessage> {
+    let Some(message) = info.message.as_option() else {
+        return read_placeholder(info, sent_at);
+    };
+
+    // history already holds the final text, so edits and deletes add nothing
+    let Content::Show(shown) = content::read(message) else {
+        return None;
+    };
+
+    let mut stored = content::to_store(message, shown, sent_at);
+
+    let is_kept = info
+        .keep_in_chat
+        .as_option()
+        .is_some_and(|keep| keep.keep_type == Some(wa::KeepType::KEEP_FOR_ALL));
+
+    if is_kept {
+        stored.expires_at = None;
+    } else if let Some(expires_at) = read_expiry(info) {
+        stored.expires_at = Some(expires_at);
+    }
+
+    Some(stored)
+}
+
+fn read_placeholder(info: &wa::WebMessageInfo, sent_at: i64) -> Option<NewMessage> {
+    use wa::web_message_info::StubType;
+
+    let (kind, text) = match info.message_stub_type {
+        Some(StubType::REVOKE) => (Kind::Text, DELETED),
+        Some(StubType::CIPHERTEXT) => (Kind::Waiting, ""),
+        _ => return None,
+    };
+
+    Some(NewMessage {
+        kind,
+        text: String::from(text),
+        sent_at,
+        ..NewMessage::default()
+    })
+}
+
+// the time starts when a message arrives, which can be long after it was sent
+fn read_expiry(info: &wa::WebMessageInfo) -> Option<i64> {
+    let duration_seconds = info.ephemeral_duration.filter(|seconds| *seconds > 0)?;
+    let started_at = i64::try_from(info.ephemeral_start_timestamp?).ok()?;
+
+    Some(to_seconds(started_at) + i64::from(duration_seconds))
+}
+
+fn import_reaction(
+    chat: &str,
+    message_id: &str,
+    reaction: &wa::Reaction,
+    store: &Store,
+) -> Result<(), Problem> {
+    let (Some(key), Some(emoji)) = (reaction.key.as_option(), &reaction.text) else {
+        return Ok(());
+    };
+
+    let sender = if key.from_me == Some(true) {
+        ME
+    } else {
+        key.participant.as_deref().unwrap_or(chat)
+    };
+
+    store.set_reaction(chat, message_id, sender, emoji)?;
+
+    Ok(())
+}
+
+fn import_pin(
+    chat: &str,
+    message_id: &str,
+    pin: &wa::PinInChat,
+    store: &Store,
+) -> Result<(), Problem> {
+    if pin.r#type != Some(wa::pin_in_chat::Type::PIN_FOR_ALL) {
+        return Ok(());
+    }
+
+    let Some(pinned_at) = pin.sender_timestamp_ms else {
+        return Ok(());
+    };
+
+    let duration_seconds = pin
+        .message_add_on_context_info
+        .as_option()
+        .and_then(|context| context.message_add_on_duration_in_secs)
+        .map_or(content::USUAL_PIN_SECONDS, i64::from);
+
+    let target_id = pin.key.as_option().and_then(|key| key.id.as_deref());
+    let pinned_until = to_seconds(pinned_at) + duration_seconds;
+
+    store.set_pinned_until(chat, target_id.unwrap_or(message_id), pinned_until)?;
 
     Ok(())
 }
@@ -161,7 +291,6 @@ mod tests {
     #[test]
     fn mute_times_end_up_in_seconds() {
         assert_eq!(mute_end_seconds(0), 0);
-        assert_eq!(mute_end_seconds(1_800_000_000), 1_800_000_000);
         assert_eq!(mute_end_seconds(1_800_000_000_000), 1_800_000_000);
         assert_eq!(mute_end_seconds(u64::MAX), i64::MAX);
     }

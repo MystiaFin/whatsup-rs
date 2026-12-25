@@ -4,12 +4,16 @@ use std::sync::Arc;
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use whatsapp_rust::prelude::{Client, InboundMessage, Jid};
+use whatsapp_rust::types::events::{DecryptFailMode, UnavailableType, UndecryptableMessage};
+use whatsapp_rust::types::message::{MessageCategory, MessageInfo};
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::super::content::{self, Content};
 use super::super::{Incoming, Update, media};
 use super::Outcome;
-use crate::store::{Kind, NewMessage, Status, Store};
+use crate::store::{Kind, ME, NewMessage, Store};
+
+type Problem = Box<dyn Error + Send + Sync>;
 
 pub async fn receive(
     inbound: &InboundMessage,
@@ -17,80 +21,69 @@ pub async fn receive(
     store: &Arc<Store>,
     updates: &Sender<Update>,
 ) -> Outcome {
-    let source = &inbound.info.source;
+    let info = &inbound.info;
+    let source = &info.source;
 
-    if source.chat.is_status_broadcast() || source.chat.is_newsletter() {
+    if !belongs_to_chat(info) {
         return Ok(None);
     }
 
-    link(&source.sender, source.sender_alt.as_ref(), client, store).await?;
+    link_ids(info, client, store).await?;
 
-    if !source.is_group {
-        link(&source.chat, source.recipient_alt.as_ref(), client, store).await?;
-    }
-
-    let chat = source.chat.to_non_ad_string();
     let sender = source.sender.to_non_ad_string();
-    let from_me = source.is_from_me;
 
-    if !from_me {
-        store.set_push_name(&sender, &inbound.info.push_name)?;
+    if !source.is_from_me {
+        store.set_push_name(&sender, &info.push_name)?;
     }
+
+    learn_timer(inbound, store)?;
 
     let shown = match content::read(&inbound.message) {
         Content::Show(shown) => shown,
-        Content::Edit { id, text } => {
-            store.edit_message(&chat, &id, &sender, from_me, &text)?;
-
-            return Ok(Some(Update::ChatsChanged));
-        }
-        Content::Delete { id } => {
-            store.delete_message(&chat, &id, &sender, from_me)?;
-
-            return Ok(Some(Update::ChatsChanged));
-        }
         Content::Nothing => return Ok(None),
+        change => {
+            apply_change(change, info, store)?;
+
+            return Ok(Some(Update::ChatsChanged));
+        }
     };
 
-    let kind = shown.kind;
     let message = NewMessage {
-        chat: chat.clone(),
-        id: inbound.info.id.to_string(),
+        chat: source.chat.to_non_ad_string(),
+        id: info.id.to_string(),
         sender: sender.clone(),
-        from_me,
-        text: shown.text,
-        sent_at: inbound.info.timestamp.as_secs(),
-        status: Status::Sent,
-        kind,
-        media: shown.media,
+        from_me: source.is_from_me,
+        ..content::to_store(&inbound.message, shown, info.timestamp.as_secs())
     };
 
     if !store.add_message(&message)? {
         return Ok(None);
     }
 
-    let chat = store.resolve(&chat)?;
+    let chat = store.resolve(&message.chat)?;
 
-    if matches!(kind, Kind::Photo | Kind::Sticker) {
+    if matches!(message.kind, Kind::Photo | Kind::Sticker) {
         fetch_media(client, store, updates, &chat, &message.id);
     }
 
-    if from_me {
+    if source.is_from_me {
         return Ok(Some(Update::ChatsChanged));
     }
 
-    store.add_unread(&chat)?;
+    let mentions_me = content::mentions_any(&inbound.message, &own_ids(client));
+
+    store.add_unread(&chat, mentions_me)?;
 
     // messages from while the app was closed would all pop up at once
-    if inbound.info.is_offline {
+    if info.is_offline {
         return Ok(Some(Update::ChatsChanged));
     }
 
-    let preview = content::preview(&message.text, kind);
+    let preview = content::preview(&message.text, message.kind);
     let body = if source.is_group {
         format!("{}: {preview}", store.display_name(&sender)?)
     } else {
-        preview.to_string()
+        String::from(preview)
     };
 
     Ok(Some(Update::NewMessage(Incoming {
@@ -101,13 +94,136 @@ pub async fn receive(
     })))
 }
 
+// shows that something was said, the message itself often follows later
+pub async fn receive_undecryptable(
+    undecryptable: &UndecryptableMessage,
+    client: &Client,
+    store: &Store,
+) -> Outcome {
+    let info = &undecryptable.info;
+
+    if !belongs_to_chat(info) || undecryptable.decrypt_fail_mode == DecryptFailMode::Hide {
+        return Ok(None);
+    }
+
+    link_ids(info, client, store).await?;
+
+    let kind = match undecryptable.unavailable_type {
+        UnavailableType::ViewOnce => Kind::ViewOnce,
+        UnavailableType::Bot | UnavailableType::Hosted => Kind::Unsupported,
+        _ => Kind::Waiting,
+    };
+
+    store.add_message(&NewMessage {
+        chat: info.source.chat.to_non_ad_string(),
+        id: info.id.to_string(),
+        sender: info.source.sender.to_non_ad_string(),
+        from_me: info.source.is_from_me,
+        kind,
+        sent_at: info.timestamp.as_secs(),
+        ..NewMessage::default()
+    })?;
+
+    Ok(Some(Update::ChatsChanged))
+}
+
+// status updates, channels and talk between my own devices have no chat here
+fn belongs_to_chat(info: &MessageInfo) -> bool {
+    let chat = &info.source.chat;
+
+    !chat.is_status_broadcast()
+        && !chat.is_newsletter()
+        && info.category != MessageCategory::Peer
+}
+
+// something that happens to a message or a chat that is already here
+fn apply_change(change: Content, info: &MessageInfo, store: &Store) -> Result<(), Problem> {
+    let source = &info.source;
+    let chat = source.chat.to_non_ad_string();
+    let sender = source.sender.to_non_ad_string();
+    let from_me = source.is_from_me;
+    let sent_at = info.timestamp.as_secs();
+
+    match change {
+        Content::Edit { id, text } => store.edit_message(&chat, &id, &sender, from_me, &text)?,
+        Content::Delete { id } => store.delete_message(&chat, &id, &sender, from_me)?,
+        Content::React { id, emoji } => {
+            let reacting = if from_me { ME } else { &sender };
+
+            store.set_reaction(&chat, &id, reacting, &emoji)?;
+        }
+        Content::Pin {
+            id,
+            duration_seconds,
+        } => {
+            let pinned_until = duration_seconds.map_or(0, |duration| sent_at + duration);
+
+            store.set_pinned_until(&chat, &id, pinned_until)?;
+        }
+        Content::Keep { id, is_kept } => store.set_kept(&chat, &id, is_kept)?,
+
+        // any member could write this in a group, there the server announces it
+        Content::Timer(timer) if !source.is_group => {
+            let set_at = i64::min(timer.set_at.unwrap_or(sent_at), sent_at);
+
+            store.set_timer(&chat, timer.seconds, set_at)?;
+        }
+        Content::Timer(_) | Content::Show(_) | Content::Nothing => {}
+    }
+
+    Ok(())
+}
+
+// each message says how long the chat keeps its messages
+fn learn_timer(inbound: &InboundMessage, store: &Store) -> Result<(), Problem> {
+    let source = &inbound.info.source;
+
+    if source.is_group {
+        return Ok(());
+    }
+
+    let Some(timer) = content::read_timer(&inbound.message) else {
+        return Ok(());
+    };
+
+    // a clock that runs ahead must not block later changes
+    let sent_at = inbound.info.timestamp.as_secs();
+    let set_at = i64::min(timer.set_at.unwrap_or(0), sent_at);
+
+    store.set_timer(&source.chat.to_non_ad_string(), timer.seconds, set_at)?;
+
+    Ok(())
+}
+
+// my phone number and my private id
+fn own_ids(client: &Client) -> Vec<String> {
+    let ids = [client.pn(), client.lid()];
+
+    ids.into_iter()
+        .flatten()
+        .map(|id| id.to_non_ad_string())
+        .collect()
+}
+
+async fn link_ids(info: &MessageInfo, client: &Client, store: &Store) -> Result<(), Problem> {
+    let source = &info.source;
+
+    link(&source.sender, source.sender_alt.as_ref(), client, store).await?;
+
+    if !source.is_group {
+        link(&source.chat, source.recipient_alt.as_ref(), client, store).await?;
+    }
+
+    Ok(())
+}
+
 /// Learns the phone number behind a private id, so one person stays one chat.
 async fn link(
     id: &Jid,
     other_id: Option<&Jid>,
     client: &Client,
     store: &Store,
-) -> Result<(), Box<dyn Error + Send + Sync>> {
+) -> Result<(), Problem> {
     if !id.is_lid() {
         return Ok(());
     }

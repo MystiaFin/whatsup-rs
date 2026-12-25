@@ -213,7 +213,7 @@ fn last_message(chat: &Chat) -> Element<'_, Message> {
         Kind::Photo => Some(Icon::Photo),
         Kind::Sticker | Kind::LottieSticker => Some(Icon::Sticker),
         Kind::Text if is_deleted => Some(Icon::Blocked),
-        Kind::Text => None,
+        Kind::Text | Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => None,
     };
 
     let mut line = row![].spacing(3).width(Fill).align_y(Center);
@@ -238,7 +238,8 @@ fn last_message(chat: &Chat) -> Element<'_, Message> {
         line = line.push(icon(shape, 18.0, |colors| colors.secondary));
     }
 
-    let font = if is_deleted {
+    let is_notice = is_deleted || whatsapp::notice(chat.last_kind).is_some();
+    let font = if is_notice {
         style::ITALIC
     } else {
         style::FONT

@@ -1,8 +1,21 @@
-use whatsapp_rust::prelude::{MessageExt, ProtoMessage, wa};
+mod describe;
+mod preview;
+mod stored;
+
+pub use preview::{notice, preview};
+pub use stored::{mentions_any, read_timer, to_store};
+
+use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};
 
 use crate::store::{Kind, Media};
 
-/// What a WhatsApp message means for the chat view.
+use self::describe::describe;
+
+const DAY_SECONDS: i64 = 24 * 60 * 60;
+// what whatsapp uses when a pin does not say how long it stays
+pub const USUAL_PIN_SECONDS: i64 = 7 * DAY_SECONDS;
+
+// what a WhatsApp message means for the chat view
 #[derive(Debug, PartialEq)]
 pub enum Content {
     Show(Shown),
@@ -13,7 +26,23 @@ pub enum Content {
     Delete {
         id: String,
     },
-    /// reactions, key exchanges and other things without a bubble
+    React {
+        id: String,
+        // empty takes the reaction back
+        emoji: String,
+    },
+    Pin {
+        id: String,
+        // none takes the pin away
+        duration_seconds: Option<i64>,
+    },
+    // a disappearing message stays after all, or not any more
+    Keep {
+        id: String,
+        is_kept: bool,
+    },
+    Timer(Timer),
+    // key exchanges and other things nobody has to see
     Nothing,
 }
 
@@ -25,31 +54,49 @@ pub struct Shown {
     pub media: Option<Media>,
 }
 
+// how long new messages stay in a chat
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Timer {
+    // 0 keeps them for ever
+    pub seconds: u32,
+    // unix seconds, none when the sender did not say when it was chosen
+    pub set_at: Option<i64>,
+}
+
 pub fn read(message: &wa::Message) -> Content {
+    // must not be stored in any form, so this comes first
+    if message.is_view_once() {
+        return show_kind(Kind::ViewOnce);
+    }
+
     let base = message.get_base_message();
 
     if let Some(protocol) = base.protocol_message.as_option() {
         return read_protocol(protocol);
     }
 
-    if let Some(text) = message.text_content() {
-        return show(text);
+    if let Some(change) = read_change(base) {
+        return change;
     }
 
-    if let Some(image) = base.image_message.as_option() {
+    if let Some(text) = message.text_content() {
+        return show_text(text);
+    }
+
+    if let Some(photo) = base.image_message.as_option() {
         return Content::Show(Shown {
-            text: image.caption.clone().unwrap_or_default(),
+            text: photo.caption.clone().unwrap_or_default(),
             kind: Kind::Photo,
             media: Some(Media {
-                proto: Some(image.encode_to_vec()),
-                width: image.width,
-                height: image.height,
+                proto: Some(photo.encode_to_vec()),
+                width: photo.width,
+                height: photo.height,
             }),
         });
     }
 
     if let Some(sticker) = base.sticker_message.as_option() {
-        let is_wrapped = message.lottie_sticker_message.as_option().is_some();
+        let is_wrapped = message.lottie_sticker_message.is_set();
         let is_lottie = is_wrapped || sticker.is_lottie == Some(true);
         let kind = if is_lottie {
             Kind::LottieSticker
@@ -68,15 +115,27 @@ pub fn read(message: &wa::Message) -> Content {
         });
     }
 
-    match describe(base) {
-        Some(text) => show(&text),
-        None => Content::Nothing,
+    if let Some(text) = describe(base) {
+        return show_text(&text);
     }
+
+    if is_silent(base) {
+        return Content::Nothing;
+    }
+
+    show_kind(Kind::Unsupported)
 }
 
-fn show(text: &str) -> Content {
+fn show_text(text: &str) -> Content {
     Content::Show(Shown {
-        text: text.to_string(),
+        text: String::from(text),
+        ..Shown::default()
+    })
+}
+
+fn show_kind(kind: Kind) -> Content {
+    Content::Show(Shown {
+        kind,
         ..Shown::default()
     })
 }
@@ -84,13 +143,18 @@ fn show(text: &str) -> Content {
 fn read_protocol(protocol: &wa::message::ProtocolMessage) -> Content {
     use wa::message::protocol_message::Type;
 
-    let target = protocol.key.as_option().and_then(|key| key.id.clone());
+    if protocol.r#type == Some(Type::EPHEMERAL_SETTING) {
+        return Content::Timer(Timer {
+            seconds: protocol.ephemeral_expiration.unwrap_or(0),
+            set_at: protocol.ephemeral_setting_timestamp.map(to_seconds),
+        });
+    }
 
-    let Some(id) = target else {
+    let Some(id) = read_target_id(&protocol.key) else {
         return Content::Nothing;
     };
 
-    if protocol.r#type == Some(Type::REVOKE.into()) {
+    if protocol.r#type == Some(Type::REVOKE) {
         return Content::Delete { id };
     }
 
@@ -103,160 +167,95 @@ fn read_protocol(protocol: &wa::message::ProtocolMessage) -> Content {
     match new_text {
         Some(text) => Content::Edit {
             id,
-            text: text.to_string(),
+            text: String::from(text),
         },
         None => Content::Nothing,
     }
 }
 
-/// Stand-in text for kinds the app cannot show yet.
-fn describe(message: &wa::Message) -> Option<String> {
-    if let Some(video) = message.video_message.as_option() {
-        return Some(with_caption("[video]", video.caption.as_deref()));
+// things that belong to a message that is already here, none for anything else
+fn read_change(message: &wa::Message) -> Option<Content> {
+    if let Some(reaction) = message.reaction_message.as_option() {
+        return Some(Content::React {
+            id: read_target_id(&reaction.key)?,
+            emoji: reaction.text.clone().unwrap_or_default(),
+        });
     }
 
-    if let Some(document) = message.document_message.as_option() {
-        let name = document.file_name.as_deref().unwrap_or("unnamed");
-        let label = format!("[document: {name}]");
+    if let Some(pin) = message.pin_in_chat_message.as_option() {
+        use wa::message::pin_in_chat_message::Type;
 
-        return Some(with_caption(&label, document.caption.as_deref()));
+        let is_pinned = pin.r#type == Some(Type::PIN_FOR_ALL);
+        let duration_seconds = message
+            .message_context_info
+            .as_option()
+            .and_then(|context| context.message_add_on_duration_in_secs)
+            .map_or(USUAL_PIN_SECONDS, i64::from);
+
+        return Some(Content::Pin {
+            id: read_target_id(&pin.key)?,
+            duration_seconds: is_pinned.then_some(duration_seconds),
+        });
     }
 
-    if let Some(audio) = message.audio_message.as_option() {
-        let is_voice_note = audio.ptt == Some(true);
-        let label = if is_voice_note {
-            "[voice message]"
-        } else {
-            "[audio]"
-        };
+    let keep = message.keep_in_chat_message.as_option()?;
 
-        return Some(label.to_string());
-    }
-
-    if message.location_message.as_option().is_some() {
-        return Some("[location]".to_string());
-    }
-
-    if message.contact_message.as_option().is_some() {
-        return Some("[contact]".to_string());
-    }
-
-    None
+    Some(Content::Keep {
+        id: read_target_id(&keep.key)?,
+        is_kept: keep.keep_type == Some(wa::KeepType::KEEP_FOR_ALL),
+    })
 }
 
-fn with_caption(label: &str, caption: Option<&str>) -> String {
-    match caption {
-        Some(caption) if !caption.is_empty() => format!("{label} {caption}"),
-        _ => label.to_string(),
-    }
+fn read_target_id(key: &MessageField<wa::MessageKey>) -> Option<String> {
+    key.as_option()?.id.clone()
 }
 
-/// One line for the chat list and notifications.
-pub fn preview(text: &str, kind: Kind) -> &str {
-    let first_line = text.lines().next().unwrap_or_default();
+// has nothing in it that a person would want to know about
+fn is_silent(message: &wa::Message) -> bool {
+    let is_background = message.poll_update_message.is_set()
+        || message.poll_add_option_message.is_set()
+        || message.enc_reaction_message.is_set()
+        || message.enc_event_response_message.is_set()
+        || message.enc_comment_message.is_set()
+        || message.secret_encrypted_message.is_set()
+        || message.scheduled_call_edit_message.is_set()
+        || message.sticker_sync_rmr_message.is_set()
+        || message.message_history_bundle.is_set()
+        || message.message_history_notice.is_set()
+        || message.group_root_key_share.is_set()
+        || message.root_secret_distribute_message.is_set()
+        || message.call.is_set()
+        || message.chat.is_set()
+        // its photos and videos come as messages of their own
+        || message.album_message.is_set();
 
-    match kind {
-        // stickers from before the keys were stored still have a label as text
-        Kind::Sticker | Kind::LottieSticker => "Sticker",
-        Kind::Photo if first_line.is_empty() => "Photo",
-        Kind::Photo | Kind::Text => first_line,
+    if is_background {
+        return true;
     }
+
+    let mut rest = message.clone();
+    let keys = rest.sender_key_distribution_message.take();
+    let fast_keys = rest.fast_ratchet_key_sender_key_distribution_message.take();
+    let context = rest.message_context_info.take();
+
+    // a part that is there without a value still counts, comparing would miss it
+    let is_empty = rest.encode_to_vec().is_empty();
+    let has_keys = keys.is_some() || fast_keys.is_some();
+
+    // a kind the library has never heard of leaves only the context behind
+    is_empty && (has_keys || context.is_none())
+}
+
+// WhatsApp mixes seconds and milliseconds
+pub fn to_seconds(seconds_or_milliseconds: i64) -> i64 {
+    const FIRST_MILLISECONDS: i64 = 100_000_000_000;
+
+    if seconds_or_milliseconds >= FIRST_MILLISECONDS {
+        return seconds_or_milliseconds / 1000;
+    }
+
+    seconds_or_milliseconds
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use whatsapp_rust::prelude::{MessageBuilderExt, MessageField};
-
-    fn protocol(kind: wa::message::protocol_message::Type) -> wa::message::ProtocolMessage {
-        let mut key = wa::MessageKey::default();
-        key.id = Some("A".into());
-
-        let mut protocol = wa::message::ProtocolMessage::default();
-        protocol.key = MessageField::some(key);
-        protocol.r#type = Some(kind.into());
-        protocol
-    }
-
-    fn wrap(protocol: wa::message::ProtocolMessage) -> wa::Message {
-        let mut message = wa::Message::default();
-        message.protocol_message = MessageField::some(protocol);
-        message
-    }
-
-    #[test]
-    fn reads_text() {
-        let content = read(&wa::Message::text("halo"));
-
-        assert_eq!(content, show("halo"));
-    }
-
-    #[test]
-    fn reads_image_with_caption() {
-        let mut image = wa::message::ImageMessage::default();
-        image.caption = Some("cat".into());
-        let mut message = wa::Message::default();
-        message.image_message = MessageField::some(image);
-
-        let Content::Show(shown) = read(&message) else {
-            panic!("expected an image");
-        };
-        assert_eq!(shown.text, "cat");
-        assert_eq!(shown.kind, Kind::Photo);
-    }
-
-    #[test]
-    fn reads_both_kinds_of_sticker() {
-        let mut sticker = wa::message::StickerMessage::default();
-        sticker.width = Some(512);
-        sticker.height = Some(512);
-        let mut normal = wa::Message::default();
-        normal.sticker_message = MessageField::some(sticker);
-
-        let mut wrapper = wa::message::FutureProofMessage::default();
-        wrapper.message = MessageField::some(normal.clone());
-        let mut lottie = wa::Message::default();
-        lottie.lottie_sticker_message = MessageField::some(wrapper);
-
-        for (message, expected) in [(normal, Kind::Sticker), (lottie, Kind::LottieSticker)] {
-            let Content::Show(shown) = read(&message) else {
-                panic!("expected a sticker");
-            };
-            let media = shown.media.unwrap();
-
-            assert_eq!(shown.text, "");
-            assert_eq!(shown.kind, expected);
-            assert!(media.proto.is_some());
-            assert_eq!((media.width, media.height), (Some(512), Some(512)));
-        }
-    }
-
-    #[test]
-    fn preview_names_files_without_a_caption() {
-        assert_eq!(preview("one\ntwo", Kind::Text), "one");
-        assert_eq!(preview("", Kind::Photo), "Photo");
-        assert_eq!(preview("cat", Kind::Photo), "cat");
-        assert_eq!(preview("[sticker]", Kind::Sticker), "Sticker");
-    }
-
-    #[test]
-    fn reads_delete_and_edit() {
-        use wa::message::protocol_message::Type;
-
-        let delete = wrap(protocol(Type::REVOKE));
-        assert_eq!(read(&delete), Content::Delete { id: "A".into() });
-
-        let mut edit = protocol(Type::MESSAGE_EDIT);
-        edit.edited_message = MessageField::some(wa::Message::text("fixed"));
-        let expected = Content::Edit {
-            id: "A".into(),
-            text: "fixed".into(),
-        };
-        assert_eq!(read(&wrap(edit)), expected);
-    }
-
-    #[test]
-    fn ignores_unknown_messages() {
-        assert_eq!(read(&wa::Message::default()), Content::Nothing);
-    }
-}
+mod tests;

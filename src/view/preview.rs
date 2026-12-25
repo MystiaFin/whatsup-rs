@@ -68,7 +68,10 @@ struct Line<'a> {
 }
 
 fn add(store: &Store, id: &str, line: Line<'_>) {
-    let has_file = line.kind != Kind::Text;
+    let has_file = matches!(
+        line.kind,
+        Kind::Photo | Kind::Sticker | Kind::LottieSticker
+    );
 
     store
         .add_message(&NewMessage {
@@ -85,6 +88,7 @@ fn add(store: &Store, id: &str, line: Line<'_>) {
                 width: Some(1200),
                 height: Some(800),
             }),
+            ..NewMessage::default()
         })
         .unwrap();
 }
@@ -162,10 +166,15 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
         .delete_message("6@s.whatsapp.net", "p7", "6@s.whatsapp.net", false)
         .unwrap();
 
-    let photo = folder.join("made-up-photo.png");
-    draw_picture(&photo, 1200, 800);
-    store.set_media_path(GROUP, "photo", &photo).unwrap();
-    store.set_media_path(GROUP, "captioned", &photo).unwrap();
+    draw_picture(&folder.join("made-up-photo.png"), 1200, 800);
+
+    // deleting a message removes its file, so each has its own
+    for id in ["photo", "captioned"] {
+        let photo = folder.join(format!("{id}.png"));
+
+        draw_picture(&photo, 1200, 800);
+        store.set_media_path(GROUP, id, &photo).unwrap();
+    }
 
     store
 }

@@ -4,16 +4,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use whatsapp_rust::Client;
+use whatsapp_rust::{Client, SendOptions, SendRequest};
 use whatsapp_rust::download::MediaType;
 use whatsapp_rust::media::{ImageOptions, image_message};
-use whatsapp_rust::prelude::{Jid, MessageBuilderExt, wa};
+use whatsapp_rust::prelude::{Jid, MessageBuilderExt, ProtoMessage, wa};
 use whatsapp_rust::upload::UploadOptions;
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::media::{self, PreparedImage};
 use crate::paths;
-use crate::store::{Kind, Media, NewMessage, Status, Store};
+use crate::store::{Kind, ME, Media, NewMessage, Status, Store};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
@@ -34,13 +34,14 @@ fn add_pending(
     store.add_message(&NewMessage {
         chat: chat.to_string(),
         id: id.clone(),
-        sender: "me".to_string(),
+        sender: String::from(ME),
         from_me: true,
         text: text.to_string(),
         sent_at: now.timestamp(),
         status: Status::Sending,
         kind,
         media,
+        ..NewMessage::default()
     })?;
 
     Ok(id)
@@ -54,9 +55,25 @@ async fn deliver(
     message: wa::Message,
 ) -> Result<(), Problem> {
     let to: Jid = chat.parse()?;
-    let sent = client.send_message(to, message).await?;
+    let timer_seconds = store.timer(chat)?;
+    let mut options = SendOptions::default();
 
-    store.finish_send(chat, local_id, &sent.message_id.to_string())?;
+    // without this the message would stay for ever in a chat where all others disappear
+    if let Some(seconds) = timer_seconds {
+        options = options.with_ephemeral_expiration(seconds);
+    }
+
+    let request = SendRequest::new(&to, message).with_options(options);
+    let sent = client.send(request).await?;
+    let proto = sent.message.encode_to_vec();
+
+    store.finish_send(
+        chat,
+        local_id,
+        sent.message_id.as_ref(),
+        &proto,
+        timer_seconds,
+    )?;
 
     Ok(())
 }
@@ -67,7 +84,8 @@ pub async fn send_text(
     chat: String,
     text: String,
 ) -> Result<(), String> {
-    let local_id = add_pending(&store, &chat, &text, Kind::Text, None).map_err(|error| error.to_string())?;
+    let local_id = add_pending(&store, &chat, &text, Kind::Text, None)
+        .map_err(|error| error.to_string())?;
     let message = wa::Message::text(text);
     let result = deliver(&client, &store, &chat, &local_id, message).await;
 

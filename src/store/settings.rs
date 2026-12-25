@@ -4,6 +4,8 @@ use super::Store;
 
 /// The only setting that stays when another account is linked.
 pub const THEME: &str = "theme";
+// there when pins and archived chats still have to be asked for once
+pub const RESYNC_CHATS: &str = "resync_chats";
 
 impl Store {
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
@@ -20,6 +22,13 @@ impl Store {
              ON CONFLICT (name) DO UPDATE SET value = ?2",
             params![name, value],
         )?;
+
+        Ok(())
+    }
+
+    pub fn remove_setting(&self, name: &str) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM settings WHERE name = ?1", [name])?;
 
         Ok(())
     }

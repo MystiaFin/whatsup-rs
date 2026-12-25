@@ -17,11 +17,21 @@ pub struct Chat {
     pub last_sender: String,
     /// unix seconds, 0 means not muted
     pub muted_until: i64,
+    pub is_pinned: bool,
+    pub is_archived: bool,
+    /// by hand, without an unread message
+    pub is_marked_unread: bool,
+    /// unread messages that name me or answer me
+    pub mentions: u32,
 }
 
 impl Chat {
     pub fn is_group(&self) -> bool {
         self.id.ends_with("@g.us")
+    }
+
+    pub fn is_unread(&self) -> bool {
+        self.unread > 0 || self.is_marked_unread
     }
 
     pub fn last_is_deleted(&self) -> bool {
@@ -30,7 +40,7 @@ impl Chat {
 }
 
 impl Store {
-    /// Every chat that has a message, newest first.
+    /// Every chat that has a message, pinned ones and then the newest first.
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let connection = self.lock();
 
@@ -38,7 +48,9 @@ impl Store {
             "SELECT m.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
                     m.text, m.from_me, m.sent_at, m.kind, m.status,
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
-                    COALESCE(c.muted_until, 0)
+                    COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,
+                    COALESCE(c.archived, 0), COALESCE(c.marked_unread, 0),
+                    COALESCE(c.mentions, 0)
              FROM (SELECT DISTINCT chat FROM messages) known
              JOIN messages m ON m.rowid = (
                  SELECT rowid FROM messages WHERE chat = known.chat
@@ -47,7 +59,7 @@ impl Store {
              LEFT JOIN contacts p ON p.id = m.chat
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts s ON s.id = COALESCE(l.phone, m.sender)
-             ORDER BY m.sent_at DESC, m.rowid DESC",
+             ORDER BY COALESCE(c.pinned, 0) DESC, m.sent_at DESC, m.rowid DESC",
         )?;
 
         let rows = statement.query_map([], |row| {
@@ -66,6 +78,10 @@ impl Store {
                 last_status: Status::from_number(row.get(9)?),
                 last_sender: choose_name(&sender, None, row.get(11)?, row.get(12)?),
                 muted_until: row.get(13)?,
+                is_pinned: row.get(14)?,
+                is_archived: row.get(15)?,
+                is_marked_unread: row.get(16)?,
+                mentions: row.get(17)?,
             })
         })?;
 
@@ -85,27 +101,29 @@ impl Store {
         Ok(())
     }
 
+    /// Reading the chat also takes back what was marked by hand.
     pub fn set_unread(&self, id: &str, unread: u32) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
 
         connection.execute(
             "INSERT INTO chats (id, unread) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET unread = ?2",
+             ON CONFLICT (id) DO UPDATE SET unread = ?2, marked_unread = 0,
+                 mentions = MIN(mentions, ?2)",
             params![id, unread],
         )?;
 
         Ok(())
     }
 
-    pub fn add_unread(&self, id: &str) -> Result<()> {
+    pub fn add_unread(&self, id: &str, mentions_me: bool) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
 
         connection.execute(
-            "INSERT INTO chats (id, unread) VALUES (?1, 1)
-             ON CONFLICT (id) DO UPDATE SET unread = unread + 1",
-            [id],
+            "INSERT INTO chats (id, unread, mentions) VALUES (?1, 1, ?2)
+             ON CONFLICT (id) DO UPDATE SET unread = unread + 1, mentions = mentions + ?2",
+            params![id, mentions_me],
         )?;
 
         Ok(())
@@ -113,16 +131,69 @@ impl Store {
 
     /// Unix seconds. 0 means not muted, i64::MAX means forever.
     pub fn set_muted_until(&self, id: &str, muted_until: i64) -> Result<()> {
+        self.set_chat_value(id, "muted_until", muted_until)
+    }
+
+    /// Unix seconds of the pin, 0 takes it away.
+    pub fn set_pinned(&self, id: &str, pinned_at: i64) -> Result<()> {
+        self.set_chat_value(id, "pinned", pinned_at)
+    }
+
+    pub fn set_archived(&self, id: &str, is_archived: bool) -> Result<()> {
+        self.set_chat_value(id, "archived", is_archived.into())
+    }
+
+    pub fn set_marked_unread(&self, id: &str, is_marked: bool) -> Result<()> {
+        self.set_chat_value(id, "marked_unread", is_marked.into())
+    }
+
+    pub fn set_mentions(&self, id: &str, mentions: u32) -> Result<()> {
+        self.set_chat_value(id, "mentions", mentions.into())
+    }
+
+    fn set_chat_value(&self, id: &str, column: &str, value: i64) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
 
         connection.execute(
-            "INSERT INTO chats (id, muted_until) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET muted_until = ?2",
-            params![id, muted_until],
+            &format!(
+                "INSERT INTO chats (id, {column}) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET {column} = ?2"
+            ),
+            params![id, value],
         )?;
 
         Ok(())
+    }
+
+    /// How long new messages stay, in seconds, 0 for ever. `set_at` is when that was chosen,
+    /// history arrives in any order and must not bring an old choice back.
+    pub fn set_timer(&self, id: &str, seconds: u32, set_at: i64) -> Result<()> {
+        let connection = self.lock();
+        let id = resolve_id(&connection, id)?;
+
+        connection.execute(
+            "INSERT INTO chats (id, timer, timer_set_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET timer = ?2, timer_set_at = ?3
+             WHERE timer_set_at <= ?3",
+            params![id, seconds, set_at],
+        )?;
+
+        Ok(())
+    }
+
+    /// None when messages stay.
+    pub fn timer(&self, id: &str) -> Result<Option<u32>> {
+        let connection = self.lock();
+        let id = resolve_id(&connection, id)?;
+
+        let seconds = connection
+            .query_row("SELECT timer FROM chats WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+
+        Ok(seconds.filter(|seconds| *seconds > 0))
     }
 
     pub fn is_muted(&self, id: &str, now: i64) -> Result<bool> {

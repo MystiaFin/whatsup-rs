@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Result, params};
+use rusqlite::{OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::{DELETED, Kind, MediaSource, Status};
+use super::super::removal::remove_file;
+use super::{DELETED, Kind, MediaSource, SAME_AUTHOR, Status};
 
 impl Store {
     pub fn raise_status(&self, chat: &str, id: &str, status: Status) -> Result<()> {
@@ -20,11 +21,19 @@ impl Store {
         Ok(())
     }
 
-    /// Swaps the temporary id for the one WhatsApp knows.
-    pub fn finish_send(&self, chat: &str, local_id: &str, id: &str) -> Result<()> {
+    /// Swaps the temporary id for the one WhatsApp knows, `proto` is what was sent.
+    pub fn finish_send(
+        &self,
+        chat: &str,
+        local_id: &str,
+        id: &str,
+        proto: &[u8],
+        timer: Option<u32>,
+    ) -> Result<()> {
         self.lock().execute(
-            "UPDATE messages SET id = ?3, status = ?4 WHERE chat = ?1 AND id = ?2",
-            params![chat, local_id, id, Status::Sent.to_number()],
+            "UPDATE messages SET id = ?3, status = ?4, proto = ?5, expires_at = sent_at + ?6
+             WHERE chat = ?1 AND id = ?2",
+            params![chat, local_id, id, Status::Sent.to_number(), proto, timer],
         )?;
 
         Ok(())
@@ -63,10 +72,10 @@ impl Store {
         let sender = resolve_id(&connection, sender)?;
 
         connection.execute(
-            "UPDATE messages SET text = ?5
-             WHERE chat = ?1 AND id = ?2 AND from_me = ?4
-               AND (from_me = 1 OR ?3 = COALESCE(
-                   (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
+            &format!(
+                "UPDATE messages SET text = ?5, edited = 1
+                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
+            ),
             params![chat, id, sender, from_me, text],
         )?;
 
@@ -79,14 +88,72 @@ impl Store {
         let chat = resolve_id(&connection, chat)?;
         let sender = resolve_id(&connection, sender)?;
 
+        let path = connection
+            .query_row(
+                &format!(
+                    "SELECT image_path FROM messages
+                     WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
+                ),
+                params![chat, id, sender, from_me],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+
         connection.execute(
-            "UPDATE messages
-             SET text = ?5, kind = 0, image = NULL, image_path = NULL,
-                 media_width = NULL, media_height = NULL
-             WHERE chat = ?1 AND id = ?2 AND from_me = ?4
-               AND (from_me = 1 OR ?3 = COALESCE(
-                   (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
+            &format!(
+                "UPDATE messages
+                 SET text = ?5, kind = 0, image = NULL, image_path = NULL, proto = NULL,
+                     media_width = NULL, media_height = NULL, quote_id = NULL,
+                     quote_sender = NULL, quote_text = NULL, starred = 0, edited = 0,
+                     pinned_until = 0
+                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
+            ),
             params![chat, id, sender, from_me, DELETED],
+        )?;
+
+        if let Some(path) = path {
+            remove_file(path.into());
+        }
+
+        Ok(())
+    }
+
+    pub fn set_starred(&self, chat: &str, id: &str, is_starred: bool) -> Result<()> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.execute(
+            "UPDATE messages SET starred = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, is_starred],
+        )?;
+
+        Ok(())
+    }
+
+    /// Unix seconds, 0 takes the pin away.
+    pub fn set_pinned_until(&self, chat: &str, id: &str, until: i64) -> Result<()> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.execute(
+            "UPDATE messages SET pinned_until = ?3 WHERE chat = ?1 AND id = ?2",
+            params![chat, id, until],
+        )?;
+
+        Ok(())
+    }
+
+    /// A disappearing message that someone kept stays until they take that back.
+    pub fn set_kept(&self, chat: &str, id: &str, is_kept: bool) -> Result<()> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.execute(
+            "UPDATE messages SET expires_at = CASE WHEN ?3 THEN NULL
+                 ELSE sent_at + NULLIF((SELECT timer FROM chats WHERE id = ?1), 0) END
+             WHERE chat = ?1 AND id = ?2",
+            params![chat, id, is_kept],
         )?;
 
         Ok(())

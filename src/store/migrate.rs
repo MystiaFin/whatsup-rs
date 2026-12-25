@@ -1,4 +1,7 @@
 use rusqlite::{Connection, Result};
+use whatsapp_rust::prelude::{ProtoMessage, wa};
+
+use super::removal::forget_view_once;
 
 /// Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
@@ -40,20 +43,86 @@ UPDATE messages SET kind = 2 WHERE text = '[sticker]' AND image IS NULL AND imag
 INSERT INTO settings SELECT 'resync_chats', '1' WHERE EXISTS (SELECT 1 FROM messages);
 ";
 
+const VERSION_2: &str = "
+-- the whole message, so nothing is lost that a later version could show
+ALTER TABLE messages ADD COLUMN proto BLOB;
+ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN pinned_until INTEGER NOT NULL DEFAULT 0;
+-- when a disappearing message has to go, unix seconds
+ALTER TABLE messages ADD COLUMN expires_at INTEGER;
+-- the phone was asked for this message once
+ALTER TABLE messages ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX messages_that_expire ON messages (expires_at) WHERE expires_at IS NOT NULL;
+
+ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN mentions INTEGER NOT NULL DEFAULT 0;
+-- seconds until new messages disappear, and when that was chosen
+ALTER TABLE chats ADD COLUMN timer INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN timer_set_at INTEGER NOT NULL DEFAULT 0;
+
+-- who got my messages, unix seconds
+CREATE TABLE receipts (
+    chat         TEXT NOT NULL,
+    message      TEXT NOT NULL,
+    sender       TEXT NOT NULL,
+    delivered_at INTEGER,
+    read_at      INTEGER,
+    played_at    INTEGER,
+    PRIMARY KEY (chat, message, sender)
+);
+
+-- linking again removed the note of version 1, and nothing acted on it so far
+INSERT OR REPLACE INTO settings SELECT 'resync_chats', '1'
+    WHERE EXISTS (SELECT 1 FROM messages);
+";
+
+const NEWEST: i64 = 2;
+
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
 
-    if version >= 1 {
+    if version >= NEWEST {
         return Ok(());
     }
 
     let transaction = connection.transaction()?;
 
-    transaction.execute_batch(VERSION_1)?;
-    transaction.pragma_update(None, "user_version", 1)?;
+    if version < 1 {
+        transaction.execute_batch(VERSION_1)?;
+    }
+
+    transaction.execute_batch(VERSION_2)?;
+    forget_old_view_once(&transaction)?;
+    transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
+}
+
+/// Earlier versions kept photos that were meant to be seen once.
+fn forget_old_view_once(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, image FROM messages WHERE kind IN (0, 1) AND image IS NOT NULL",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        let proto: Vec<u8> = row.get(1)?;
+        let photo = wa::message::ImageMessage::decode_from_slice(&proto);
+
+        if photo.is_ok_and(|photo| photo.view_once == Some(true)) {
+            found.push(row.get(0)?);
+        }
+    }
+
+    for row in found {
+        forget_view_once(connection, row)?;
+    }
+
+    Ok(())
 }
 
 /// An older build can still use the file, but it stores photos without their kind.
@@ -123,6 +192,54 @@ mod tests {
         run(&mut connection).unwrap();
         assert_eq!(connection.total_changes(), changes);
         assert_eq!(read_kinds(&connection), expected);
+    }
+
+    #[test]
+    fn version_1_gets_the_new_columns_and_loses_view_once_photos() {
+        let file = std::env::temp_dir().join(format!("wa-iced-once-{}.jpg", std::process::id()));
+        std::fs::write(&file, "secret").unwrap();
+
+        let mut photo = wa::message::ImageMessage::default();
+        photo.view_once = Some(true);
+
+        let mut connection = old_database();
+        connection.execute_batch(VERSION_1).unwrap();
+        connection
+            .pragma_update(None, "user_version", 1)
+            .unwrap();
+        connection
+            .execute(
+                "UPDATE messages SET image = ?1, image_path = ?2 WHERE id = 'B'",
+                (photo.encode_to_vec(), file.to_string_lossy()),
+            )
+            .unwrap();
+        connection.execute("DELETE FROM settings", []).unwrap();
+
+        run(&mut connection).unwrap();
+
+        let expected =
+            [("A", 0), ("B", 10), ("C", 1), ("D", 2)].map(|(id, kind)| (id.into(), kind));
+        assert_eq!(read_kinds(&connection), expected);
+        assert!(!file.exists());
+
+        let is_empty: bool = connection
+            .query_row(
+                "SELECT image IS NULL AND image_path IS NULL AND proto IS NULL
+                 FROM messages WHERE id = 'B'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(is_empty);
+
+        let resync: String = connection
+            .query_row("SELECT value FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(resync, "1");
+
+        let changes = connection.total_changes();
+        run(&mut connection).unwrap();
+        assert_eq!(connection.total_changes(), changes);
     }
 
     #[test]

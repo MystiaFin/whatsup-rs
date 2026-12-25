@@ -15,6 +15,7 @@ use super::{sticker, time};
 use crate::app::{App, Message, Photo};
 use crate::picture::fit_photo;
 use crate::store::{self, Kind, Status};
+use crate::whatsapp;
 
 const WIDEST: f32 = 560.0;
 const TEXT_SIZE: f32 = 14.2;
@@ -122,7 +123,7 @@ fn framed<'a>(
     has_tail: bool,
 ) -> Element<'a, Message> {
     let is_photo = message.kind == Kind::Photo;
-    let has_text = !message.text.is_empty();
+    let has_text = !words_of(message).is_empty();
     let photo_state = app.photos.get(&message.id);
     let photo_size = match photo_state {
         Some(Photo::Ready { width, height, .. }) => Some((*width, *height)),
@@ -198,13 +199,19 @@ pub fn with_shadow<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, 
         .into()
 }
 
+// what stands in the bubble, a notice when there is nothing else to show
+fn words_of(message: &store::Message) -> &str {
+    whatsapp::notice(message.kind).unwrap_or(&message.text)
+}
+
 fn body(message: &store::Message) -> Element<'_, Message> {
     let time = time::clock(message.sent_at).replace(' ', "\u{a0}");
 
     // invisible, keeps the last line clear of the time or starts a new line for it.
     // blanks at the end would be ignored, so the ticks are held open by letters
     let ticks = if message.from_me { "mm" } else { "" };
-    let gap = if is_right_to_left(&message.text) {
+    let words = words_of(message);
+    let gap = if is_right_to_left(words) {
         "\n"
     } else {
         " \u{a0}"
@@ -214,18 +221,19 @@ fn body(message: &store::Message) -> Element<'_, Message> {
         .color(style::INVISIBLE);
 
     let is_deleted = message.is_deleted();
-    let pick: Pick = if is_deleted {
+    let is_notice = is_deleted || whatsapp::notice(message.kind).is_some();
+    let pick: Pick = if is_notice {
         style::time_color(message.from_me)
     } else {
         |colors| colors.text
     };
-    let font = if is_deleted {
+    let font = if is_notice {
         style::ITALIC
     } else {
         style::FONT
     };
 
-    let words = rich_text![span(message.text.as_str()), reserved]
+    let words = rich_text![span(words), reserved]
         .on_link_click(iced::never)
         .size(TEXT_SIZE)
         .line_height(Pixels(LINE_HEIGHT))
@@ -364,6 +372,9 @@ mod tests {
             has_media: false,
             media_path: None,
             media_size: None,
+            is_starred: false,
+            is_edited: false,
+            reactions: Vec::new(),
         }
     }
 

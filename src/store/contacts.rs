@@ -56,12 +56,21 @@ impl Store {
         transaction.execute("DELETE FROM messages WHERE chat = ?1", [lid])?;
 
         transaction.execute(
-            "INSERT INTO chats (id, name, unread, muted_until)
-             SELECT ?2, name, unread, muted_until FROM chats WHERE id = ?1
+            "INSERT INTO chats (id, name, unread, muted_until, pinned, archived, marked_unread,
+                                mentions, timer, timer_set_at)
+             SELECT ?2, name, unread, muted_until, pinned, archived, marked_unread,
+                    mentions, timer, timer_set_at FROM chats WHERE id = ?1
              ON CONFLICT (id) DO UPDATE SET
                  name = COALESCE(name, excluded.name),
                  unread = unread + excluded.unread,
-                 muted_until = MAX(muted_until, excluded.muted_until)",
+                 muted_until = MAX(muted_until, excluded.muted_until),
+                 pinned = MAX(pinned, excluded.pinned),
+                 archived = MAX(archived, excluded.archived),
+                 marked_unread = MAX(marked_unread, excluded.marked_unread),
+                 mentions = mentions + excluded.mentions,
+                 timer = CASE WHEN excluded.timer_set_at > timer_set_at
+                     THEN excluded.timer ELSE timer END,
+                 timer_set_at = MAX(timer_set_at, excluded.timer_set_at)",
             params![lid, phone],
         )?;
         transaction.execute("DELETE FROM chats WHERE id = ?1", [lid])?;
@@ -76,18 +85,19 @@ impl Store {
         )?;
         transaction.execute("DELETE FROM contacts WHERE id = ?1", [lid])?;
 
-        transaction.execute(
-            "UPDATE OR IGNORE reactions SET chat = ?2 WHERE chat = ?1",
-            params![lid, phone],
-        )?;
-        transaction.execute(
-            "UPDATE OR IGNORE reactions SET sender = ?2 WHERE sender = ?1",
-            params![lid, phone],
-        )?;
-        transaction.execute(
-            "DELETE FROM reactions WHERE chat = ?1 OR sender = ?1",
-            [lid],
-        )?;
+        for table in ["reactions", "receipts"] {
+            for column in ["chat", "sender"] {
+                transaction.execute(
+                    &format!("UPDATE OR IGNORE {table} SET {column} = ?2 WHERE {column} = ?1"),
+                    params![lid, phone],
+                )?;
+            }
+
+            transaction.execute(
+                &format!("DELETE FROM {table} WHERE chat = ?1 OR sender = ?1"),
+                [lid],
+            )?;
+        }
 
         // the picture is looked up again under the phone id
         transaction.execute("DELETE FROM avatars WHERE id = ?1", [lid])?;
