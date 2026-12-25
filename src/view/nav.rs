@@ -32,7 +32,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
     container(center_x(buttons))
         .width(WIDTH)
         .height(Fill)
-        .padding([12, 0])
+        // the badge above the first button takes six more
+        .padding(iced::Padding::ZERO.top(4).bottom(12))
         .style(style::fill(|colors| colors.rail))
         .into()
 }
@@ -43,17 +44,18 @@ fn chats_button(app: &App) -> Element<'_, Message> {
         .style(style::rail_button)
         .on_press(Message::ShowAllChats);
 
+    let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
+
     let unread = app.chats.iter().filter(|chat| chat.unread > 0).count();
 
     if unread == 0 {
-        return chats.into();
+        return button.into();
     }
 
     // sticks out over the corner of the button
     let badge = container(unread_badge(unread))
         .width(BUTTON_SIZE + 6.0)
         .align_right(BUTTON_SIZE + 6.0);
-    let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
 
     stack![button, badge].into()
 }
