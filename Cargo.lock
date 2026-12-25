@@ -5550,6 +5550,7 @@ dependencies = [
  "chrono",
  "dirs",
  "env_logger",
+ "gif 0.14.2",
  "iced",
  "image",
  "log",

@@ -1,4 +1,4 @@
-use iced::widget::{Space, button, center, column, container, sensor, text};
+use iced::widget::{Space, button, center, column, container, image, sensor, text};
 use iced::{Center, Element};
 
 use super::animation::animation;
@@ -19,9 +19,9 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
     }
 
     let content: Element<'_, Message> = match app.stickers.get(&message.id) {
-        None | Some(Sticker::Loading(None)) => Space::new().width(SIDE).height(SIDE).into(),
-        Some(Sticker::Loading(Some(frame)) | Sticker::Paused(frame)) => still(frame),
-        Some(Sticker::Ready(frames)) => animation(frames, SIDE).into(),
+        None | Some(Sticker::Loading(None, _)) => Space::new().width(SIDE).height(SIDE).into(),
+        Some(Sticker::Loading(Some(frame), _) | Sticker::Paused(frame)) => still(frame),
+        Some(Sticker::Playing(player)) => animation(player, SIDE).into(),
         Some(Sticker::Lottie {
             picture: Some(frame),
             ..
@@ -45,7 +45,7 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
 }
 
 fn still(frame: &Frame) -> Element<'_, Message> {
-    animation(std::slice::from_ref(frame), SIDE).into()
+    image(&frame.handle).width(SIDE).height(SIDE).into()
 }
 
 fn lottie_tile(emoji: Option<&str>) -> Element<'_, Message> {

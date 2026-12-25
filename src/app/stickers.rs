@@ -1,27 +1,24 @@
-use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use iced::Task;
-use tokio::sync::Semaphore;
+use iced::{Task, task};
 use whatsapp_rust::Client;
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
 use super::{App, Message};
-use crate::picture::{self, Frame};
+use crate::picture::{self, Frame, Player};
 use crate::store::{Kind, Store};
 use crate::whatsapp;
 
 const LONGEST_EMOJI: usize = 8;
 
-/// decoding uses a full core and a lot of memory
-static DECODERS: Semaphore = Semaphore::const_new(2);
-
 #[derive(Debug, Clone)]
 pub enum Sticker {
-    /// the still picture stays visible while the rest is decoded again
-    Loading(Option<Frame>),
-    Ready(Vec<Frame>),
-    /// scrolled away, only the first frame is kept
+    /// the still picture stays visible until the decoder has started again.
+    /// dropping the handle ends a decoder that is still at the first frame
+    Loading(Option<Frame>, #[allow(dead_code)] task::Handle),
+    /// only the thread that draws uses it, the lock is for iced's messages
+    Playing(Arc<Mutex<Player>>),
+    /// scrolled away, nothing is decoded
     Paused(Frame),
     /// a vector animation, there is only a small picture or an emoji to show
     Lottie {
@@ -43,16 +40,15 @@ impl App {
             return Task::none();
         };
 
-        self.stickers.insert(id.clone(), Sticker::Loading(still));
-
         let load = load(
             self.client.clone(),
             self.store.clone(),
             chat.id.clone(),
             id.clone(),
         );
+        let key = id.clone();
 
-        Task::perform(load, move |result| {
+        let (task, handle) = Task::perform(load, move |result| {
             let sticker = result.unwrap_or_else(|error| {
                 log::warn!("failed to load a sticker: {error}");
 
@@ -61,6 +57,12 @@ impl App {
 
             Message::StickerLoaded(id.clone(), sticker)
         })
+        .abortable();
+
+        let loading = Sticker::Loading(still, handle.abort_on_drop());
+        self.stickers.insert(key, loading);
+
+        task
     }
 
     pub(super) fn retry_sticker(&mut self, id: String) -> Task<Message> {
@@ -69,15 +71,15 @@ impl App {
         self.show_sticker(id)
     }
 
-    /// A long animation takes up to 33 MB, so only visible ones stay complete.
+    /// Only visible stickers are decoded, the others keep the picture they stopped at.
     pub(super) fn hide_sticker(&mut self, id: &str) {
-        let first = match self.stickers.get(id) {
-            Some(Sticker::Ready(frames)) if frames.len() > 1 => frames.first(),
-            Some(Sticker::Loading(still)) => still.as_ref(),
+        let still = match self.stickers.get(id) {
+            Some(Sticker::Playing(player)) => Some(still_of(player)),
+            Some(Sticker::Loading(still, _)) => still.clone(),
             _ => return,
         };
 
-        match first.cloned() {
+        match still {
             Some(frame) => self.stickers.insert(id.to_string(), Sticker::Paused(frame)),
             None => self.stickers.remove(id),
         };
@@ -85,12 +87,18 @@ impl App {
 
     pub(super) fn finish_sticker(&mut self, id: String, sticker: Sticker) {
         // it was hidden or the chat was closed in the meantime
-        if !matches!(self.stickers.get(&id), Some(Sticker::Loading(_))) {
+        if !matches!(self.stickers.get(&id), Some(Sticker::Loading(..))) {
             return;
         }
 
         self.stickers.insert(id, sticker);
     }
+}
+
+fn still_of(player: &Mutex<Player>) -> Frame {
+    let player = player.lock().unwrap_or_else(PoisonError::into_inner);
+
+    player.frame.clone()
 }
 
 async fn load(
@@ -106,7 +114,9 @@ async fn load(
     if source.kind == Kind::LottieSticker {
         let proto = source.proto.ok_or("the sticker has no data")?;
 
-        return run_decoder(move || read_lottie(&proto)).await;
+        return tokio::task::spawn_blocking(move || read_lottie(&proto))
+            .await
+            .map_err(|error| error.to_string())?;
     }
 
     let path = match source.path.filter(|path| path.exists()) {
@@ -118,23 +128,12 @@ async fn load(
         }
     };
 
-    run_decoder(move || read_frames(&path)).await
-}
-
-async fn run_decoder(
-    decode: impl FnOnce() -> Result<Sticker, String> + Send + 'static,
-) -> Result<Sticker, String> {
-    let _permit = DECODERS.acquire().await.map_err(|error| error.to_string())?;
-
-    tokio::task::spawn_blocking(decode)
+    let file = tokio::fs::read(path)
         .await
-        .map_err(|error| error.to_string())?
-}
+        .map_err(|error| error.to_string())?;
+    let player = Player::open(file).await?;
 
-fn read_frames(path: &Path) -> Result<Sticker, String> {
-    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-
-    picture::decode_sticker(&bytes).map(Sticker::Ready)
+    Ok(Sticker::Playing(Arc::new(Mutex::new(player))))
 }
 
 fn read_lottie(proto: &[u8]) -> Result<Sticker, String> {
@@ -143,8 +142,7 @@ fn read_lottie(proto: &[u8]) -> Result<Sticker, String> {
 
     let picture = sticker
         .png_thumbnail
-        .and_then(|bytes| picture::decode_sticker(&bytes).ok())
-        .and_then(|frames| frames.into_iter().next());
+        .and_then(|bytes| picture::decode_first(bytes).ok());
 
     // the text comes from the sender, so it is cut short
     let emoji = sticker

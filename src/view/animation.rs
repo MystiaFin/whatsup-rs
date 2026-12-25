@@ -1,38 +1,31 @@
-use iced::advanced::widget::{Tree, tree};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
-use iced::time::Instant;
 use iced::widget::image;
 use iced::{
     ContentFit, Element, Event, Length, Rectangle, Renderer, Rotation, Size, Theme, border, window,
 };
 
-use crate::picture::Frame;
+use crate::picture::Player;
 
-/// Plays the frames by itself, without a message or a new view per frame.
+/// Plays by itself, without a message or a new view per frame.
 pub struct Animation<'a> {
-    frames: &'a [Frame],
+    player: &'a Mutex<Player>,
     side: f32,
 }
 
-pub fn animation(frames: &[Frame], side: f32) -> Animation<'_> {
-    Animation { frames, side }
+pub fn animation(player: &Mutex<Player>, side: f32) -> Animation<'_> {
+    Animation { player, side }
 }
 
-#[derive(Default)]
-struct State {
-    index: usize,
-    shown_at: Option<Instant>,
+impl Animation<'_> {
+    fn player(&self) -> MutexGuard<'_, Player> {
+        self.player.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
-    }
-
-    fn state(&self) -> tree::State {
-        tree::State::new(State::default())
-    }
-
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fixed(self.side), Length::Fixed(self.side))
     }
@@ -48,7 +41,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
 
     fn update(
         &mut self,
-        tree: &mut Tree,
+        _tree: &mut Tree,
         event: &Event,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
@@ -61,35 +54,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
             return;
         };
 
-        let is_visible = layout.bounds().intersects(viewport);
-
-        if self.frames.len() < 2 || !is_visible {
+        if !layout.bounds().intersects(viewport) {
             return;
         }
 
-        let state = tree.state.downcast_mut::<State>();
-
-        // the frames can be swapped for fewer ones at any time
-        if state.index >= self.frames.len() {
-            state.index = 0;
+        if let Some(next) = self.player().advance(*now) {
+            shell.request_redraw_at(next);
         }
-
-        let shown_at = *state.shown_at.get_or_insert(*now);
-        let is_over = *now >= shown_at + self.frames[state.index].delay;
-
-        if is_over {
-            state.index = (state.index + 1) % self.frames.len();
-            state.shown_at = Some(*now);
-        }
-
-        let shown_at = state.shown_at.unwrap_or(*now);
-
-        shell.request_redraw_at(shown_at + self.frames[state.index].delay);
     }
 
     fn draw(
         &self,
-        tree: &Tree,
+        _tree: &Tree,
         renderer: &mut Renderer,
         _theme: &Theme,
         _style: &renderer::Style,
@@ -97,16 +73,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
         _cursor: mouse::Cursor,
         _viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_ref::<State>();
-
-        let Some(frame) = self.frames.get(state.index).or(self.frames.first()) else {
-            return;
-        };
-
         image::draw(
             renderer,
             layout,
-            &frame.handle,
+            &self.player().frame.handle,
             None,
             border::Radius::default(),
             ContentFit::Contain,

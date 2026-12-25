@@ -19,6 +19,8 @@ tokio = { version = "1", features = ["sync", "time", "rt", "fs", "macros"] }
 chrono = "0.4"
 dirs = "6"
 image = "0.25"
+# reads animations in pieces, the version that image uses
+gif = "0.14"
 notify-rust = "4"
 open = "5"
 rfd = "0.17"

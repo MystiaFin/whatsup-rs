@@ -191,8 +191,8 @@ impl Preview {
             self.app.avatars.insert(id.into(), ready);
         }
 
-        let frames = picture::decode_sticker(&round_sticker()).unwrap();
-        self.app.stickers.insert("round".into(), Sticker::Ready(frames));
+        let frame = picture::decode_first(round_sticker()).unwrap();
+        self.app.stickers.insert("round".into(), Sticker::Paused(frame));
         self.app.stickers.insert(
             "lottie".into(),
             Sticker::Lottie {

@@ -1,23 +1,32 @@
-use std::io::Cursor;
+mod gif;
+mod player;
+mod source;
+
+pub use player::Player;
+
+use std::io::{BufReader, Cursor};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use iced::widget::image::Handle;
-use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
 use image::{
-    AnimationDecoder, DynamicImage, Frames, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
+    AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
 };
 
-/// a small file can claim a huge size, so this is checked before decoding
+use gif::GifFrames;
+use source::Source;
+
+/// Webp and still pictures cannot be read in pieces, they need all of their size in memory.
+/// A small file can claim a huge one, so this is checked before decoding.
 const LONGEST_SIDE: u32 = 2048;
+/// the picture, one frame on it and the result at the same time
+const MOST_MEMORY: u64 = 3 * 4 * (LONGEST_SIDE as u64).pow(2);
 const STICKER_SIDE: u32 = 256;
 const AVATAR_SIDE: u32 = 96;
 
-/// must be even, see thin_out
-const MOST_FRAMES: usize = 128;
-/// a real sticker ends long before this
-const MOST_FRAMES_READ: usize = 2048;
 const SHORTEST_DELAY: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Clone)]
@@ -26,31 +35,46 @@ pub struct Frame {
     pub delay: Duration,
 }
 
-/// One frame for a still picture, more for an animation.
-pub fn decode_sticker(bytes: &[u8]) -> Result<Vec<Frame>, String> {
-    let format = image::guess_format(bytes).map_err(|error| error.to_string())?;
-    let data = Cursor::new(bytes);
+/// Each one is decoded when it is asked for.
+type Frames = Box<dyn Iterator<Item = Result<Frame, String>>>;
+
+/// The picture itself, or the start of an animation.
+pub fn decode_first(file: Vec<u8>) -> Result<Frame, String> {
+    let mut frames = open(file.into(), Arc::default())?;
+
+    frames.next().ok_or("the picture is empty")?
+}
+
+/// One frame for a still picture, more for an animation. The flag ends it early.
+fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
+    let format = image::guess_format(&file).map_err(|error| error.to_string())?;
+    let source = Source::new(file.clone(), stop);
 
     if format == ImageFormat::Gif {
-        let decoder = GifDecoder::new(data).map_err(|error| error.to_string())?;
-        check_size(&decoder)?;
-
-        return collect_frames(decoder.into_frames());
+        return Ok(Box::new(GifFrames::new(source)?));
     }
 
     if format == ImageFormat::WebP {
-        let decoder = WebPDecoder::new(data).map_err(|error| error.to_string())?;
-        check_size(&decoder)?;
+        let decoder =
+            WebPDecoder::new(BufReader::new(source)).map_err(|error| error.to_string())?;
+        check_size(&decoder, &file)?;
 
         // asking a still webp for its frames panics
         if decoder.has_animation() {
-            return collect_frames(decoder.into_frames());
+            let frames = decoder.into_frames().map(|frame| {
+                let frame = frame.map_err(|error| error.to_string())?;
+
+                Ok(to_frame(frame.buffer(), frame.delay().into()))
+            });
+
+            return Ok(Box::new(frames));
         }
     }
 
-    let picture = decode_still(bytes)?.into_rgba8();
+    let picture = decode_still(&file)?.into_rgba8();
+    let frame = to_frame(&picture, Duration::ZERO);
 
-    Ok(vec![to_frame(&picture, Duration::ZERO)])
+    Ok(Box::new(std::iter::once(Ok(frame))))
 }
 
 /// A small square from the middle, the view rounds it.
@@ -66,77 +90,45 @@ pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
 }
 
 fn decode_still(bytes: &[u8]) -> Result<DynamicImage, String> {
-    let decoder = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|error| error.to_string())?
-        .into_decoder()
-        .map_err(|error| error.to_string())?;
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(MOST_MEMORY);
 
-    check_size(&decoder)?;
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    reader.limits(limits);
+
+    let decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+    check_size(&decoder, bytes)?;
 
     DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())
 }
 
-fn check_size(decoder: &impl ImageDecoder) -> Result<(), String> {
+fn check_size(decoder: &impl ImageDecoder, bytes: &[u8]) -> Result<(), String> {
     let (width, height) = decoder.dimensions();
 
     if width.max(height) > LONGEST_SIDE {
         return Err(format!("the picture is too big: {width}x{height}"));
     }
 
-    Ok(())
-}
+    // lossy pictures inside a webp repeat their size. the decoder makes room for that one
+    // before it notices that it does not match, up to 400 MB
+    for part in bytes.windows(18) {
+        let is_lossy_picture = part.starts_with(b"VP8 ") && part[11..14] == [0x9d, 0x01, 0x2a];
 
-fn collect_frames(source: Frames<'_>) -> Result<Vec<Frame>, String> {
-    let mut frames: Vec<Frame> = Vec::new();
-    let mut stride = 1;
-
-    for (index, frame) in source.take(MOST_FRAMES_READ).enumerate() {
-        let frame = match frame {
-            Ok(frame) => frame,
-            // a cut off file still shows what came before
-            Err(_) if !frames.is_empty() => break,
-            Err(error) => return Err(error.to_string()),
-        };
-
-        let delay = Duration::from(frame.delay()).max(SHORTEST_DELAY);
-
-        if index % stride != 0 {
-            if let Some(last) = frames.last_mut() {
-                last.delay += delay;
-            }
-
+        if !is_lossy_picture {
             continue;
         }
 
-        if frames.len() == MOST_FRAMES {
-            frames = thin_out(frames);
-            stride *= 2;
-        }
+        let inner_width = u16::from_le_bytes([part[14], part[15]]) & 0x3fff;
+        let inner_height = u16::from_le_bytes([part[16], part[17]]) & 0x3fff;
 
-        frames.push(to_frame(frame.buffer(), delay));
-    }
-
-    if frames.is_empty() {
-        return Err("the animation has no frames".into());
-    }
-
-    Ok(frames)
-}
-
-/// Drops every second frame and shows the ones left for longer.
-fn thin_out(frames: Vec<Frame>) -> Vec<Frame> {
-    let mut kept: Vec<Frame> = Vec::new();
-
-    for (index, frame) in frames.into_iter().enumerate() {
-        if index % 2 == 0 {
-            kept.push(frame);
-        } else if let Some(last) = kept.last_mut() {
-            last.delay += frame.delay;
+        if u32::from(inner_width) > width || u32::from(inner_height) > height {
+            return Err("a picture inside the file is bigger than the file says".into());
         }
     }
 
-    kept
+    Ok(())
 }
 
 fn to_frame(picture: &RgbaImage, delay: Duration) -> Frame {
@@ -150,7 +142,7 @@ fn to_frame(picture: &RgbaImage, delay: Duration) -> Frame {
 
     Frame {
         handle: Handle::from_rgba(small.width(), small.height(), small.into_raw()),
-        delay,
+        delay: delay.max(SHORTEST_DELAY),
     }
 }
 
@@ -187,7 +179,8 @@ fn shrink(picture: &RgbaImage) -> RgbaImage {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    use super::gif::tests::huge_frame;
     use super::*;
     use image::codecs::gif::GifEncoder;
     use image::{Delay, Rgba};
@@ -203,7 +196,7 @@ mod tests {
         bytes.into_inner()
     }
 
-    fn gif(count: u32) -> Vec<u8> {
+    pub fn gif(count: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
         let mut encoder = GifEncoder::new(&mut bytes);
 
@@ -252,8 +245,17 @@ mod tests {
         chunk(b"RIFF", &body)
     }
 
-    fn total_delay(frames: &[Frame]) -> Duration {
-        frames.iter().map(|frame| frame.delay).sum()
+    fn read_all(file: Vec<u8>) -> Result<Vec<Frame>, String> {
+        open(file.into(), Arc::default())?.collect()
+    }
+
+    /// The red of its first pixel.
+    pub fn shade_of(frame: &Frame) -> u8 {
+        let Handle::Rgba { pixels, .. } = &frame.handle else {
+            panic!("expected decoded pixels");
+        };
+
+        pixels[0]
     }
 
     fn size_of(frame: &Frame) -> (u32, u32) {
@@ -266,7 +268,7 @@ mod tests {
 
     #[test]
     fn animated_gif_keeps_frames_and_delays() {
-        let frames = decode_sticker(&gif(3)).unwrap();
+        let frames = read_all(gif(3)).unwrap();
 
         assert_eq!(frames.len(), 3);
         assert_eq!(frames[0].delay, Duration::from_millis(50));
@@ -274,7 +276,7 @@ mod tests {
 
     #[test]
     fn animated_webp_keeps_frames_and_raises_short_delays() {
-        let frames = decode_sticker(&animated_webp(512, &[100, 5, 60])).unwrap();
+        let frames = read_all(animated_webp(512, &[100, 5, 60])).unwrap();
         let delays: Vec<u128> = frames.iter().map(|frame| frame.delay.as_millis()).collect();
 
         assert_eq!(delays, [100, 20, 60]);
@@ -285,15 +287,7 @@ mod tests {
     fn still_webp_is_one_frame() {
         let bytes = encode(picture(64, 200), ImageFormat::WebP);
 
-        assert_eq!(decode_sticker(&bytes).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn long_animations_lose_frames_but_not_time() {
-        let frames = decode_sticker(&gif(300)).unwrap();
-
-        assert!(frames.len() <= MOST_FRAMES);
-        assert_eq!(total_delay(&frames), Duration::from_millis(300 * 50));
+        assert_eq!(read_all(bytes).unwrap().len(), 1);
     }
 
     #[test]
@@ -307,19 +301,35 @@ mod tests {
 
         assert_eq!((width, height), (96, 96));
         assert!(decode_avatar(b"<svg/>").is_err());
+
+        // a gif on a tiny screen whose only frame has 16 million pixels
+        assert!(decode_avatar(&huge_frame(4000)).is_err());
     }
 
     #[test]
     fn oversized_and_broken_files_are_rejected() {
         let wide = RgbaImage::new(LONGEST_SIDE + 1, 1);
 
-        for format in [ImageFormat::WebP, ImageFormat::Png, ImageFormat::Gif] {
-            let error = decode_sticker(&encode(wide.clone(), format)).unwrap_err();
+        for format in [ImageFormat::WebP, ImageFormat::Png] {
+            let error = read_all(encode(wide.clone(), format)).unwrap_err();
             assert!(error.contains("too big"), "{format:?}: {error}");
         }
 
-        assert!(decode_sticker(b"not a picture").is_err());
-        assert!(decode_sticker(&animated_webp(8, &[100])[..60]).is_err());
+        assert!(read_all(b"not a picture".to_vec()).is_err());
+        assert!(read_all(animated_webp(8, &[100])[..60].to_vec()).is_err());
+    }
+
+    #[test]
+    fn huge_lossy_picture_in_a_small_webp_is_rejected() {
+        let small = [0x9d, 0x01, 0x2a, 8, 0, 8, 0];
+        let huge = [0x9d, 0x01, 0x2a, 0xff, 0x3f, 0xff, 0x3f];
+
+        for (size, is_fine) in [(small, true), (huge, false)] {
+            let picture = chunk(b"VP8 ", &[&[0x10, 0, 0], &size[..], &[0; 9]].concat());
+            let file = [&animated_webp(8, &[100, 100])[..], &picture].concat();
+
+            assert_eq!(read_all(file).is_ok(), is_fine);
+        }
     }
 
     #[test]
