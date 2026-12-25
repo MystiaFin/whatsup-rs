@@ -69,6 +69,7 @@ fn apply(event: &Event, store: &Store) -> Outcome {
         Event::PairingQrCode(qr) => Update::QrCode(qr.code.clone()),
         Event::PairSuccess(_) => Update::Paired,
         Event::Disconnected(_) => Update::Disconnected,
+        Event::SelfPushNameUpdated(_) => Update::OwnNameKnown,
 
         Event::PairError(_) => Update::Stopped("Linking failed.".into()),
         Event::PairingQrCodesExhausted(_) => Update::Stopped("The QR code expired.".into()),

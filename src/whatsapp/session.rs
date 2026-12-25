@@ -4,7 +4,8 @@ use std::time::Duration;
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use tokio::sync::mpsc;
-use whatsapp_rust::prelude::{Bot, BotHandle, EventDelivery, SqliteStore};
+use whatsapp_rust::PresencePolicy;
+use whatsapp_rust::prelude::{Bot, BotHandle, Client, EventDelivery, SqliteStore};
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 
 use super::{Command, Update, events};
@@ -12,11 +13,13 @@ use crate::paths;
 use crate::store::Store;
 
 const WAITING_EVENTS: usize = 4096;
+const WAITING_COMMANDS: usize = 32;
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+const ANNOUNCE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Keeps one linked device running until the UI asks to quit.
 pub async fn run(store: Arc<Store>, mut updates: Sender<Update>) {
-    let (commands, mut inbox) = mpsc::channel(8);
+    let (commands, mut inbox) = mpsc::channel(WAITING_COMMANDS);
 
     let _ = updates.send(Update::Ready(commands)).await;
 
@@ -27,7 +30,7 @@ pub async fn run(store: Arc<Store>, mut updates: Sender<Update>) {
                 let reason = format!("Could not start: {error}");
                 let _ = updates.send(Update::Stopped(reason)).await;
 
-                inbox.recv().await
+                wait_for_end(&mut inbox).await
             }
         };
 
@@ -56,6 +59,8 @@ async fn start(store: &Arc<Store>, updates: &Sender<Update>) -> Result<BotHandle
         .with_backend(session)
         // the name shown on the phone under linked devices
         .with_device_props(DevicePropsOverride::new().with_os("wa-iced-client"))
+        // while this device counts as available, the phone does not ring
+        .with_presence_policy(PresencePolicy::Manual)
         // an edit must not overtake the message it edits
         .with_event_delivery(EventDelivery::Ordered {
             capacity: WAITING_EVENTS,
@@ -76,18 +81,56 @@ async fn wait_for_command(
     mut handle: BotHandle,
     inbox: &mut mpsc::Receiver<Command>,
 ) -> Option<Command> {
-    tokio::select! {
-        // events.rs already told the ui why the session ended
-        _ = &mut handle => inbox.recv().await,
+    let command = loop {
+        let command = tokio::select! {
+            // events.rs already told the ui why the session ended
+            _ = &mut handle => return wait_for_end(inbox).await,
+            command = inbox.recv() => command,
+        };
 
-        command = inbox.recv() => {
-            // a clean stop writes the encryption state to disk
-            if tokio::time::timeout(SHUTDOWN_LIMIT, handle.shutdown()).await.is_err() {
-                log::warn!("whatsapp took too long to shut down");
+        match command {
+            Some(Command::SetAvailable(is_available)) => {
+                set_available(&handle.client(), is_available).await;
             }
-
-            command
+            command => break command,
         }
+    };
+
+    // a clean stop writes the encryption state to disk
+    if tokio::time::timeout(SHUTDOWN_LIMIT, handle.shutdown()).await.is_err() {
+        log::warn!("whatsapp took too long to shut down");
+    }
+
+    command
+}
+
+// without a session there is nobody to tell that i am here
+async fn wait_for_end(inbox: &mut mpsc::Receiver<Command>) -> Option<Command> {
+    loop {
+        match inbox.recv().await {
+            Some(Command::SetAvailable(_)) => {}
+            command => return command,
+        }
+    }
+}
+
+// one after the other, so the last one counts
+async fn set_available(client: &Client, is_available: bool) {
+    let presence = client.presence();
+
+    let announce = async {
+        if is_available {
+            presence.set_available().await
+        } else {
+            presence.set_unavailable().await
+        }
+    };
+
+    match tokio::time::timeout(ANNOUNCE_LIMIT, announce).await {
+        Ok(Ok(())) => {}
+        // it follows with the next connection, or once the name is known
+        Ok(Err(error)) => log::info!("failed to announce the presence: {error}"),
+        Err(_) => log::info!("announcing the presence took too long"),
     }
 }
 

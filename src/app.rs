@@ -256,7 +256,8 @@ impl App {
             window_width: WINDOW_SIZE.width,
             scale: 1.0,
             wallpaper: None,
-            window_is_focused: true,
+            // the first event says so when it is
+            window_is_focused: false,
         };
 
         match store.setting(THEME) {
@@ -505,6 +506,7 @@ impl App {
                 self.screen = Screen::Chats;
                 self.connection = Connection::Online;
                 self.learn_own_id();
+                self.announce_presence();
 
                 // an answer from before does not come any more
                 self.history_requests = HistoryRequests::default();
@@ -517,6 +519,7 @@ impl App {
                 ]);
             }
             Update::Disconnected => self.connection = Connection::Offline,
+            Update::OwnNameKnown => self.announce_presence(),
             Update::Stopped(reason) => {
                 self.connection = Connection::Offline;
                 self.screen = Screen::Stopped(reason);
@@ -543,13 +546,17 @@ impl App {
         match event {
             window::Event::Focused => {
                 self.window_is_focused = true;
+                self.announce_presence();
 
                 // a change can get lost on its way through iced
                 let theme = system::theme().map(Message::SystemTheme);
 
                 return Task::batch([theme, self.mark_open_chat_read()]);
             }
-            window::Event::Unfocused => self.window_is_focused = false,
+            window::Event::Unfocused => {
+                self.window_is_focused = false;
+                self.announce_presence();
+            }
             window::Event::Opened { size, .. } => {
                 self.window_width = size.width;
 
@@ -572,6 +579,13 @@ impl App {
         }
 
         Task::none()
+    }
+
+    // the phone only rings while nobody sits in front of this window
+    fn announce_presence(&self) {
+        if self.is_online() {
+            self.command(Command::SetAvailable(self.window_is_focused));
+        }
     }
 
     fn command(&self, command: Command) -> bool {
@@ -885,5 +899,39 @@ mod tests {
         let (mut app, _) = App::new(store);
         let _ = app.update(Message::SystemTheme(Mode::Light));
         assert!(app.is_dark());
+    }
+
+    #[test]
+    fn i_am_only_available_in_front_of_the_window() {
+        let store = Arc::new(Store::open(Path::new(":memory:")).expect("failed to open store"));
+        let (mut app, _) = App::new(store);
+        let (commands, mut inbox) = mpsc::channel(8);
+
+        for update in [Update::Ready(commands), Update::Connected] {
+            let _ = app.update(Message::WhatsApp(update));
+        }
+
+        for event in [window::Event::Focused, window::Event::Unfocused] {
+            let _ = app.update(Message::Window(event));
+        }
+
+        // nothing can be said without a connection
+        let _ = app.update(Message::WhatsApp(Update::Disconnected));
+        let _ = app.update(Message::Window(window::Event::Focused));
+
+        let mut announced = Vec::new();
+
+        while let Ok(command) = inbox.try_recv() {
+            announced.push(command);
+        }
+
+        assert!(matches!(
+            announced[..],
+            [
+                Command::SetAvailable(false),
+                Command::SetAvailable(true),
+                Command::SetAvailable(false),
+            ]
+        ));
     }
 }

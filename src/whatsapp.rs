@@ -36,6 +36,8 @@ pub enum Update {
     Paired,
     Connected,
     Disconnected,
+    // whatsapp takes no presence without the name of the account
+    OwnNameKnown,
     /// something in the store is different now
     ChatsChanged,
     /// the phone sent older messages for the request with this id
@@ -66,6 +68,8 @@ pub struct Incoming {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Command {
+    // whether i am in front of the app
+    SetAvailable(bool),
     LinkAgain,
     Quit,
 }
