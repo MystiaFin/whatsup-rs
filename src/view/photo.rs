@@ -4,6 +4,7 @@ use iced::{Center, Element};
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
+use super::spinner::spinner;
 use super::style;
 use crate::app::{Message, Photo, PhotoMessage, PhotoState, ViewerMessage};
 use crate::picture::fit_photo;
@@ -62,6 +63,18 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
             .on_press_with(|| Message::Viewer(ViewerMessage::Open(message.id.clone())))
             .into(),
     };
+
+    // it goes away without a trace once the photo is there
+    let is_loading = matches!(
+        photo.map(|photo| &photo.state),
+        Some(PhotoState::Loading(_))
+    );
+    let sign: Element<'_, Message> = if is_loading {
+        center(spinner(32.0, style::photo_text)).into()
+    } else {
+        Space::new().into()
+    };
+    let picture = stack![picture, sign];
 
     let is_known = photo.is_some();
     let can_come_back = matches!(

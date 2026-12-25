@@ -5,12 +5,12 @@ use iced::advanced::widget::operation::{Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation, operate};
 use iced::{Rectangle, Task, Vector, task};
 
-use super::{App, ChatMessage, MESSAGE_LIST, Message, Panel};
+use super::{App, ChatMessage, LIST_PADDING, MESSAGE_LIST, Message, Panel};
 use crate::store::Hit;
 use crate::view;
 
 pub const CHAT_SEARCH: &str = "chat search";
-pub const FOUND_MESSAGE: &str = "found message";
+pub const JUMP_TARGET: &str = "jump target";
 
 const MOST_HITS: u32 = 50;
 /// nobody reads the results for half a word
@@ -208,7 +208,7 @@ impl App {
     }
 
     /// Moves on from an old message, the same number of messages stays loaded.
-    pub(super) fn load_newer(&mut self) -> Task<Message> {
+    pub(super) fn load_newer(&mut self, from_end: f32) -> Task<Message> {
         let Some(open) = &mut self.open_chat else {
             return Task::none();
         };
@@ -230,32 +230,39 @@ impl App {
 
         self.reload();
 
-        // shows where the reading went on
-        self.jump_to(last)
+        // nothing on screen moves
+        self.scroll_to(last, Aim::FromEnd(from_end))
     }
 
-    fn jump_to(&mut self, id: String) -> Task<Message> {
+    fn scroll_to(&mut self, id: String, aim: Aim) -> Task<Message> {
         if let Some(open) = &mut self.open_chat {
-            open.is_jumping = true;
+            open.jump_target = Some(id);
             open.sees_newest = false;
         }
 
+        operate(ScrollToMessage {
+            aim,
+            ..ScrollToMessage::default()
+        })
+    }
+
+    fn jump_to(&mut self, id: String) -> Task<Message> {
         self.found = Some(id.clone());
 
         let wait = async { tokio::time::sleep(TINT_TIME).await };
 
         Task::batch([
-            operate(ScrollToFound::default()),
+            self.scroll_to(id.clone(), Aim::Middle),
             Task::perform(wait, move |()| Message::Search(SearchMessage::HideTint(id.clone()))),
         ])
     }
 
     pub(super) fn finish_jump(&mut self, from_end: f32) -> Task<Message> {
         if let Some(open) = &mut self.open_chat {
-            open.is_jumping = false;
+            open.jump_target = None;
         }
 
-        self.notice_scroll(from_end)
+        self.notice_newest(from_end)
     }
 
     fn hide_tint(&mut self, id: &str) {
@@ -265,9 +272,19 @@ impl App {
     }
 }
 
-/// Puts the found message in the middle of the list and tells where that is.
+// where a message ends up on screen
+#[derive(Default, Clone, Copy)]
+enum Aim {
+    #[default]
+    Middle,
+    // its lower edge, this far below the lower edge of the window
+    FromEnd(f32),
+}
+
+/// Moves the list to the message it should jump to and tells where that is.
 #[derive(Default)]
-pub struct ScrollToFound {
+pub struct ScrollToMessage {
+    aim: Aim,
     window: Rectangle,
     content: Rectangle,
     found: Option<Rectangle>,
@@ -275,13 +292,13 @@ pub struct ScrollToFound {
     from_end: Option<f32>,
 }
 
-impl Operation<Message> for ScrollToFound {
+impl Operation<Message> for ScrollToMessage {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
         operate(self);
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&Id::new(FOUND_MESSAGE)) {
+        if id == Some(&Id::new(JUMP_TARGET)) {
             self.found = Some(bounds);
         }
     }
@@ -320,24 +337,36 @@ impl Operation<Message> for ScrollToFound {
         };
 
         Outcome::Chain(Box::new(Self {
-            from_end: Some(offset_from_end(self.window, self.content, found)),
+            from_end: Some(offset_from_end(self.window, self.content, found, self.aim)),
             ..Self::default()
         }))
     }
 }
 
 /// The list is anchored to the bottom, so it counts from there.
-fn offset_from_end(window: Rectangle, content: Rectangle, found: Rectangle) -> f32 {
-    let furthest = (content.height - window.height).max(0.0);
-    let above = found.center_y() - content.y;
-    let from_start = above - window.height / 2.0;
+fn offset_from_end(window: Rectangle, content: Rectangle, target: Rectangle, aim: Aim) -> f32 {
+    let furthest = f32::max(content.height - window.height, 0.0);
 
-    (furthest - from_start).clamp(0.0, furthest)
+    let from_end = match aim {
+        Aim::Middle => {
+            let from_start = target.center_y() - content.y - window.height / 2.0;
+
+            furthest - from_start
+        }
+        Aim::FromEnd(before) => {
+            let below = content.y + content.height - (target.y + target.height);
+
+            below + before - LIST_PADDING
+        }
+    };
+
+    from_end.clamp(0.0, furthest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::ScrollPlace;
     use crate::store::{NewMessage, Status, Store};
     use std::path::Path;
     use std::sync::Arc;
@@ -376,11 +405,21 @@ mod tests {
         let window = area(50.0, 200.0);
         let content = area(50.0, 1000.0);
 
-        assert_eq!(offset_from_end(window, content, area(50.0, 20.0)), 800.0);
-        assert_eq!(offset_from_end(window, content, area(540.0, 20.0)), 400.0);
-        assert_eq!(offset_from_end(window, content, area(1030.0, 20.0)), 0.0);
-        assert_eq!(offset_from_end(window, area(50.0, 90.0), area(60.0, 20.0)), 0.0);
+        assert_eq!(offset_from_end(window, content, area(50.0, 20.0), Aim::Middle), 800.0);
+        assert_eq!(offset_from_end(window, content, area(540.0, 20.0), Aim::Middle), 400.0);
+        assert_eq!(offset_from_end(window, content, area(1030.0, 20.0), Aim::Middle), 0.0);
+        assert_eq!(offset_from_end(window, area(50.0, 90.0), area(60.0, 20.0), Aim::Middle), 0.0);
+
+        // 300 of new messages came below, so it is that much further from the end
+        let last = area(712.0, 30.0);
+        assert_eq!(offset_from_end(window, content, last, Aim::FromEnd(100.0)), 400.0);
     }
+
+    // far from the start, nothing older is needed
+    const AT_END: ScrollPlace = ScrollPlace {
+        from_start: 9000.0,
+        from_end: 0.0,
+    };
 
     fn shown(app: &App) -> (&str, &str, usize) {
         let messages = &app.open_chat.as_ref().unwrap().messages;
@@ -399,9 +438,9 @@ mod tests {
         let _ = app.update(Message::Search(SearchMessage::HideTint("m300".into())));
         assert_eq!(app.found, None);
 
-        let _ = app.update(Message::Chat(ChatMessage::LoadNewer));
+        let _ = app.load_newer(0.0);
         assert_eq!(shown(&app), ("m300", "m400", 101));
-        assert_eq!(app.found.as_deref(), Some("m350"));
+        assert_eq!(app.open_chat.as_ref().and_then(|open| open.jump_target.as_deref()), Some("m350"));
 
         let _ = app.update(Message::Chat(ChatMessage::ShowNewest));
         assert_eq!(shown(&app), ("m900", "m999", 100));
@@ -415,8 +454,8 @@ mod tests {
         let _ = app.update(Message::Search(SearchMessage::OpenHit(FRIEND.into(), "m90".into())));
         assert_eq!(shown(&app), ("m40", "m140", 101));
 
-        let _ = app.update(Message::Chat(ChatMessage::LoadNewer));
-        let _ = app.update(Message::Chat(ChatMessage::LoadNewer));
+        let _ = app.load_newer(0.0);
+        let _ = app.load_newer(0.0);
         assert_eq!(shown(&app), ("m99", "m199", 101));
         assert!(app.open_chat.as_ref().unwrap().until.is_none());
     }
@@ -431,12 +470,12 @@ mod tests {
 
         // the list still has its old position until the jump is done
         let _ = app.update(Message::Search(SearchMessage::OpenHit(FRIEND.into(), "m250".into())));
-        let _ = app.update(Message::Chat(ChatMessage::Scrolled(0.0)));
+        let _ = app.update(Message::Chat(ChatMessage::Scrolled(AT_END)));
         assert!(!sees_newest(&app));
 
         let _ = app.update(Message::Chat(ChatMessage::Jumped(900.0)));
         assert!(!sees_newest(&app));
-        let _ = app.update(Message::Chat(ChatMessage::Scrolled(0.0)));
+        let _ = app.update(Message::Chat(ChatMessage::Scrolled(AT_END)));
         assert!(sees_newest(&app));
 
         // the end of what is loaded is not the end of the chat
@@ -446,6 +485,34 @@ mod tests {
 
         let _ = app.update(Message::Chat(ChatMessage::ShowNewest));
         assert!(sees_newest(&app));
+    }
+
+    #[test]
+    fn messages_load_before_an_end_of_the_list_is_reached() {
+        let mut app = app_with_messages(300);
+        let scroll = |app: &mut App, from_start, from_end| {
+            let place = ScrollPlace {
+                from_start,
+                from_end,
+            };
+            let _ = app.update(Message::Chat(ChatMessage::Scrolled(place)));
+        };
+
+        let _ = app.update(Message::Chat(ChatMessage::Open(FRIEND.into())));
+        scroll(&mut app, 2000.0, 3000.0);
+        assert_eq!(shown(&app), ("m200", "m299", 100));
+        scroll(&mut app, 700.0, 4300.0);
+        assert_eq!(shown(&app), ("m100", "m299", 200));
+
+        let _ = app.open_hit(FRIEND.into(), "m60".into());
+        assert_eq!(shown(&app), ("m10", "m110", 101));
+        scroll(&mut app, 3000.0, 700.0);
+        // the list has not moved to the hit yet
+        assert_eq!(shown(&app), ("m10", "m110", 101));
+
+        let _ = app.finish_jump(2000.0);
+        scroll(&mut app, 3000.0, 700.0);
+        assert_eq!(shown(&app), ("m60", "m160", 101));
     }
 
     #[test]

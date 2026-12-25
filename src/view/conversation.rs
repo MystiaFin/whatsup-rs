@@ -12,9 +12,10 @@ use super::icon::{Icon, icon};
 use super::wallpaper::wallpaper;
 use super::quote::quote;
 use super::selection::{self, selectable};
+use super::spinner::spinner;
 use super::{bubble, pinned, style, time};
 use crate::app::{
-    App, COMPOSER, ChatMessage, DraftMessage, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction,
+    App, COMPOSER, LIST_PADDING, ScrollPlace, ChatMessage, DraftMessage, JUMP_TARGET, MESSAGE_LIST, Message, MessageAction,
     OlderMessages, OpenChat, Purpose, SearchMessage, can_be_answered, is_chat_search,
 };
 use crate::store::{self, Kind};
@@ -22,6 +23,8 @@ use crate::whatsapp::Group;
 
 const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 40.0;
+// the same for all, so nothing moves when one replaces another
+const SIGN_HEIGHT: f32 = 40.0;
 const RUN_GAP: f32 = 12.0;
 const BUBBLE_GAP: f32 = 2.0 - bubble::SHADOW;
 
@@ -104,19 +107,8 @@ fn member_names(group: &Group) -> String {
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let mut items: Vec<(i64, Element<'a, Message>)> = Vec::new();
 
-    let older_label = match app.older_messages(chat) {
-        OlderMessages::Stored | OlderMessages::OnPhone => Some("Load older messages"),
-        OlderMessages::OnTheirWay => Some("Loading older messages"),
-        OlderMessages::PhoneIsSilent => Some("Open WhatsApp on your phone to see older messages"),
-        OlderMessages::None => None,
-    };
-
-    if let Some(label) = older_label {
-        let load_older = button(text(label).size(13))
-            .style(style::plain_button)
-            .on_press(Message::Chat(ChatMessage::LoadOlder));
-
-        items.push((i64::MIN, container(load_older).center_x(Fill).into()));
+    if let Some(sign) = older_sign(app.older_messages(chat)) {
+        items.push((i64::MIN, sign));
     }
 
     let today = time::today();
@@ -159,7 +151,11 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         }
 
         if app.found.as_deref() == Some(message.id.as_str()) {
-            row = row.id(FOUND_MESSAGE).style(style::found);
+            row = row.style(style::found);
+        }
+
+        if chat.jump_target.as_deref() == Some(message.id.as_str()) {
+            row = row.id(JUMP_TARGET);
         }
 
         items.push((message.row, row.into()));
@@ -167,11 +163,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     }
 
     if chat.until.is_some() {
-        let load_newer = button(text("Load newer messages").size(13))
-            .style(style::plain_button)
-            .on_press(Message::Chat(ChatMessage::LoadNewer));
-
-        items.push((i64::MAX, container(load_newer).center_x(Fill).into()));
+        items.push((i64::MAX, loading_sign()));
     }
 
     // when the list changes, iced can hand the state of one item to another without
@@ -183,15 +175,46 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     // the key keeps the state of a message with it when older ones load above
     let list = keyed_column(items)
         .width(Fill)
-        .padding(Padding::ZERO.top(8).bottom(8));
+        .padding(Padding::ZERO.top(LIST_PADDING).bottom(LIST_PADDING));
 
     scrollable(list)
         .id(MESSAGE_LIST)
         .direction(style::scrollbar_of(2.0))
         .anchor_bottom()
-        .on_scroll(|viewport| Message::Chat(ChatMessage::Scrolled(viewport.absolute_offset().y)))
+        .on_scroll(|viewport| Message::Chat(ChatMessage::Scrolled(read_place(viewport))))
         .width(Fill)
         .style(style::scrollbar)
+        .into()
+}
+
+fn read_place(viewport: scrollable::Viewport) -> ScrollPlace {
+    // the list is anchored to the bottom, so it counts from there
+    ScrollPlace {
+        from_start: viewport.absolute_offset_reversed().y,
+        from_end: viewport.absolute_offset().y,
+    }
+}
+
+// what stands above the first message, none at the start of the chat
+fn older_sign(older: OlderMessages) -> Option<Element<'static, Message>> {
+    let label = match older {
+        OlderMessages::Stored | OlderMessages::OnTheirWay => return Some(loading_sign()),
+        OlderMessages::OnPhone => "Get older messages from your phone",
+        OlderMessages::PhoneIsSilent => "Open WhatsApp on your phone to see older messages",
+        OlderMessages::None => return None,
+    };
+
+    let load_older = button(text(label).size(13))
+        .style(style::plain_button)
+        .on_press(Message::Chat(ChatMessage::LoadOlder));
+
+    Some(container(load_older).center_x(Fill).center_y(SIGN_HEIGHT).into())
+}
+
+fn loading_sign() -> Element<'static, Message> {
+    container(spinner(20.0, |colors| colors.secondary))
+        .center_x(Fill)
+        .center_y(SIGN_HEIGHT)
         .into()
 }
 

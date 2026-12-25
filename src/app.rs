@@ -24,7 +24,7 @@ mod window_events;
 
 pub use appearance::AppearanceMessage;
 pub use avatars::{Avatar, AvatarMessage};
-pub use chat::{ChatMessage, OpenChat};
+pub use chat::{ChatMessage, OpenChat, ScrollPlace};
 pub use deletion::DeletionMessage;
 pub use draft::{Draft, DraftMessage, Purpose};
 pub use filter::Filter;
@@ -36,9 +36,9 @@ pub use message_menu::tests::message as made_up_message;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use panel::Panel;
 pub use photos::{Photo, PhotoMessage, PhotoState};
-pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search, SearchMessage};
+pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
-pub use search::ScrollToFound;
+pub use search::ScrollToMessage;
 pub use selection::{Selection, SelectionMessage};
 pub use session::{Connection, Screen};
 pub use stickers::{Sticker, StickerMessage};
@@ -65,6 +65,8 @@ use crate::store::{Chat, Store};
 use crate::whatsapp::{self, Command, Group, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
+// above the first and below the last message
+pub const LIST_PADDING: f32 = 8.0;
 pub const COMPOSER: &str = "composer";
 pub const SEARCH: &str = "search";
 

@@ -1,24 +1,32 @@
 use iced::Task;
 use iced::widget::{operation, scrollable};
 
-use super::{App, COMPOSER, MESSAGE_LIST, Message, Selection};
+use super::{App, COMPOSER, MESSAGE_LIST, Message, OlderMessages, Selection};
 use crate::store::{self, PinnedMessage};
 use crate::whatsapp::{self, Group};
 
 pub(super) const PAGE_SIZE: u32 = 100;
 /// this close to the end the newest message is on screen
 const NEAR_END: f32 = 20.0;
+// this close to an end of what is loaded the next messages are loaded
+const NEAR_LOADED: f32 = 800.0;
 
 #[derive(Debug, Clone)]
 pub enum ChatMessage {
     Open(String),
     LoadOlder,
-    LoadNewer,
     ShowNewest,
-    // how far the message list is from its end
-    Scrolled(f32),
+    Scrolled(ScrollPlace),
+    // how far the message list is from its end now
     Jumped(f32),
     ShowPinned,
+}
+
+// how far the message list is from both ends, in logical pixels
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollPlace {
+    pub from_start: f32,
+    pub from_end: f32,
 }
 
 pub struct OpenChat {
@@ -40,8 +48,8 @@ pub struct OpenChat {
     pub selection: Option<Selection>,
     // none for one person, and until the server answered
     pub group: Option<Group>,
-    /// the list has not moved to the found message yet, its position means nothing
-    pub(super) is_jumping: bool,
+    // the message the list is about to move to, until then its position means nothing
+    pub jump_target: Option<String>,
 }
 
 impl App {
@@ -49,9 +57,8 @@ impl App {
         match message {
             ChatMessage::Open(id) => self.open(id),
             ChatMessage::LoadOlder => self.load_older(),
-            ChatMessage::LoadNewer => self.load_newer(),
             ChatMessage::ShowNewest => self.show_newest(),
-            ChatMessage::Scrolled(from_end) => self.notice_scroll(from_end),
+            ChatMessage::Scrolled(place) => self.notice_scroll(place),
             ChatMessage::Jumped(from_end) => self.finish_jump(from_end),
             ChatMessage::ShowPinned => self.show_pinned(),
         }
@@ -80,7 +87,7 @@ impl App {
         }
 
         chat.sees_newest = true;
-        chat.is_jumping = false;
+        chat.jump_target = None;
         self.reload();
 
         // the list is anchored to the bottom, so its start is the newest message
@@ -89,14 +96,42 @@ impl App {
         Task::batch([scroll_down, self.mark_open_chat_read()])
     }
 
-    pub(super) fn notice_scroll(&mut self, from_end: f32) -> Task<Message> {
-        let Some(chat) = &mut self.open_chat else {
+    fn notice_scroll(&mut self, place: ScrollPlace) -> Task<Message> {
+        let is_jumping = |chat: &OpenChat| chat.jump_target.is_some();
+
+        if self.open_chat.as_ref().is_none_or(is_jumping) {
+            return Task::none();
+        }
+
+        Task::batch([self.notice_newest(place.from_end), self.load_near(place)])
+    }
+
+    // what comes next is there before the end of the list is reached
+    fn load_near(&mut self, place: ScrollPlace) -> Task<Message> {
+        let Some(chat) = &self.open_chat else {
             return Task::none();
         };
 
-        if chat.is_jumping {
-            return Task::none();
+        if chat.until.is_some() && place.from_end < NEAR_LOADED {
+            return self.load_newer(place.from_end);
         }
+
+        let can_load = matches!(
+            self.older_messages(chat),
+            OlderMessages::Stored | OlderMessages::OnPhone
+        );
+
+        if can_load && place.from_start < NEAR_LOADED {
+            return self.load_older();
+        }
+
+        Task::none()
+    }
+
+    pub(super) fn notice_newest(&mut self, from_end: f32) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
 
         let saw_newest = chat.sees_newest;
         chat.sees_newest = chat.until.is_none() && from_end < NEAR_END;
@@ -129,7 +164,7 @@ impl App {
             shown_pin: 0,
             selection: None,
             group: None,
-            is_jumping: false,
+            jump_target: None,
         });
         self.layer = None;
         self.viewer = None;

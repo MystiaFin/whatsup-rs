@@ -26,6 +26,7 @@ mod quote;
 mod search;
 mod selection;
 mod sidebar;
+mod spinner;
 mod sticker;
 mod stretched;
 pub mod style;

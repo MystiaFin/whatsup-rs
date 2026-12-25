@@ -20,7 +20,7 @@ use super::wallpaper::Pattern;
 use crate::app::{
     App, AppearanceMessage, Avatar, ChatMessage, Connection, Dialog, DraftMessage, Filter,
     ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
-    ScrollToFound, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom,
+    ScrollToMessage, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom,
 };
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
@@ -82,7 +82,7 @@ impl Preview {
         small.write_to(&mut thumbnail, image::ImageFormat::Png).unwrap();
 
         for (id, state) in [
-            ("loading", PhotoState::Ready),
+            ("loading", PhotoState::Loading(iced::Task::<()>::none().abortable().1)),
             ("too-big", PhotoState::TooBig(25_000_000)),
             ("failed", PhotoState::Failed),
         ] {
@@ -279,7 +279,7 @@ impl Preview {
 
             // does nothing unless a search led to a message
             let mut next: Option<Box<dyn Operation<Message>>> =
-                Some(Box::new(ScrollToFound::default()));
+                Some(Box::new(ScrollToMessage::default()));
 
             while let Some(mut operation) = next.take() {
                 element.as_widget_mut().operate(
