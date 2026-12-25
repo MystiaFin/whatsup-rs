@@ -79,7 +79,7 @@ pub async fn import_kept_parts(ids: Vec<i64>, store: Arc<Store>, mut updates: Se
             return;
         };
 
-        let part = match store.retry_history_part(id) {
+        let part = match store.history_part(id) {
             Ok(Some(part)) => part,
             Ok(None) => continue,
             Err(error) => {
@@ -96,8 +96,15 @@ pub async fn import_kept_parts(ids: Vec<i64>, store: Arc<Store>, mut updates: Se
             import_and_forget(&sync, Some(id), Age::Old, &part_store)
         };
 
-        if let Err(error) = tokio::task::spawn_blocking(import).await {
+        let is_complete = tokio::task::spawn_blocking(import).await.unwrap_or_else(|error| {
             log::error!("failed to finish a part of the history: {error}");
+
+            false
+        });
+
+        // closing the app in between is no failure, so only this counts
+        if !is_complete && let Err(error) = store.count_history_failure(id) {
+            log::error!("failed to count a broken part of the history: {error}");
         }
 
         let _ = updates.send(Update::ChatsChanged).await;
@@ -289,6 +296,32 @@ mod tests {
 
         assert_eq!(store.count_incomplete_messages(), 0);
         assert_eq!(store.count_rows("history_parts"), 0);
+    }
+
+    #[tokio::test]
+    async fn only_a_part_that_failed_is_given_up_and_never_deleted() {
+        let store = old_store();
+        let part = HistoryPart {
+            sync_type: HistorySyncType::RECENT as i32,
+            size: 100,
+            payload: vec![1, 2, 3],
+        };
+        let id = store.keep_history_part(&part).expect("failed to keep");
+        let read_waiting = || store.unfinished_history_parts().expect("failed to read");
+
+        // the app was closed each time before the part was read to its end
+        for _ in 0..5 {
+            assert_eq!(read_waiting(), [id]);
+            store.history_part(id).expect("failed to read");
+        }
+
+        for _ in 0..3 {
+            let (updates, _inbox) = mpsc::channel(10);
+            import_kept_parts(read_waiting(), store.clone(), updates).await;
+        }
+
+        assert!(read_waiting().is_empty());
+        assert_eq!(store.count_rows("history_parts"), 1);
     }
 
     #[tokio::test]

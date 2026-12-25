@@ -4,8 +4,8 @@ use super::Store;
 use super::contacts::resolve_id;
 use super::messages::Status;
 
-// after that a part is broken for good
-const MOST_TRIES: u32 = 3;
+// a part that failed this often is not read again. it stays, a later version may understand it
+const MOST_FAILURES: u32 = 3;
 
 // a piece of the history as the phone sent it. it comes only once, so it is kept until all of
 // it is in the store
@@ -74,21 +74,22 @@ impl Store {
     pub fn unfinished_history_parts(&self) -> Result<Vec<i64>> {
         let connection = self.lock();
 
-        connection.execute("DELETE FROM history_parts WHERE tries >= ?1", [MOST_TRIES])?;
-
         connection
-            .prepare("SELECT id FROM history_parts ORDER BY id")?
-            .query_map([], |row| row.get(0))?
+            .prepare("SELECT id FROM history_parts WHERE tries < ?1 ORDER BY id")?
+            .query_map([MOST_FAILURES], |row| row.get(0))?
             .collect()
     }
 
-    // none when it is finished. counts the try before it starts, a crash counts too
-    pub fn retry_history_part(&self, id: i64) -> Result<Option<HistoryPart>> {
-        let connection = self.lock();
+    pub fn count_history_failure(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("UPDATE history_parts SET tries = tries + 1 WHERE id = ?1", [id])?;
 
-        connection.execute("UPDATE history_parts SET tries = tries + 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
 
-        connection
+    // none when it is finished
+    pub fn history_part(&self, id: i64) -> Result<Option<HistoryPart>> {
+        self.lock()
             .query_row(
                 "SELECT sync_type, size, payload FROM history_parts WHERE id = ?1",
                 [id],
@@ -221,7 +222,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn a_part_stays_until_it_is_finished_or_broken() {
+    fn a_part_stays_until_it_is_finished() {
         let store = Store::open(Path::new(":memory:")).expect("failed to open store");
         let part = HistoryPart {
             sync_type: 3,
@@ -240,12 +241,9 @@ mod tests {
 
         store.forget_history_part(first).expect("failed to forget");
 
-        for _ in 0..MOST_TRIES {
-            assert_eq!(store.unfinished_history_parts(), Ok(vec![second]));
-            assert_eq!(store.retry_history_part(second), Ok(Some(other.clone())));
-        }
-
-        assert_eq!(store.unfinished_history_parts(), Ok(Vec::new()));
+        assert_eq!(store.unfinished_history_parts(), Ok(vec![second]));
+        assert_eq!(store.history_part(first), Ok(None));
+        assert_eq!(store.history_part(second), Ok(Some(other)));
     }
 
     #[test]
