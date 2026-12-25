@@ -123,7 +123,7 @@ mod tests {
 
         assert!(store.add_message(&hello).unwrap());
         assert!(!store.add_message(&hello).unwrap());
-        assert_eq!(store.messages("1@s.whatsapp.net", 50).unwrap().len(), 1);
+        assert_eq!(store.messages("1@s.whatsapp.net", 50, None).unwrap().len(), 1);
     }
 
     #[test]
@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(chats[0].name, "Budi");
         assert_eq!(chats[0].unread, 1);
         assert_eq!(chats[0].last_text, "text of C");
-        assert_eq!(store.messages("1@s.whatsapp.net", 50).unwrap().len(), 3);
+        assert_eq!(store.messages("1@s.whatsapp.net", 50, None).unwrap().len(), 3);
     }
 
     #[test]
@@ -186,7 +186,7 @@ mod tests {
             .raise_status("1@s.whatsapp.net", "A", Status::Delivered)
             .unwrap();
 
-        let messages = store.messages("1@s.whatsapp.net", 50).unwrap();
+        let messages = store.messages("1@s.whatsapp.net", 50, None).unwrap();
         assert_eq!(messages[0].status, Status::Read);
     }
 
@@ -201,12 +201,12 @@ mod tests {
         store
             .edit_message(group, "A", "2@s.whatsapp.net", false, "fake")
             .unwrap();
-        assert_eq!(store.messages(group, 50).unwrap()[0].text, "text of A");
+        assert_eq!(store.messages(group, 50, None).unwrap()[0].text, "text of A");
 
         store
             .edit_message(group, "A", "1@s.whatsapp.net", false, "real")
             .unwrap();
-        assert_eq!(store.messages(group, 50).unwrap()[0].text, "real");
+        assert_eq!(store.messages(group, 50, None).unwrap()[0].text, "real");
     }
 
     #[test]
@@ -219,7 +219,7 @@ mod tests {
 
         store.fail_unfinished_sends().unwrap();
 
-        let messages = store.messages("1@s.whatsapp.net", 50).unwrap();
+        let messages = store.messages("1@s.whatsapp.net", 50, None).unwrap();
         assert_eq!(messages[0].status, Status::Failed);
     }
 
@@ -247,7 +247,7 @@ mod tests {
         // not new, so it is neither unread nor worth a notification
         assert!(!store.add_message(&sticker).unwrap());
 
-        let stored = &store.messages("1@s.whatsapp.net", 50).unwrap()[0];
+        let stored = &store.messages("1@s.whatsapp.net", 50, None).unwrap()[0];
         assert!(stored.has_media);
         assert_eq!(stored.kind, Kind::Sticker);
         assert_eq!(stored.media_size, Some((512, 512)));
@@ -277,6 +277,6 @@ mod tests {
         });
         store.add_message(&fake).unwrap();
 
-        assert!(!store.messages("5@g.us", 50).unwrap()[0].has_media);
+        assert!(!store.messages("5@g.us", 50, None).unwrap()[0].has_media);
     }
 }

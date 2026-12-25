@@ -90,9 +90,9 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
         }
 
         scrollable(list)
-            .direction(style::thin_scrollbar())
+            .direction(style::scrollbar_of(6.0))
             .height(Fill)
-            .style(style::scrollbar)
+            .style(style::hidden_scrollbar)
             .into()
     };
 
@@ -137,7 +137,7 @@ pub fn hit_row<'a>(app: &'a App, hit: &'a Hit, wanted: &str) -> Element<'a, Mess
     let picture = avatar(app, &hit.chat, &hit.chat_name, AVATAR_SIZE);
 
     list_row(
-        row![picture, lines].spacing(14).align_y(Center),
+        row![picture, lines].spacing(16).align_y(Center),
         false,
         open(hit),
     )

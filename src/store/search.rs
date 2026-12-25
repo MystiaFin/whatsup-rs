@@ -1,4 +1,4 @@
-use rusqlite::{OptionalExtension, Result, params};
+use rusqlite::{Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
@@ -56,21 +56,6 @@ impl Store {
         })?;
 
         rows.collect()
-    }
-
-    /// How many messages came after this one, None when it is gone.
-    pub fn newer_count(&self, chat: &str, id: &str) -> Result<Option<u32>> {
-        self.lock()
-            .query_row(
-                "SELECT (SELECT COUNT(*) FROM messages newer
-                         WHERE newer.chat = m.chat
-                           AND (newer.sent_at, newer.rowid) > (m.sent_at, m.rowid))
-                 FROM messages m
-                 WHERE m.chat = ?1 AND m.id = ?2",
-                [chat, id],
-                |row| row.get(0),
-            )
-            .optional()
     }
 }
 
@@ -180,13 +165,22 @@ mod tests {
     }
 
     #[test]
-    fn newer_messages_are_counted_in_list_order() {
+    fn messages_can_end_before_the_newest() {
         let store = filled_store();
+        let row = |id| store.message_row(FRIEND, id).unwrap().unwrap();
+        let ids = |until| {
+            let messages = store.messages(FRIEND, 3, until).unwrap();
 
-        assert_eq!(store.newer_count(GROUP, "A").unwrap(), Some(0));
-        assert_eq!(store.newer_count(FRIEND, "F").unwrap(), Some(4));
-        // same second, F was stored later
-        assert_eq!(store.newer_count(FRIEND, "E").unwrap(), Some(5));
-        assert_eq!(store.newer_count(FRIEND, "A").unwrap(), None);
+            messages.into_iter().map(|message| message.id).collect::<Vec<_>>()
+        };
+
+        // E and F are from the same second, F was stored later
+        assert_eq!(ids(None), ["H", "I", "J"]);
+        assert_eq!(ids(Some(row("F"))), ["D", "E", "F"]);
+        assert_eq!(ids(Some(row("E"))), ["C", "D", "E"]);
+
+        assert_eq!(store.later_row(FRIEND, row("D"), 2).unwrap(), Some(row("F")));
+        assert_eq!(store.later_row(FRIEND, row("H"), 2).unwrap(), None);
+        assert_eq!(store.message_row(FRIEND, "A").unwrap(), None);
     }
 }

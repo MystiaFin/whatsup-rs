@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_to};
+use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
 use iced::advanced::widget::operation::{Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation, operate};
 use iced::widget::operation;
@@ -17,8 +17,8 @@ const MOST_HITS: u32 = 50;
 /// nobody reads the results for half a word
 const TYPING_PAUSE: Duration = Duration::from_millis(200);
 const TINT_TIME: Duration = Duration::from_secs(2);
-/// messages above the found one, so it does not look like the first of the chat
-const OLDER_SHOWN: u32 = 20;
+/// messages before and after the found one
+const SHOWN_AROUND: u32 = 50;
 
 /// A search field and the messages it found.
 #[derive(Default)]
@@ -154,14 +154,11 @@ impl App {
     }
 
     pub(super) fn open_hit(&mut self, chat: String, id: String) -> Task<Message> {
-        let place = self
-            .store
-            .resolve(&chat)
-            .and_then(|chat| Ok((self.store.newer_count(&chat, &id)?, chat)));
+        let place = self.find_place(&chat, &id);
 
-        let (newer, chat) = match place {
-            Ok((Some(newer), chat)) => (newer, chat),
-            Ok((None, _)) => {
+        let (chat, until) = match place {
+            Ok(Some(place)) => place,
+            Ok(None) => {
                 self.notice = Some("This message is no longer here.".into());
 
                 return Task::none();
@@ -179,21 +176,84 @@ impl App {
             return Task::none();
         };
 
-        open.limit = open.limit.max(newer + 1 + OLDER_SHOWN);
-        self.found = Some(id.clone());
-        self.reload();
+        let is_loaded = open.messages.iter().any(|message| message.id == id);
+
+        // everything from an old message to today could be thousands
+        if !is_loaded {
+            open.until = until;
+            open.limit = SHOWN_AROUND + 1 + SHOWN_AROUND;
+            self.reload();
+        }
 
         if view::search_covers_chat(self) {
             self.chat_search = None;
         }
+
+        self.jump_to(id)
+    }
+
+    /// The chat of a message, and the last row to show with it.
+    fn find_place(&self, chat: &str, id: &str) -> rusqlite::Result<Option<(String, Option<i64>)>> {
+        let chat = self.store.resolve(chat)?;
+
+        let Some(row) = self.store.message_row(&chat, id)? else {
+            return Ok(None);
+        };
+
+        let until = self.store.later_row(&chat, row, SHOWN_AROUND)?;
+
+        Ok(Some((chat, until)))
+    }
+
+    /// Moves on from an old message, the same number of messages stays loaded.
+    pub(super) fn load_newer(&mut self) -> Task<Message> {
+        let Some(open) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        let (Some(until), Some(last)) = (open.until, open.messages.last()) else {
+            return Task::none();
+        };
+
+        let last = last.id.clone();
+
+        match self.store.later_row(&open.id, until, SHOWN_AROUND) {
+            Ok(until) => open.until = until,
+            Err(error) => {
+                self.notice = Some(format!("Could not read the chat: {error}"));
+
+                return Task::none();
+            }
+        }
+
+        self.reload();
+
+        // shows where the reading went on
+        self.jump_to(last)
+    }
+
+    fn jump_to(&mut self, id: String) -> Task<Message> {
+        if let Some(open) = &mut self.open_chat {
+            open.is_jumping = true;
+            open.sees_newest = false;
+        }
+
+        self.found = Some(id.clone());
 
         let wait = async { tokio::time::sleep(TINT_TIME).await };
 
         Task::batch([
             operate(ScrollToFound::default()),
             Task::perform(wait, move |()| Message::HideTint(id.clone())),
-            self.mark_open_chat_read(),
         ])
+    }
+
+    pub(super) fn finish_jump(&mut self, from_end: f32) -> Task<Message> {
+        if let Some(open) = &mut self.open_chat {
+            open.is_jumping = false;
+        }
+
+        self.notice_scroll(from_end)
     }
 
     pub(super) fn hide_tint(&mut self, id: &str) {
@@ -203,12 +263,14 @@ impl App {
     }
 }
 
-/// Puts the found message in the middle of the list.
+/// Puts the found message in the middle of the list and tells where that is.
 #[derive(Default)]
 pub struct ScrollToFound {
     window: Rectangle,
     content: Rectangle,
     found: Option<Rectangle>,
+    /// known after the first round, the second one scrolls there
+    from_end: Option<f32>,
 }
 
 impl Operation<Message> for ScrollToFound {
@@ -228,25 +290,37 @@ impl Operation<Message> for ScrollToFound {
         bounds: Rectangle,
         content_bounds: Rectangle,
         _translation: Vector,
-        _state: &mut dyn Scrollable,
+        state: &mut dyn Scrollable,
     ) {
-        if id == Some(&Id::new(MESSAGE_LIST)) {
-            self.window = bounds;
-            self.content = content_bounds;
+        if id != Some(&Id::new(MESSAGE_LIST)) {
+            return;
+        }
+
+        self.window = bounds;
+        self.content = content_bounds;
+
+        if let Some(from_end) = self.from_end {
+            state.scroll_to(AbsoluteOffset {
+                x: None,
+                y: Some(from_end),
+            });
         }
     }
 
     fn finish(&self) -> Outcome<Message> {
+        if let Some(from_end) = self.from_end {
+            return Outcome::Some(Message::Jumped(from_end));
+        }
+
         let Some(found) = self.found else {
-            return Outcome::None;
+            // nothing moved, so nobody has seen the newest message
+            return Outcome::Some(Message::Jumped(f32::INFINITY));
         };
 
-        let offset = AbsoluteOffset {
-            x: None,
-            y: Some(offset_from_end(self.window, self.content, found)),
-        };
-
-        Outcome::Chain(Box::new(scroll_to(Id::new(MESSAGE_LIST), offset)))
+        Outcome::Chain(Box::new(Self {
+            from_end: Some(offset_from_end(self.window, self.content, found)),
+            ..Self::default()
+        }))
     }
 }
 
@@ -306,18 +380,70 @@ mod tests {
         assert_eq!(offset_from_end(window, area(50.0, 90.0), area(60.0, 20.0)), 0.0);
     }
 
-    #[test]
-    fn opening_an_old_hit_loads_the_chat_up_to_it() {
-        let mut app = app_with_messages(300);
-
-        let _ = app.update(Message::OpenHit(FRIEND.into(), "m50".into()));
-
+    fn shown(app: &App) -> (&str, &str, usize) {
         let messages = &app.open_chat.as_ref().unwrap().messages;
-        assert_eq!(messages[0].id, "m30");
-        assert_eq!(app.found.as_deref(), Some("m50"));
 
-        let _ = app.update(Message::HideTint("m50".into()));
+        (&messages[0].id, &messages[messages.len() - 1].id, messages.len())
+    }
+
+    #[test]
+    fn old_hit_loads_only_what_is_around_it() {
+        let mut app = app_with_messages(1000);
+
+        let _ = app.update(Message::OpenHit(FRIEND.into(), "m300".into()));
+        assert_eq!(shown(&app), ("m250", "m350", 101));
+        assert_eq!(app.found.as_deref(), Some("m300"));
+
+        let _ = app.update(Message::HideTint("m300".into()));
         assert_eq!(app.found, None);
+
+        let _ = app.update(Message::LoadNewer);
+        assert_eq!(shown(&app), ("m300", "m400", 101));
+        assert_eq!(app.found.as_deref(), Some("m350"));
+
+        let _ = app.update(Message::ShowNewest);
+        assert_eq!(shown(&app), ("m900", "m999", 100));
+        assert!(app.open_chat.as_ref().unwrap().until.is_none());
+    }
+
+    #[test]
+    fn reading_on_ends_at_the_newest_message() {
+        let mut app = app_with_messages(200);
+
+        let _ = app.update(Message::OpenHit(FRIEND.into(), "m90".into()));
+        assert_eq!(shown(&app), ("m40", "m140", 101));
+
+        let _ = app.update(Message::LoadNewer);
+        let _ = app.update(Message::LoadNewer);
+        assert_eq!(shown(&app), ("m99", "m199", 101));
+        assert!(app.open_chat.as_ref().unwrap().until.is_none());
+    }
+
+    #[test]
+    fn newest_message_counts_as_seen_only_at_the_end() {
+        let mut app = app_with_messages(300);
+        let sees_newest = |app: &App| app.open_chat.as_ref().unwrap().sees_newest;
+
+        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        assert!(sees_newest(&app));
+
+        // the list still has its old position until the jump is done
+        let _ = app.update(Message::OpenHit(FRIEND.into(), "m250".into()));
+        let _ = app.update(Message::Scrolled(0.0));
+        assert!(!sees_newest(&app));
+
+        let _ = app.update(Message::Jumped(900.0));
+        assert!(!sees_newest(&app));
+        let _ = app.update(Message::Scrolled(0.0));
+        assert!(sees_newest(&app));
+
+        // the end of what is loaded is not the end of the chat
+        let _ = app.update(Message::OpenHit(FRIEND.into(), "m20".into()));
+        let _ = app.update(Message::Jumped(0.0));
+        assert!(!sees_newest(&app));
+
+        let _ = app.update(Message::ShowNewest);
+        assert!(sees_newest(&app));
     }
 
     #[test]

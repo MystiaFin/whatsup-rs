@@ -31,6 +31,8 @@ pub const SEARCH: &str = "search";
 pub const WINDOW_SIZE: Size = Size::new(1280.0, 800.0);
 
 const PAGE_SIZE: u32 = 100;
+/// this close to the end the newest message is on screen
+const NEAR_END: f32 = 20.0;
 const WAITING_UPDATES: usize = 256;
 
 pub struct App {
@@ -107,6 +109,12 @@ pub struct OpenChat {
     pub messages: Vec<store::Message>,
     pub has_older: bool,
     limit: u32,
+    /// row of the last message shown, None shows everything up to the newest
+    pub until: Option<i64>,
+    /// false while the newest message is out of sight, then nothing counts as read
+    pub sees_newest: bool,
+    /// the list has not moved to the found message yet, its position means nothing
+    is_jumping: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -131,6 +139,11 @@ pub enum Message {
     ShowAllChats,
     OpenChat(String),
     LoadOlder,
+    LoadNewer,
+    ShowNewest,
+    /// how far the message list is from its end
+    Scrolled(f32),
+    Jumped(f32),
     LinkAgain,
     DismissNotice,
 
@@ -289,6 +302,10 @@ impl App {
 
                 self.reload();
             }
+            Message::LoadNewer => return self.load_newer(),
+            Message::ShowNewest => return self.show_newest(),
+            Message::Scrolled(from_end) => return self.notice_scroll(from_end),
+            Message::Jumped(from_end) => return self.finish_jump(from_end),
             Message::LinkAgain => {
                 self.screen = Screen::Waiting;
                 self.open_chat = None;
@@ -449,16 +466,46 @@ impl App {
             return operation::focus(COMPOSER);
         }
 
+        Task::batch([self.show_newest(), operation::focus(COMPOSER)])
+    }
+
+    fn show_newest(&mut self) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        // older messages are only worth keeping when nothing is missing after them
+        if chat.until.take().is_some() {
+            chat.limit = PAGE_SIZE;
+        }
+
+        chat.sees_newest = true;
+        chat.is_jumping = false;
         self.reload();
 
         // the list is anchored to the bottom, so its start is the newest message
         let scroll_down = operation::snap_to(MESSAGE_LIST, scrollable::RelativeOffset::START);
 
-        Task::batch([
-            scroll_down,
-            operation::focus(COMPOSER),
-            self.mark_open_chat_read(),
-        ])
+        Task::batch([scroll_down, self.mark_open_chat_read()])
+    }
+
+    fn notice_scroll(&mut self, from_end: f32) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        if chat.is_jumping {
+            return Task::none();
+        }
+
+        let saw_newest = chat.sees_newest;
+        chat.sees_newest = chat.until.is_none() && from_end < NEAR_END;
+
+        if saw_newest || !chat.sees_newest {
+            return Task::none();
+        }
+
+        self.mark_open_chat_read()
     }
 
     /// Returns false when nothing changed. The messages are there after a reload.
@@ -479,6 +526,9 @@ impl App {
             messages: Vec::new(),
             has_older: false,
             limit: PAGE_SIZE,
+            until: None,
+            sees_newest: true,
+            is_jumping: false,
         });
         self.stickers.clear();
         self.chat_search = None;
@@ -513,7 +563,7 @@ impl App {
         }
 
         open.name = self.store.chat_name(&open.id)?;
-        open.messages = self.store.messages(&open.id, open.limit)?;
+        open.messages = self.store.messages(&open.id, open.limit, open.until)?;
         open.has_older = open.messages.len() == open.limit as usize;
 
         Ok(())
@@ -533,7 +583,7 @@ impl App {
             .iter()
             .any(|entry| entry.id == chat.id && entry.unread > 0);
 
-        if !has_unread || !self.window_is_focused || !self.is_online() {
+        if !has_unread || !chat.sees_newest || !self.window_is_focused || !self.is_online() {
             return Task::none();
         }
 
@@ -581,7 +631,7 @@ impl App {
     }
 
     fn start_send(
-        &self,
+        &mut self,
         send: impl Future<Output = Result<(), String>> + Send + 'static,
     ) -> Task<Message> {
         let show_pending = async {
@@ -592,6 +642,7 @@ impl App {
         };
 
         Task::batch([
+            self.show_newest(),
             Task::perform(send, |result| {
                 Message::Finished(result.map_err(|error| format!("Not sent: {error}")))
             }),

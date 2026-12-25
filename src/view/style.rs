@@ -427,6 +427,26 @@ pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+pub fn floating_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
+    let background = match status {
+        button::Status::Hovered | button::Status::Pressed => colors.row_hover,
+        _ => colors.composer,
+    };
+
+    button::Style {
+        background: Some(Background::Color(background)),
+        border: border::rounded(ROUND),
+        shadow: Shadow {
+            color: colors.shadow,
+            offset: Vector::new(0.0, 1.0),
+            blur_radius: 2.0,
+        },
+        ..button::Style::default()
+    }
+}
+
 pub fn accent_button(theme: &Theme, status: button::Status) -> button::Style {
     let colors = colors(theme);
 
@@ -482,8 +502,12 @@ pub fn composer_input(theme: &Theme, _status: text_editor::Status) -> text_edito
     }
 }
 
-pub fn thin_scrollbar() -> scrollable::Direction {
-    let bar = scrollable::Scrollbar::new().width(6).scroller_width(6);
+/// The margin makes a thin one easier to grab.
+pub fn scrollbar_of(width: f32) -> scrollable::Direction {
+    let bar = scrollable::Scrollbar::new()
+        .width(width)
+        .scroller_width(width)
+        .margin(1);
 
     scrollable::Direction::Vertical(bar)
 }
@@ -505,6 +529,19 @@ pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style
         colors.scrollbar
     };
 
+    scrollbar_in(thumb, theme, status)
+}
+
+/// Out of the way until the mouse is over the list.
+pub fn hidden_scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    if matches!(status, scrollable::Status::Active { .. }) {
+        return scrollbar_in(Color::TRANSPARENT, theme, status);
+    }
+
+    scrollbar(theme, status)
+}
+
+fn scrollbar_in(thumb: Color, theme: &Theme, status: scrollable::Status) -> scrollable::Style {
     let rail = scrollable::Rail {
         background: None,
         border: Border::default(),

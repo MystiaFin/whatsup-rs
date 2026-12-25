@@ -138,9 +138,9 @@ fn chat_list(app: &App) -> Element<'_, Message> {
     }
 
     scrollable(list)
-        .direction(style::thin_scrollbar())
+        .direction(style::scrollbar_of(6.0))
         .height(Fill)
-        .style(style::scrollbar)
+        .style(style::hidden_scrollbar)
         .into()
 }
 
@@ -184,7 +184,7 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
 
     let lines = column![first_line, second_line].spacing(3);
     let content = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), lines]
-        .spacing(14)
+        .spacing(16)
         .align_y(Center);
 
     list_row(content, is_open, Message::OpenChat(chat.id.clone()))

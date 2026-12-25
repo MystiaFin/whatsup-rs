@@ -23,6 +23,7 @@ pub enum Icon {
     Clip,
     Clock,
     Close,
+    Down,
     Failed,
     Group,
     Moon,
@@ -45,10 +46,14 @@ impl Icon {
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='8.5'/><path d='M6 6l12 12'/>"
             ),
+            // filled because it is always the open page, the lines are holes
             Icon::Chats => outline!(
                 "0 0 24 24",
-                "<path d='M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H8.5L3.5 21V7A2.5 2.5 0 0 1 6 4.5z'/>
-                 <path d='M8 9.2h8M8 13h5'/>"
+                "<path fill='#000' stroke='none' fill-rule='evenodd'
+                 d='M6 3.6h12A3.4 3.4 0 0 1 21.4 7v8a3.4 3.4 0 0 1-3.4 3.4H8.900L4.2 21.7
+                 A1 1 0 0 1 2.6 20.900V7A3.4 3.4 0 0 1 6 3.600z
+                 M8 8.300a.9.9 0 0 0 0 1.800h8a.9.9 0 0 0 0-1.800z
+                 M8 12.100a.9.9 0 0 0 0 1.800h5a.9.9 0 0 0 0-1.800z'/>"
             ),
             Icon::Clip => outline!(
                 "0 0 24 24",
@@ -61,6 +66,7 @@ impl Icon {
                  <path d='M10 3v2.7h2'/></g>"
             ),
             Icon::Close => outline!("0 0 24 24", "<path d='M6.5 6.5l11 11M17.5 6.5l-11 11'/>"),
+            Icon::Down => outline!("0 0 24 24", "<path d='M6.5 9.5l5.5 5.5 5.5-5.5'/>"),
             Icon::Failed => outline!(
                 "0 0 16 11",
                 "<g stroke-width='1.2'><circle cx='10' cy='5.5' r='4.7'/>

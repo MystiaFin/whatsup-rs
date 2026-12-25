@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Result, params};
+use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
@@ -197,8 +197,8 @@ impl Store {
         Ok(added > 0)
     }
 
-    /// The newest `limit` messages, oldest first.
-    pub fn messages(&self, chat: &str, limit: u32) -> Result<Vec<Message>> {
+    /// The newest `limit` messages, oldest first. With a row they end there instead.
+    pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
         let connection = self.lock();
 
         let mut statement = connection.prepare_cached(
@@ -209,11 +209,14 @@ impl Store {
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
              WHERE m.chat = ?1
+               AND (m.sent_at, m.rowid) <= (
+                   COALESCE((SELECT sent_at FROM messages WHERE rowid = ?3), 9223372036854775807),
+                   COALESCE(?3, 9223372036854775807))
              ORDER BY m.sent_at DESC, m.rowid DESC
              LIMIT ?2",
         )?;
 
-        let rows = statement.query_map(params![chat, limit], |row| {
+        let rows = statement.query_map(params![chat, limit, until], |row| {
             let sender: String = row.get(1)?;
             let media_path: Option<String> = row.get(9)?;
             let width: Option<u32> = row.get(12)?;
@@ -239,6 +242,38 @@ impl Store {
         messages.reverse();
 
         Ok(messages)
+    }
+
+    pub fn message_row(&self, chat: &str, id: &str) -> Result<Option<i64>> {
+        self.lock()
+            .query_row(
+                "SELECT rowid FROM messages WHERE chat = ?1 AND id = ?2",
+                [chat, id],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// The row that many messages later, None when the newest message is not further away.
+    pub fn later_row(&self, chat: &str, row: i64, count: u32) -> Result<Option<i64>> {
+        let connection = self.lock();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT rowid FROM messages
+             WHERE chat = ?1 AND (sent_at, rowid) > (
+                 (SELECT sent_at FROM messages WHERE rowid = ?2), ?2)
+             ORDER BY sent_at, rowid
+             LIMIT ?3",
+        )?;
+
+        let rows = statement.query_map(params![chat, row, count + 1], |row| row.get(0))?;
+        let later: Vec<i64> = rows.collect::<Result<_>>()?;
+
+        if later.len() <= count as usize {
+            return Ok(None);
+        }
+
+        Ok(later.get(count as usize - 1).copied())
     }
 
     /// The newest incoming messages, as many as the chat counts as unread.

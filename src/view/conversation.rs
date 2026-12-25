@@ -29,7 +29,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .into();
     };
 
-    let messages = container(message_list(app, chat)).align_bottom(Fill);
+    let mut messages = stack![container(message_list(app, chat)).align_bottom(Fill)];
+
+    if !chat.sees_newest {
+        messages = messages.push(newest_button());
+    }
+
     let background = container(Wallpaper).style(style::fill(|colors| colors.chat));
     let body = stack![background, column![messages, composer(app)]];
 
@@ -37,7 +42,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
-    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text).font(style::MEDIUM);
+    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
 
     let search = button(icon(Icon::Search, 24.0, |colors| colors.text))
         .padding(8)
@@ -102,6 +107,14 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         previous = Some(message);
     }
 
+    if chat.until.is_some() {
+        let load_newer = button(text("Load newer messages").size(13))
+            .style(style::plain_button)
+            .on_press(Message::LoadNewer);
+
+        items.push((i64::MAX, container(load_newer).center_x(Fill).into()));
+    }
+
     // the key keeps the state of a message with it when older ones load above
     let list = keyed_column(items)
         .width(Fill)
@@ -109,10 +122,24 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
 
     scrollable(list)
         .id(MESSAGE_LIST)
-        .direction(style::thin_scrollbar())
+        .direction(style::scrollbar_of(2.0))
         .anchor_bottom()
+        .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
         .width(Fill)
         .style(style::scrollbar)
+        .into()
+}
+
+fn newest_button() -> Element<'static, Message> {
+    let button = button(icon(Icon::Down, 24.0, |colors| colors.secondary))
+        .padding(8)
+        .style(style::floating_button)
+        .on_press(Message::ShowNewest);
+
+    container(button)
+        .align_right(Fill)
+        .align_bottom(Fill)
+        .padding(16)
         .into()
 }
 
