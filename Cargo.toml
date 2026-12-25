@@ -1,0 +1,30 @@
+[package]
+name = "wa-iced"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Unofficial native WhatsApp client drawn with iced"
+
+[dependencies]
+# whatsapp protocol: pairing, encryption, sending, history
+whatsapp-rust = "0.9.0"
+
+# ui
+iced = { version = "0.14", features = ["tokio", "image", "qr_code", "advanced-shaping"] }
+
+# local copy of chats, must match the sqlite version whatsapp-rust links
+rusqlite = "0.43"
+
+tokio = { version = "1", features = ["sync", "time", "rt", "fs", "macros"] }
+chrono = "0.4"
+dirs = "6"
+image = "0.25"
+notify-rust = "4"
+open = "5"
+rfd = "0.17"
+log = "0.4"
+env_logger = "0.11"
+
+[profile.release]
+lto = "thin"
+strip = true

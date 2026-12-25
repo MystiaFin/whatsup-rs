@@ -1,0 +1,167 @@
+use std::collections::HashMap;
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use whatsapp_rust::Client;
+use whatsapp_rust::download::MediaType;
+use whatsapp_rust::media::{ImageOptions, image_message};
+use whatsapp_rust::prelude::{Jid, MessageBuilderExt, wa};
+use whatsapp_rust::upload::UploadOptions;
+use whatsapp_rust::wacore_binary::JidExt;
+
+use super::media::{self, PreparedImage};
+use crate::paths;
+use crate::store::{NewMessage, Status, Store};
+
+type Problem = Box<dyn Error + Send + Sync>;
+
+static NEXT_LOCAL_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Puts the message in the chat right away, before WhatsApp has it.
+fn add_pending(store: &Store, chat: &str, text: &str) -> Result<String, Problem> {
+    let now = chrono::Utc::now();
+    let count = NEXT_LOCAL_ID.fetch_add(1, Ordering::Relaxed);
+    let id = format!("local-{}-{count}", now.timestamp_millis());
+
+    store.add_message(&NewMessage {
+        chat: chat.to_string(),
+        id: id.clone(),
+        sender: "me".to_string(),
+        from_me: true,
+        text: text.to_string(),
+        sent_at: now.timestamp(),
+        status: Status::Sending,
+        image: None,
+    })?;
+
+    Ok(id)
+}
+
+async fn deliver(
+    client: &Client,
+    store: &Store,
+    chat: &str,
+    local_id: &str,
+    message: wa::Message,
+) -> Result<(), Problem> {
+    let to: Jid = chat.parse()?;
+    let sent = client.send_message(to, message).await?;
+
+    store.finish_send(chat, local_id, &sent.message_id.to_string())?;
+
+    Ok(())
+}
+
+pub async fn send_text(
+    client: Arc<Client>,
+    store: Arc<Store>,
+    chat: String,
+    text: String,
+) -> Result<(), String> {
+    let local_id = add_pending(&store, &chat, &text).map_err(|error| error.to_string())?;
+    let message = wa::Message::text(text);
+    let result = deliver(&client, &store, &chat, &local_id, message).await;
+
+    finish(result, &store, &chat, &local_id)
+}
+
+pub async fn send_image(
+    client: Arc<Client>,
+    store: Arc<Store>,
+    chat: String,
+    path: PathBuf,
+) -> Result<(), String> {
+    let prepared = tokio::task::spawn_blocking(move || media::prepare_image(path))
+        .await
+        .map_err(|error| error.to_string())??;
+
+    let local_id = add_pending(&store, &chat, "").map_err(|error| error.to_string())?;
+    let result = upload_and_deliver(&client, &store, &chat, &local_id, prepared).await;
+
+    finish(result, &store, &chat, &local_id)
+}
+
+async fn upload_and_deliver(
+    client: &Client,
+    store: &Store,
+    chat: &str,
+    local_id: &str,
+    prepared: PreparedImage,
+) -> Result<(), Problem> {
+    let path = paths::media_file(chat, local_id, "jpg");
+    tokio::fs::write(&path, &prepared.jpeg).await?;
+    store.set_image_path(chat, local_id, &path)?;
+
+    let upload = client
+        .upload(prepared.jpeg, MediaType::Image, UploadOptions::new())
+        .await?;
+
+    let options = ImageOptions::default()
+        .with_mimetype("image/jpeg")
+        .with_jpeg_thumbnail(prepared.thumbnail);
+    let mut message = image_message(upload, options);
+
+    // without a size the receiving phone shows a square placeholder
+    if let Some(image) = message.image_message.as_option_mut() {
+        image.width = Some(prepared.width);
+        image.height = Some(prepared.height);
+    }
+
+    deliver(client, store, chat, local_id, message).await
+}
+
+fn finish(
+    result: Result<(), Problem>,
+    store: &Store,
+    chat: &str,
+    local_id: &str,
+) -> Result<(), String> {
+    let Err(error) = result else {
+        return Ok(());
+    };
+
+    if let Err(store_error) = store.fail_send(chat, local_id) {
+        log::error!("failed to mark a message as failed: {store_error}");
+    }
+
+    Err(error.to_string())
+}
+
+/// Clears the unread count here and tells WhatsApp, which follows the
+/// read receipt setting of the account.
+pub async fn mark_read(client: Arc<Client>, store: Arc<Store>, chat: String) -> Result<(), String> {
+    mark_read_inner(&client, &store, &chat)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn mark_read_inner(client: &Client, store: &Store, chat: &str) -> Result<(), Problem> {
+    let messages = store.unread_messages(chat)?;
+
+    store.set_unread(chat, 0)?;
+
+    // one receipt per author, a separate one per message would be a burst of traffic
+    let mut ids_by_author: HashMap<(String, String), Vec<String>> = HashMap::new();
+
+    for message in messages {
+        ids_by_author
+            .entry((message.address, message.sender))
+            .or_default()
+            .push(message.id);
+    }
+
+    for ((address, sender), ids) in ids_by_author {
+        let address: Jid = address.parse()?;
+        let sender: Jid = sender.parse()?;
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+
+        // only groups need to know whose message was read
+        let author = address.is_group().then_some(&sender);
+
+        client.mark_as_read(&address, author, &ids).await?;
+    }
+
+    Ok(())
+}
