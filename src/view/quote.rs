@@ -1,5 +1,5 @@
-use iced::widget::{Column, Space, container, row, text};
-use iced::{Element, Fill, Shrink};
+use iced::widget::{Column, Container, Space, container, row, text};
+use iced::{Fill, Shrink};
 
 use super::ellipsis::ellipsis;
 use super::style;
@@ -11,7 +11,7 @@ const MOST_LINES: usize = 3;
 const LINE_LETTERS: usize = 60;
 
 // a message inside of another one, or above the field where it is answered
-pub fn quote<'a>(sender_name: &str, from_me: bool, words: &str) -> Element<'a, Message> {
+pub fn quote<'a>(sender_name: &str, from_me: bool, words: &str) -> Container<'a, Message> {
     let shown_name = if from_me { "You" } else { sender_name };
     let name = ellipsis(String::from(shown_name), 12.8, |colors| colors.text)
         .font(style::MEDIUM)
@@ -38,7 +38,6 @@ pub fn quote<'a>(sender_name: &str, from_me: bool, words: &str) -> Element<'a, M
         .height(Shrink)
         .style(style::quote_box)
         .clip(true)
-        .into()
 }
 
 fn shorten(words: &str) -> String {

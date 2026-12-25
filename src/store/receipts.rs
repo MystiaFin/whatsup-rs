@@ -1,6 +1,6 @@
 use rusqlite::{Result, params};
 
-use super::Store;
+use super::{Status, Store};
 use super::contacts::{choose_name, resolve_id};
 
 /// What someone did with my message, and when, in unix seconds.
@@ -45,6 +45,38 @@ impl Store {
         )?;
 
         Ok(())
+    }
+
+    // a group is only as far as its slowest member. returns whether the ticks changed
+    pub fn raise_group_status(&self, chat: &str, message: &str) -> Result<bool> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        let (member_count, reader_count, receiver_count): (u32, u32, u32) = connection.query_row(
+            "SELECT COALESCE((SELECT other_members FROM chats WHERE id = ?1), 0),
+                    COUNT(COALESCE(read_at, played_at)), COUNT(*)
+             FROM receipts WHERE chat = ?1 AND message = ?2",
+            params![chat, message],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+
+        if member_count == 0 || receiver_count < member_count {
+            return Ok(false);
+        }
+
+        let status = if reader_count >= member_count {
+            Status::Read
+        } else {
+            Status::Delivered
+        };
+
+        let raised = connection.execute(
+            "UPDATE messages SET status = ?3
+             WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status < ?3",
+            params![chat, message, status.to_number()],
+        )?;
+
+        Ok(raised > 0)
     }
 
     // the last one who read it first

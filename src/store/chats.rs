@@ -201,6 +201,11 @@ impl Store {
         Ok(())
     }
 
+    // how many people besides me are in a group
+    pub fn set_other_members(&self, id: &str, count: usize) -> Result<()> {
+        self.set_chat_value(id, "other_members", i64::try_from(count).unwrap_or(0))
+    }
+
     // in seconds, 0 when messages stay, none when it is not known yet
     pub fn timer(&self, id: &str) -> Result<Option<u32>> {
         let connection = self.lock();

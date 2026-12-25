@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use whatsapp_rust::prelude::{Client, Jid};
-use whatsapp_rust::{AppStateResyncMode, GroupMetadataResult, WAPatchName};
+use whatsapp_rust::{AppStateResyncMode, GroupMetadata, GroupMetadataResult, WAPatchName};
 
 use super::super::Update;
 use super::super::timer::read_group_timer;
@@ -90,12 +90,12 @@ pub fn load_groups(client: Arc<Client>, store: Arc<Store>, mut updates: Sender<U
 
         let group_ids: Vec<Jid> = groups.into_iter().map(|group| group.id).collect();
 
-        load_group_timers(&client, &store, account, &group_ids).await;
+        load_group_facts(&client, &store, account, &group_ids).await;
     });
 }
 
-// the short list above leaves out how long a group keeps its messages
-async fn load_group_timers(client: &Client, store: &Store, account: u64, group_ids: &[Jid]) {
+// the short list above leaves out the members and how long a group keeps its messages
+async fn load_group_facts(client: &Client, store: &Store, account: u64, group_ids: &[Jid]) {
     let asked_at = chrono::Utc::now().timestamp();
 
     let results = match client.groups().fetch_metadata_batch(group_ids).await {
@@ -115,11 +115,16 @@ async fn load_group_timers(client: &Client, store: &Store, account: u64, group_i
             continue;
         };
 
-        let timer_seconds = read_group_timer(&group);
-        let saved = store.set_timer(&group.id.to_non_ad_string(), timer_seconds, asked_at);
-
-        if let Err(error) = saved {
-            log::error!("failed to save the timer of a group: {error}");
+        if let Err(error) = save_group_facts(store, &group, asked_at) {
+            log::error!("failed to save what is known about a group: {error}");
         }
     }
+}
+
+fn save_group_facts(store: &Store, group: &GroupMetadata, asked_at: i64) -> rusqlite::Result<()> {
+    let id = group.id.to_non_ad_string();
+    let other_members = group.participants.len().saturating_sub(1);
+
+    store.set_timer(&id, read_group_timer(group), asked_at)?;
+    store.set_other_members(&id, other_members)
 }

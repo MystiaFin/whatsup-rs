@@ -514,3 +514,62 @@ fn an_empty_chat_stays_in_the_list_until_it_is_deleted() {
     store.delete_chat(ANA, 5).unwrap();
     assert_eq!(store.chats().unwrap().len(), 2);
 }
+
+#[test]
+fn a_group_has_read_a_message_when_everyone_has() {
+    let store = open_empty();
+    let mine = NewMessage {
+        from_me: true,
+        sender: ME.into(),
+        ..message("5@g.us", "A", 10)
+    };
+    store.add_message(&mine).unwrap();
+    store.set_other_members("5@g.us", 3).unwrap();
+
+    let read = Seen {
+        read_at: Some(20),
+        ..Seen::default()
+    };
+
+    for person in [ANA, BIMA] {
+        store.add_receipt("5@g.us", "A", person, read).unwrap();
+        assert!(!store.raise_group_status("5@g.us", "A").unwrap());
+    }
+
+    let delivered = Seen {
+        delivered_at: Some(21),
+        ..Seen::default()
+    };
+    let last_person = "3@s.whatsapp.net";
+    store.add_receipt("5@g.us", "A", last_person, delivered).unwrap();
+    assert!(store.raise_group_status("5@g.us", "A").unwrap());
+    assert_eq!(read_only_message(&store, "5@g.us").status, Status::Delivered);
+
+    store.add_receipt("5@g.us", "A", last_person, read).unwrap();
+    assert!(store.raise_group_status("5@g.us", "A").unwrap());
+    assert_eq!(read_only_message(&store, "5@g.us").status, Status::Read);
+}
+
+#[test]
+fn a_quote_knows_whether_it_is_mine() {
+    let store = open_empty();
+    let mine = NewMessage {
+        from_me: true,
+        ..message(ANA, "A", 10)
+    };
+    let answer = NewMessage {
+        quote: Some(Quote {
+            id: "A".into(),
+            sender: "77@lid".into(),
+            text: "text of A".into(),
+        }),
+        ..message(ANA, "B", 20)
+    };
+    store.add_message(&mine).unwrap();
+    store.add_message(&answer).unwrap();
+
+    let messages = store.messages(ANA, 10, None).unwrap();
+    let quote = messages[1].quote.as_ref().expect("it answers a message");
+    assert!(quote.from_me);
+    assert_eq!(quote.text, "text of A");
+}

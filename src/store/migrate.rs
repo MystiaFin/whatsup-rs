@@ -83,6 +83,8 @@ const VERSION_3: &str = "
 -- when the newest removed message was sent. keeps an empty chat in the list, 0 for one
 -- that was deleted or never used
 ALTER TABLE chats ADD COLUMN emptied_at INTEGER NOT NULL DEFAULT 0;
+-- the members of a group without me, 0 when nobody asked yet
+ALTER TABLE chats ADD COLUMN other_members INTEGER NOT NULL DEFAULT 0;
 ";
 
 const NEWEST: i64 = 3;

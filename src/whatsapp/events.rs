@@ -144,13 +144,17 @@ fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
     // one member reading does not mean the whole group did
     let is_group = receipt.source.chat.is_group();
 
+    let mut has_changed = !is_group;
+
     for id in &receipt.message_ids {
         store.add_receipt(&chat, id.as_ref(), &reader, seen)?;
 
-        if !is_group {
+        if is_group {
+            has_changed |= store.raise_group_status(&chat, id.as_ref())?;
+        } else {
             store.raise_status(&chat, id.as_ref(), status)?;
         }
     }
 
-    Ok((!is_group).then_some(Update::ChatsChanged))
+    Ok(has_changed.then_some(Update::ChatsChanged))
 }

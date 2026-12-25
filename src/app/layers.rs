@@ -71,3 +71,114 @@ impl App {
 pub fn open_menu(menu: Menu) -> impl Fn(Point) -> Message {
     move |at| Message::OpenMenu(menu.clone(), at)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{DeletionMessage, MessageAction, Panel, SelectionMessage};
+    use crate::store::{NewMessage, Status, Store};
+    use iced::keyboard::Modifiers;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    const FRIEND: &str = "1@s.whatsapp.net";
+
+    fn app_with_open_chat() -> App {
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+
+        for number in 0..5 {
+            store
+                .add_message(&NewMessage {
+                    chat: FRIEND.into(),
+                    id: format!("m{number}"),
+                    sender: FRIEND.into(),
+                    text: String::from("halo"),
+                    sent_at: number,
+                    status: Status::Sent,
+                    ..NewMessage::default()
+                })
+                .expect("failed to add");
+        }
+
+        let mut app = App::new(Arc::new(store)).0;
+        let _ = app.update(Message::OpenChat(FRIEND.into()));
+
+        app
+    }
+
+    fn act(app: &mut App, id: &str, action: MessageAction) {
+        let _ = app.update(Message::Act(id.into(), action));
+    }
+
+    #[test]
+    fn escape_closes_what_lies_on_top_first() {
+        let mut app = app_with_open_chat();
+        let _ = app.update(Message::ShowChatSearch);
+        act(&mut app, "m1", MessageAction::Reply);
+        act(&mut app, "m1", MessageAction::Select);
+        act(&mut app, "m1", MessageAction::Delete);
+
+        let _ = app.update(Message::Escape);
+        assert!(app.layer.is_none());
+        assert_eq!(app.selected_messages().len(), 1);
+
+        let _ = app.update(Message::Escape);
+        assert!(app.selected_messages().is_empty());
+
+        // the answer is still being written
+        assert!(app.stop_answering());
+        assert!(matches!(app.panel, Some(Panel::Search(_))));
+
+        let _ = app.update(Message::Escape);
+        assert!(app.panel.is_none());
+        assert!(app.open_chat.is_some());
+    }
+
+    #[test]
+    fn a_menu_does_not_survive_a_change_of_the_chat() {
+        let mut app = app_with_open_chat();
+        let _ = app.update(Message::OpenMenu(Menu::Message("m1".into()), Point::ORIGIN));
+        assert!(app.layer.is_some());
+
+        let _ = app.update(Message::OpenChat("2@s.whatsapp.net".into()));
+        assert!(app.layer.is_none());
+    }
+
+    #[test]
+    fn shift_marks_everything_in_between() {
+        let mut app = app_with_open_chat();
+        act(&mut app, "m1", MessageAction::Select);
+        let last_row = app.message("m3").expect("it is loaded").row;
+
+        let _ = app.update(Message::ModifiersChanged(Modifiers::SHIFT));
+        let _ = app.update(Message::Select(SelectionMessage::Toggle(last_row)));
+        assert_eq!(app.selected_messages().len(), 3);
+
+        let _ = app.update(Message::ModifiersChanged(Modifiers::empty()));
+        let _ = app.update(Message::Select(SelectionMessage::Toggle(last_row)));
+        assert_eq!(app.selected_messages().len(), 2);
+    }
+
+    #[test]
+    fn a_deletion_can_be_taken_back() {
+        let mut app = app_with_open_chat();
+
+        let _ = app.update(Message::Delete(DeletionMessage::ForMe(vec!["m1".into()])));
+        assert!(app.message("m1").is_none());
+        assert!(app.toast.as_ref().is_some_and(|toast| toast.has_undo));
+
+        let _ = app.update(Message::Delete(DeletionMessage::Undo));
+        assert!(app.message("m1").is_some());
+    }
+
+    #[test]
+    fn an_edit_gives_back_what_was_half_written() {
+        let mut app = app_with_open_chat();
+        let _ = app.start_edit("m1".into(), "halo");
+        let text_of = |app: &App| app.draft().expect("the chat is open").content.text();
+
+        assert_eq!(text_of(&app).trim(), "halo");
+        assert!(app.stop_answering());
+        assert_eq!(text_of(&app).trim(), "");
+    }
+}

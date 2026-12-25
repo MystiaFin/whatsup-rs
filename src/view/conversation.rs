@@ -277,6 +277,8 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
         Purpose::NewMessage => return None,
         Purpose::Answer(answer) => {
             quote(&answer.sender_name, answer.from_me, &answer.text)
+                .width(Fill)
+                .into()
         }
         Purpose::Edit { .. } => row![
             icon(Icon::Edit, 18.0, |colors| colors.accent),
