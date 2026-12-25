@@ -31,13 +31,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let background = container(Wallpaper).style(style::fill(|colors| colors.chat));
     let body = stack![background, column![messages, composer(app)]];
 
-    column![header(chat), body].into()
+    column![header(app, chat), body].into()
 }
 
-fn header(chat: &OpenChat) -> Element<'_, Message> {
+fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text).font(style::MEDIUM);
 
-    let line = row![avatar(&chat.id, &chat.name, AVATAR_SIZE), name]
+    let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name]
         .spacing(14)
         .align_y(Center);
 

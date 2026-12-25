@@ -4,6 +4,7 @@ use std::time::Duration;
 use iced::widget::image::Handle;
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
+use image::imageops::FilterType;
 use image::{
     AnimationDecoder, DynamicImage, Frames, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
 };
@@ -11,6 +12,7 @@ use image::{
 /// a small file can claim a huge size, so this is checked before decoding
 const LONGEST_SIDE: u32 = 2048;
 const STICKER_SIDE: u32 = 256;
+const AVATAR_SIDE: u32 = 96;
 
 /// must be even, see thin_out
 const MOST_FRAMES: usize = 128;
@@ -49,6 +51,18 @@ pub fn decode_sticker(bytes: &[u8]) -> Result<Vec<Frame>, String> {
     let picture = decode_still(bytes)?.into_rgba8();
 
     Ok(vec![to_frame(&picture, Duration::ZERO)])
+}
+
+/// A small square from the middle, the view rounds it.
+pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
+    let picture = decode_still(bytes)?;
+    let filled = picture.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, FilterType::Triangle);
+
+    Ok(Handle::from_rgba(
+        AVATAR_SIDE,
+        AVATAR_SIDE,
+        filled.into_rgba8().into_raw(),
+    ))
 }
 
 fn decode_still(bytes: &[u8]) -> Result<DynamicImage, String> {
@@ -280,6 +294,19 @@ mod tests {
 
         assert!(frames.len() <= MOST_FRAMES);
         assert_eq!(total_delay(&frames), Duration::from_millis(300 * 50));
+    }
+
+    #[test]
+    fn avatar_is_a_small_square() {
+        let wide = RgbaImage::from_pixel(640, 200, Rgba([10, 20, 30, 255]));
+        let Handle::Rgba { width, height, .. } =
+            decode_avatar(&encode(wide, ImageFormat::Png)).unwrap()
+        else {
+            panic!("expected decoded pixels");
+        };
+
+        assert_eq!((width, height), (96, 96));
+        assert!(decode_avatar(b"<svg/>").is_err());
     }
 
     #[test]

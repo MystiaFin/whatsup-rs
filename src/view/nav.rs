@@ -1,6 +1,7 @@
 use iced::widget::{Column, Space, button, center_x, container, stack, text};
 use iced::{Center, Element, Fill};
 
+use super::avatar::avatar;
 use super::icon::{Icon, icon};
 use super::style;
 use crate::app::{App, Message};
@@ -15,10 +16,16 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .style(style::round_button)
         .on_press(Message::SwitchTheme);
 
+    let own_picture = app
+        .own_id
+        .as_deref()
+        .map(|id| avatar(app, id, "You", 28.0));
+
     let buttons = Column::new()
         .push(chats_button(app))
         .push(Space::new().height(Fill))
         .push(switch_theme)
+        .push(own_picture)
         .spacing(8)
         .align_x(Center);
 

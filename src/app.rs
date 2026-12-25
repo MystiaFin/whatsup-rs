@@ -1,8 +1,10 @@
+mod avatars;
 mod stickers;
 
+pub use avatars::Avatar;
 pub use stickers::Sticker;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,7 +17,7 @@ use whatsapp_rust::Client;
 use crate::notification;
 use crate::store::{self, Chat, Store, THEME};
 use crate::view::style;
-use crate::whatsapp::{self, Command, Incoming, Update};
+use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Incoming, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
 pub const COMPOSER: &str = "composer";
@@ -43,6 +45,11 @@ pub struct App {
     drafts: HashMap<String, text_editor::Content>,
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
+    /// by chat or contact id
+    pub avatars: HashMap<String, Avatar>,
+    /// asked for while offline
+    waiting_avatars: HashSet<String>,
+    pub own_id: Option<String>,
 
     /// None follows the desktop
     chosen_theme: Option<Mode>,
@@ -118,6 +125,10 @@ pub enum Message {
     HideSticker(String),
     RetrySticker(String),
     StickerLoaded(String, Sticker),
+
+    ShowAvatar(String),
+    AvatarLoaded(String, CachedAvatar),
+    AvatarFetched(String, Result<FetchedAvatar, String>),
     OpenImage(PathBuf),
     Copy(String),
 
@@ -144,6 +155,9 @@ impl App {
             open_chat: None,
             drafts: HashMap::new(),
             stickers: HashMap::new(),
+            avatars: HashMap::new(),
+            waiting_avatars: HashSet::new(),
+            own_id: None,
             chosen_theme: None,
             system_theme: Mode::None,
             window_width: WINDOW_SIZE.width,
@@ -252,6 +266,9 @@ impl App {
                 self.open_chat = None;
                 self.drafts.clear();
                 self.stickers.clear();
+                self.avatars.clear();
+                self.waiting_avatars.clear();
+                self.own_id = None;
                 self.command(Command::LinkAgain);
             }
             Message::DismissNotice => self.notice = None,
@@ -272,6 +289,9 @@ impl App {
             Message::HideSticker(id) => self.hide_sticker(&id),
             Message::RetrySticker(id) => return self.retry_sticker(id),
             Message::StickerLoaded(id, sticker) => self.finish_sticker(id, sticker),
+            Message::ShowAvatar(id) => return self.show_avatar(id),
+            Message::AvatarLoaded(id, cached) => return self.finish_avatar_load(id, cached),
+            Message::AvatarFetched(id, result) => self.finish_avatar_fetch(id, result),
             Message::OpenImage(path) => {
                 if let Err(error) = open::that_detached(path) {
                     self.notice = Some(format!("Could not open the photo: {error}"));
@@ -298,7 +318,10 @@ impl App {
     fn apply(&mut self, update: Update) -> Task<Message> {
         match update {
             Update::Ready(commands) => self.commands = Some(commands),
-            Update::Client(client) => self.client = Some(client),
+            Update::Client(client) => {
+                self.client = Some(client);
+                self.learn_own_id();
+            }
 
             Update::QrCode(code) => match qr_code::Data::new(&code) {
                 Ok(data) => self.screen = Screen::QrCode(data),
@@ -313,8 +336,9 @@ impl App {
             Update::Connected => {
                 self.screen = Screen::Chats;
                 self.connection = Connection::Online;
+                self.learn_own_id();
 
-                return self.mark_open_chat_read();
+                return Task::batch([self.mark_open_chat_read(), self.fetch_waiting_avatars()]);
             }
             Update::Disconnected => self.connection = Connection::Offline,
             Update::Stopped(reason) => {
@@ -323,11 +347,19 @@ impl App {
             }
 
             Update::ChatsChanged => self.reload(),
+            Update::AvatarChanged(id) => return self.reload_avatar(id),
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::Closed => return iced::exit(),
         }
 
         Task::none()
+    }
+
+    /// Unknown until this device is linked.
+    fn learn_own_id(&mut self) {
+        let phone = self.client.as_ref().and_then(|client| client.pn());
+
+        self.own_id = phone.map(|phone| phone.to_non_ad_string());
     }
 
     fn handle_window(&mut self, event: window::Event) -> Task<Message> {

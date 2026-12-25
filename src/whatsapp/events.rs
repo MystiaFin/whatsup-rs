@@ -8,6 +8,7 @@ use whatsapp_rust::types::events::Receipt;
 use whatsapp_rust::types::presence::ReceiptType;
 use whatsapp_rust::wacore_binary::JidExt;
 
+use super::avatar::forget_avatar;
 use super::content::{self, Content};
 use super::{Incoming, Update, history, media};
 use crate::store::{Kind, NewMessage, Status, Store};
@@ -91,6 +92,17 @@ fn apply(event: &Event, store: &Store) -> Outcome {
             }
 
             Update::ChatsChanged
+        }
+        Event::PictureUpdate(change) => {
+            let id = store.resolve(&change.jid.to_non_ad_string())?;
+
+            if change.removed {
+                forget_avatar(store, &id)?;
+            } else {
+                store.expire_avatar(&id)?;
+            }
+
+            Update::AvatarChanged(id)
         }
         Event::MuteUpdate(mute) => {
             let muted_until = match (mute.action.muted, mute.action.mute_end_timestamp) {

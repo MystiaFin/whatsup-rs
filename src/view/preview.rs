@@ -13,7 +13,7 @@ use iced::{Pixels, Rectangle, Renderer, Size, window};
 use image::{Rgba, RgbaImage};
 
 use super::style;
-use crate::app::{App, Message, Screen, Sticker};
+use crate::app::{App, Avatar, Message, Screen, Sticker};
 use crate::picture;
 use crate::store::{Kind, Media, NewMessage, Status, Store};
 
@@ -178,6 +178,15 @@ impl Preview {
 
     fn open(&mut self, chat: &str) {
         self.send(Message::OpenChat(chat.into()));
+
+        let photo = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
+        let picture = picture::decode_avatar(&photo).unwrap();
+        self.app.own_id = Some("9@s.whatsapp.net".into());
+
+        for id in ["9@s.whatsapp.net", "1@s.whatsapp.net"] {
+            let ready = Avatar::Ready(picture.clone());
+            self.app.avatars.insert(id.into(), ready);
+        }
 
         let frames = picture::decode_sticker(&round_sticker()).unwrap();
         self.app.stickers.insert("round".into(), Sticker::Ready(frames));

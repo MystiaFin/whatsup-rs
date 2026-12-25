@@ -135,7 +135,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         }
 
         is_empty = false;
-        list = list.push(chat_row(chat, is_open));
+        list = list.push(chat_row(app, chat, is_open));
     }
 
     if is_empty {
@@ -161,7 +161,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
+fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Message> {
     let is_unread = chat.unread > 0;
 
     let (time_color, time_font): (style::Pick, Font) = if is_unread {
@@ -191,7 +191,7 @@ fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
     }
 
     let lines = column![first_line, second_line].spacing(3);
-    let content = row![avatar(&chat.id, &chat.name, AVATAR_SIZE), lines]
+    let content = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), lines]
         .spacing(14)
         .align_y(Center);
 

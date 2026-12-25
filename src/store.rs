@@ -1,9 +1,11 @@
+mod avatars;
 mod chats;
 mod contacts;
 mod messages;
 mod migrate;
 mod settings;
 
+pub use avatars::SavedAvatar;
 pub use chats::Chat;
 pub use messages::{Kind, Media, Message, NewMessage, Status};
 pub use settings::THEME;

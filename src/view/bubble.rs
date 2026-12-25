@@ -89,7 +89,7 @@ pub fn view<'a>(
     }
 
     let margin: Element<'_, Message> = if names_sender {
-        let picture = avatar(&message.sender, &message.sender_name, SENDER_AVATAR);
+        let picture = avatar(app, &message.sender, &message.sender_name, SENDER_AVATAR);
 
         container(picture)
             .width(SIDE_MARGIN)

@@ -1,3 +1,4 @@
+mod avatar;
 mod content;
 mod events;
 mod history;
@@ -5,6 +6,7 @@ mod media;
 mod send;
 mod session;
 
+pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::preview;
 pub use media::download_media;
 pub use send::{mark_read, send_image, send_text};
@@ -26,6 +28,8 @@ pub enum Update {
     Disconnected,
     /// something in the store is different now
     ChatsChanged,
+    /// the profile picture of this id is new or gone
+    AvatarChanged(String),
     NewMessage(Incoming),
     /// the session is over, only linking again brings it back
     Stopped(String),
