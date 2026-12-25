@@ -14,7 +14,7 @@ use image::{Rgba, RgbaImage};
 
 use super::style;
 use super::wallpaper::Pattern;
-use crate::app::{App, Avatar, Message, Photo, Screen, ScrollToFound, Sticker};
+use crate::app::{App, Avatar, Filter, Message, Photo, Screen, ScrollToFound, Sticker};
 use crate::picture;
 use crate::store::{Kind, Media, NewMessage, Status, Store};
 use crate::whatsapp::Update;
@@ -94,7 +94,7 @@ fn add(store: &Store, id: &str, line: Line<'_>) {
 }
 
 fn made_up_store(folder: &Path) -> Arc<Store> {
-    use Kind::{LottieSticker, Photo, Sticker, Text};
+    use Kind::{LottieSticker, Photo, Sticker, Text, Unsupported, ViewOnce, Waiting};
     use Status::{Delivered, Failed, Read, Sending, Sent};
 
     const GROUP: &str = "100@g.us";
@@ -118,7 +118,7 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
                 place at the end of the last line and never on top of a word.";
     let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
 
-    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 27] = [
+    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 32] = [
         ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
         ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
         ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
@@ -137,6 +137,9 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
         ("g11", GROUP, "me", "On my way", 28, Sent, Text),
         ("g12", GROUP, "me", "Just now", 1, Sending, Text),
         ("g13", GROUP, "me", "This one did not arrive", 1, Failed, Text),
+        ("once", GROUP, ANA, "", 27, Sent, ViewOnce),
+        ("unsupported", GROUP, ANA, "", 26, Sent, Unsupported),
+        ("waiting", GROUP, BIMA, "", 25, Sent, Waiting),
         ("gone", GROUP, ANA, "x", 1, Sent, Text),
         ("p1", ANA, ANA, "I packed the blue tent", DAY, Sent, Text),
         ("p2", BIMA, "me", "Bring two ropes please", DAY + 5, Read, Text),
@@ -146,6 +149,8 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
         ("p6", "101@g.us", BIMA, "Chapter 4", 4 * DAY, Sent, Text),
         ("p7", "6@s.whatsapp.net", "6@s.whatsapp.net", "x", 9 * DAY, Sent, Text),
         ("p8", "7@s.whatsapp.net", "me", "hello", 20 * DAY, Sent, Text),
+        ("p9", "102@g.us", BIMA, "Old plans", 40 * DAY, Sent, Text),
+        ("p10", "8@s.whatsapp.net", "8@s.whatsapp.net", "", 5 * DAY, Sent, ViewOnce),
     ];
 
     for (id, chat, sender, text, age, status, kind) in lines {
@@ -175,6 +180,29 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
         draw_picture(&photo, 1200, 800);
         store.set_media_path(GROUP, id, &photo).unwrap();
     }
+
+    for (message, sender, emoji) in [
+        ("g04", ANA, "👍"),
+        ("g06", ANA, "🎉"),
+        ("g06", BIMA, "🎉"),
+        ("g06", "me", "👋"),
+        ("photo", ANA, "👍"),
+        ("round", BIMA, "🎉"),
+    ] {
+        store.set_reaction(GROUP, message, sender, emoji).unwrap();
+    }
+
+    store.edit_message(GROUP, "g09", "me", true, "ok, see you").unwrap();
+    store.edit_message(GROUP, "g07", ANA, false, "ok then").unwrap();
+    store.set_starred(GROUP, "g07", true).unwrap();
+    store.set_starred(GROUP, "g09", true).unwrap();
+
+    store.set_chat_name("102@g.us", "Last year").unwrap();
+    store.set_archived("102@g.us", true).unwrap();
+    store.set_marked_unread("102@g.us", true).unwrap();
+    store.set_pinned(ANA, 1).unwrap();
+    store.set_marked_unread(BIMA, true).unwrap();
+    store.set_mentions(GROUP, 1).unwrap();
 
     store
 }
@@ -363,6 +391,30 @@ fn messages_can_change_their_shape() {
         preview.lay_out(&mut tree, &renderer);
     }
 
+    // a reaction comes and goes, and a placeholder turns into the message
+    for emoji in ["👍", ""] {
+        preview.store.set_reaction("100@g.us", "g12", "1@s.whatsapp.net", emoji).unwrap();
+        preview.send(Message::WhatsApp(Update::ChatsChanged));
+        preview.lay_out(&mut tree, &renderer);
+    }
+
+    let decrypted = Line {
+        chat: "100@g.us",
+        sender: "2@s.whatsapp.net",
+        text: "Here is what you waited for",
+        age: 25,
+        status: Status::Sent,
+        kind: Kind::Text,
+    };
+    add(&preview.store, "waiting", decrypted);
+    preview.send(Message::WhatsApp(Update::ChatsChanged));
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.send(Message::Filter(Filter::Archived));
+    preview.lay_out(&mut tree, &renderer);
+    preview.send(Message::ShowAllChats);
+    preview.lay_out(&mut tree, &renderer);
+
     // the list moves up by one, and with two days in it a day lands on a message
     let line = Line {
         chat: "100@g.us",
@@ -397,6 +449,10 @@ fn preview() {
         preview.open("100@g.us");
         preview.save(&format!("{name}-chat"), wide);
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
+
+        preview.send(Message::Filter(Filter::Archived));
+        preview.save(&format!("{name}-archive"), wide);
+        preview.send(Message::ShowAllChats);
 
         preview.search(None, "ok");
         preview.send(Message::ShowChatSearch);

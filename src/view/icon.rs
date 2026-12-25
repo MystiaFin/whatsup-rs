@@ -18,6 +18,8 @@ macro_rules! outline {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Icon {
+    Archive,
+    Back,
     Blocked,
     Chats,
     Clip,
@@ -29,8 +31,10 @@ pub enum Icon {
     Moon,
     Muted,
     Photo,
+    Pin,
     Search,
     Send,
+    Star,
     Sticker,
     Sun,
     TailIn,
@@ -42,6 +46,12 @@ pub enum Icon {
 impl Icon {
     fn source(self) -> &'static str {
         match self {
+            Icon::Archive => outline!(
+                "0 0 24 24",
+                "<path d='M4 8.5L6 4.5h12l2 4V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 8.5h16
+                 M12 11.5v5M9.5 14.2l2.5 2.5 2.5-2.5'/>"
+            ),
+            Icon::Back => outline!("0 0 24 24", "<path d='M19 12H5.5M11.5 6l-6 6 6 6'/>"),
             Icon::Blocked => outline!(
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='8.5'/><path d='M6 6l12 12'/>"
@@ -92,11 +102,22 @@ impl Icon {
                 "<rect x='4' y='4' width='16' height='16' rx='2'/>
                  <path d='M7 16.5l3.2-4.3 2.3 2.8 1.8-2.2 2.7 3.7z'/>"
             ),
+            Icon::Pin => outline!(
+                "0 0 24 24",
+                "<path fill='#000' stroke-width='1.2'
+                 d='M8.5 4h7v1.5l-1 .8v5l2.5 2.7v1.5H7V14l2.5-2.7v-5l-1-.8z'/>
+                 <path d='M12 15.5V21'/>"
+            ),
             Icon::Search => outline!(
                 "0 0 24 24",
                 "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5 5'/>"
             ),
             Icon::Send => outline!("0 0 24 24", "<path d='M5 12h13.5M12.5 6l6 6-6 6'/>"),
+            Icon::Star => outline!(
+                "0 0 24 24",
+                "<path fill='#000' d='M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8
+                 -5.2 2.8 1-5.9L3.5 9.7l5.9-.8z'/>"
+            ),
             Icon::Sticker => outline!(
                 "0 0 24 24",
                 "<path d='M12 20H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v4z'/>

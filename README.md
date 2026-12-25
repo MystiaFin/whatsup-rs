@@ -11,11 +11,13 @@ This is not made by WhatsApp and it breaks their terms of service. They can ban 
 - sending and receiving text and photos
 - stickers, also animated ones
 - profile pictures
-- edits and deletes made on other devices
+- reactions, edits, stars and deletes made on other devices
+- pinned, archived and marked chats, as set on your phone
+- disappearing messages, which also disappear here
 - read receipts, following the setting on your account
 - desktop notifications, except for muted chats
 
-Videos, voice messages and documents show up as a label for now, and vector stickers as a still picture. Calls, reactions, replies, pins and archived chats are not there yet.
+Videos, voice messages, documents, polls and the like show up as text for now, and vector stickers as a still picture. View once messages can only be opened on your phone, nothing of them is stored. Calls and replies are not there yet, and reactions, stars, pins and the archive can only be changed on your phone.
 
 Enter sends, shift+enter starts a new line, and right clicking a message copies it.
 

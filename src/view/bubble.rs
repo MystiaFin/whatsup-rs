@@ -1,3 +1,8 @@
+mod footer;
+mod reactions;
+
+pub use footer::ticks;
+
 use iced::alignment::Horizontal;
 use iced::widget::{
     Column, Space, button, center, column, container, image, mouse_area, rich_text, row, span,
@@ -14,8 +19,11 @@ use super::style::{self, Pick};
 use super::{sticker, time};
 use crate::app::{App, Message, Photo};
 use crate::picture::fit_photo;
-use crate::store::{self, Kind, Status};
+use crate::store::{self, Kind};
 use crate::whatsapp;
+
+use self::footer::{footer, reserve_room};
+use self::reactions::with_reactions;
 
 const WIDEST: f32 = 560.0;
 const TEXT_SIZE: f32 = 14.2;
@@ -77,6 +85,8 @@ pub fn view<'a>(
     if let Some(copy) = copy {
         content = content.on_right_press(copy);
     }
+
+    let content = with_reactions(content.into(), message);
 
     let tail: Element<'_, Message> = if has_tail {
         let shape = if message.from_me {
@@ -176,7 +186,7 @@ fn framed<'a>(
     // the extra room below puts the time a little lower than the words
     let room_below = if has_text { 3.0 } else { 0.0 };
 
-    let time = container(time_and_ticks(message, time_color))
+    let time = container(footer(message, time_color))
         .padding(time_inset)
         .align_right(Fill)
         .align_bottom(Fill);
@@ -205,18 +215,15 @@ fn words_of(message: &store::Message) -> &str {
 }
 
 fn body(message: &store::Message) -> Element<'_, Message> {
-    let time = time::clock(message.sent_at).replace(' ', "\u{a0}");
-
-    // invisible, keeps the last line clear of the time or starts a new line for it.
-    // blanks at the end would be ignored, so the ticks are held open by letters
-    let ticks = if message.from_me { "mm" } else { "" };
     let words = words_of(message);
+
+    // invisible, keeps the last line clear of the time or starts a new line for it
     let gap = if is_right_to_left(words) {
         "\n"
     } else {
         " \u{a0}"
     };
-    let reserved = span(format!("{gap}{time}{ticks}"))
+    let reserved = span(format!("{gap}{}", reserve_room(message)))
         .size(TIME_SIZE)
         .color(style::INVISIBLE);
 
@@ -257,35 +264,8 @@ fn is_right_to_left(text: &str) -> bool {
         .any(|letter| matches!(letter, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}'))
 }
 
-fn time_and_ticks(message: &store::Message, pick: Pick) -> Element<'_, Message> {
-    let time = text(time::clock(message.sent_at))
-        .size(TIME_SIZE)
-        .style(style::ink(pick));
-
-    if !message.from_me {
-        return time.into();
-    }
-
-    row![time, ticks(message.status, pick)]
-        .spacing(3)
-        .align_y(Center)
-        .into()
-}
-
-pub fn ticks(status: Status, pick: Pick) -> Element<'static, Message> {
-    let (shape, pick): (Icon, Pick) = match status {
-        Status::Failed => (Icon::Failed, |colors| colors.danger),
-        Status::Sending => (Icon::Clock, pick),
-        Status::Sent => (Icon::Tick, pick),
-        Status::Delivered => (Icon::Ticks, pick),
-        Status::Read => (Icon::Ticks, |colors| colors.read),
-    };
-
-    shape.draw(16.0, 11.0, pick).into()
-}
-
 fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message> {
-    let time = container(time_and_ticks(message, style::time_color(message.from_me)))
+    let time = container(footer(message, style::time_color(message.from_me)))
         .padding([3, 7])
         .style(style::bubble(message.from_me, false));
     let time = with_shadow(time);
@@ -355,6 +335,7 @@ fn photo<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::Status;
 
     const DAY: i64 = 24 * 60 * 60;
 

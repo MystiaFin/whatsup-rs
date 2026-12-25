@@ -6,7 +6,7 @@ use iced::advanced::widget::{Id, Operation, operate};
 use iced::widget::operation;
 use iced::{Rectangle, Task, Vector, task};
 
-use super::{App, MESSAGE_LIST, Message};
+use super::{App, Filter, MESSAGE_LIST, Message};
 use crate::store::Hit;
 use crate::view;
 
@@ -149,9 +149,14 @@ impl App {
             return;
         }
 
-        self.open_chat = None;
-        self.stickers.clear();
-        self.photos.clear();
+        if self.open_chat.take().is_some() {
+            self.stickers.clear();
+            self.photos.clear();
+
+            return;
+        }
+
+        self.filter = Filter::All;
     }
 
     pub(super) fn open_hit(&mut self, chat: String, id: String) -> Task<Message> {

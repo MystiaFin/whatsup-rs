@@ -1,10 +1,12 @@
 mod avatars;
 mod expiry;
+mod filter;
 mod photos;
 mod search;
 mod stickers;
 
 pub use avatars::Avatar;
+pub use filter::Filter;
 pub use photos::Photo;
 pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
 #[cfg(test)]
@@ -84,24 +86,6 @@ pub enum Screen {
     QrCode(qr_code::Data),
     Stopped(String),
     Chats,
-}
-
-/// Which chats the list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Filter {
-    All,
-    Unread,
-    Groups,
-}
-
-impl Filter {
-    pub fn allows(self, chat: &Chat) -> bool {
-        match self {
-            Filter::All => true,
-            Filter::Unread => chat.unread > 0,
-            Filter::Groups => chat.is_group(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,7 +338,14 @@ impl App {
             Message::OpenHit(chat, id) => return self.open_hit(chat, id),
             Message::HideTint(id) => self.hide_tint(&id),
             Message::Escape => self.step_back(),
-            Message::Filter(filter) => self.filter = filter,
+            Message::Filter(filter) => {
+                self.filter = filter;
+
+                // the archive is a page without a search field
+                if filter == Filter::Archived {
+                    self.search = Search::default();
+                }
+            }
             Message::ShowAllChats => {
                 self.filter = Filter::All;
                 self.search = Search::default();
@@ -669,7 +660,7 @@ impl App {
         let has_unread = self
             .chats
             .iter()
-            .any(|entry| entry.id == chat.id && entry.unread > 0);
+            .any(|entry| entry.id == chat.id && entry.is_unread());
 
         if !has_unread || !chat.sees_newest || !self.window_is_focused || !self.is_online() {
             return Task::none();
@@ -802,38 +793,7 @@ async fn pick_image() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Kind, Status};
     use std::path::Path;
-
-    fn chat(id: &str, unread: u32) -> Chat {
-        Chat {
-            id: id.into(),
-            name: "Budi".into(),
-            unread,
-            last_text: "halo".into(),
-            last_kind: Kind::Text,
-            last_from_me: false,
-            last_at: 0,
-            last_status: Status::Sent,
-            last_sender: "Budi".into(),
-            muted_until: 0,
-            is_pinned: false,
-            is_archived: false,
-            is_marked_unread: false,
-            mentions: 0,
-        }
-    }
-
-    #[test]
-    fn filters_pick_the_right_chats() {
-        let read = chat("1@s.whatsapp.net", 0);
-        let unread = chat("2@s.whatsapp.net", 4);
-        let group = chat("5@g.us", 0);
-
-        assert!([&read, &unread, &group].map(|chat| Filter::All.allows(chat)) == [true; 3]);
-        assert!([&read, &unread, &group].map(|chat| Filter::Unread.allows(chat)) == [false, true, false]);
-        assert!([&read, &unread, &group].map(|chat| Filter::Groups.allows(chat)) == [false, false, true]);
-    }
 
     #[test]
     fn chosen_theme_wins_and_is_there_after_a_restart() {

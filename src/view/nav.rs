@@ -4,7 +4,7 @@ use iced::{Center, Element, Fill};
 use super::avatar::avatar;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{App, Message};
+use crate::app::{App, Filter, Message};
 
 pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
@@ -46,7 +46,11 @@ fn chats_button(app: &App) -> Element<'_, Message> {
 
     let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
 
-    let unread = app.chats.iter().filter(|chat| chat.unread > 0).count();
+    let unread = app
+        .chats
+        .iter()
+        .filter(|chat| Filter::Unread.allows(chat))
+        .count();
 
     if unread == 0 {
         return button.into();
@@ -61,9 +65,13 @@ fn chats_button(app: &App) -> Element<'_, Message> {
 }
 
 pub fn unread_badge(count: usize) -> Element<'static, Message> {
-    let count = text(count.to_string()).size(12).font(style::MEDIUM);
+    badge(count.to_string())
+}
 
-    container(container(count).center_x(iced::Shrink).padding([2, 7]))
+pub fn badge(label: String) -> Element<'static, Message> {
+    let label = text(label).size(12).font(style::MEDIUM);
+
+    container(container(label).center_x(iced::Shrink).padding([2, 7]))
         .style(style::badge)
         .into()
 }

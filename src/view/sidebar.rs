@@ -1,11 +1,11 @@
-use iced::widget::{Column, button, column, container, row, scrollable, text};
+use iced::widget::{Column, Space, button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Font};
 
 use super::avatar::avatar;
 use super::bubble::ticks;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
-use super::nav::unread_badge;
+use super::nav::{badge, unread_badge};
 use super::{search, style, time};
 use crate::app::{App, Connection, Filter, Message, SEARCH};
 use crate::store::{Chat, Kind};
@@ -15,6 +15,8 @@ const SMALLEST_WIDTH: f32 = 340.0;
 const PART_OF_WINDOW: f32 = 0.3;
 const HEADER_HEIGHT: f32 = 64.0;
 const ROW_HEIGHT: f32 = 72.0;
+const ARCHIVE_ROW_HEIGHT: f32 = 48.0;
+const UNREAD_DOT: f32 = 12.0;
 const AVATAR_SIZE: f32 = 48.0;
 
 pub fn width(app: &App) -> f32 {
@@ -30,7 +32,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Message::FocusSearch,
         Message::Search,
     );
-    let content = column![header(app), field, filters(app), chat_list(app)];
+    let content = if app.filter == Filter::Archived {
+        column![archive_header(), chat_list(app)]
+    } else {
+        column![header(app), field, filters(app), chat_list(app)]
+    };
 
     container(content)
         .width(width(app))
@@ -62,8 +68,25 @@ fn header(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+fn archive_header() -> Element<'static, Message> {
+    let back = button(icon(Icon::Back, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::round_button)
+        .on_press(Message::ShowAllChats);
+    let title = text("Archived")
+        .size(16)
+        .font(style::MEDIUM)
+        .style(style::ink(|colors| colors.text));
+
+    container(row![back, title].spacing(12).align_y(Center))
+        .height(HEADER_HEIGHT)
+        .padding([0, 14])
+        .align_y(Center)
+        .into()
+}
+
 fn filters(app: &App) -> Element<'_, Message> {
-    let unread = app.chats.iter().filter(|chat| chat.unread > 0);
+    let unread = app.chats.iter().filter(|chat| Filter::Unread.allows(chat));
     let unread_groups = unread.clone().filter(|chat| chat.is_group()).count();
 
     let chips = row![
@@ -103,14 +126,19 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         let is_open = open_id == Some(chat.id.as_str());
 
         // opening a chat marks it as read, it should not vanish under the mouse
-        let is_allowed = app.filter.allows(chat) || (is_open && app.filter == Filter::Unread);
+        let was_just_read = is_open && app.filter == Filter::Unread && !chat.is_archived;
+        let is_searched_for = app.filter == Filter::All && !wanted.is_empty();
+        let is_allowed = app.filter.allows(chat) || was_just_read || is_searched_for;
 
         if is_allowed && chat.name.to_lowercase().contains(&wanted_name) {
             rows.push(chat_row(app, chat, is_open));
         }
     }
 
-    if rows.is_empty() && app.search.hits.is_empty() {
+    let has_archive = app.chats.iter().any(|chat| chat.is_archived);
+    let shows_archive = has_archive && app.filter == Filter::All && wanted.is_empty();
+
+    if rows.is_empty() && app.search.hits.is_empty() && !shows_archive {
         return search::hint(match app.filter {
             _ if app.chats.is_empty() => "No chats yet",
             // the messages are still being searched
@@ -118,11 +146,16 @@ fn chat_list(app: &App) -> Element<'_, Message> {
             _ if !wanted.is_empty() => "No chats or messages found",
             Filter::Unread => "No unread chats",
             Filter::Groups => "No groups",
+            Filter::Archived => "No archived chats",
             Filter::All => "No chats yet",
         });
     }
 
     let mut list = Column::new().spacing(4).padding([4, 10]);
+
+    if shows_archive {
+        list = list.push(archive_row(app));
+    }
 
     if !wanted.is_empty() && !rows.is_empty() {
         list = list.push(section("Chats"));
@@ -145,6 +178,39 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+// leads to the archived chats, the number says how many of them are unread
+fn archive_row(app: &App) -> Element<'_, Message> {
+    let shape = icon(Icon::Archive, 20.0, |colors| colors.accent);
+    let label = text("Archived").size(16).font(style::MEDIUM).width(Fill);
+
+    let mut line = row![container(shape).center_x(AVATAR_SIZE), label]
+        .spacing(16)
+        .align_y(Center);
+
+    let unread_count = app
+        .chats
+        .iter()
+        .filter(|chat| chat.is_archived && chat.is_unread())
+        .count();
+
+    if unread_count > 0 {
+        let count = text(unread_count)
+            .size(12)
+            .font(style::MEDIUM)
+            .style(style::ink(|colors| colors.accent));
+
+        line = line.push(count);
+    }
+
+    button(container(line).center_y(Fill))
+        .width(Fill)
+        .height(ARCHIVE_ROW_HEIGHT)
+        .padding([0, 12])
+        .style(style::chat_row(false))
+        .on_press(Message::Filter(Filter::Archived))
+        .into()
+}
+
 fn section(label: &str) -> Element<'_, Message> {
     let label = text(label)
         .size(14)
@@ -155,7 +221,7 @@ fn section(label: &str) -> Element<'_, Message> {
 }
 
 fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Message> {
-    let is_unread = chat.unread > 0;
+    let is_unread = chat.is_unread();
 
     let (time_color, time_font): (style::Pick, Font) = if is_unread {
         (|colors| colors.accent, style::MEDIUM)
@@ -179,8 +245,20 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         second_line = second_line.push(icon(Icon::Muted, 18.0, |colors| colors.secondary));
     }
 
-    if is_unread {
+    if chat.is_pinned {
+        second_line = second_line.push(icon(Icon::Pin, 18.0, |colors| colors.secondary));
+    }
+
+    if chat.mentions > 0 {
+        second_line = second_line.push(badge(String::from("@")));
+    }
+
+    if chat.unread > 0 {
         second_line = second_line.push(unread_badge(chat.unread as usize));
+    } else if chat.is_marked_unread {
+        let dot = container(Space::new().width(UNREAD_DOT).height(UNREAD_DOT));
+
+        second_line = second_line.push(dot.style(style::badge));
     }
 
     let lines = column![first_line, second_line].spacing(3);
