@@ -57,7 +57,7 @@ impl Kind {
     }
 
     // 4 to 8 are kept for video, gif, voice, audio and documents
-    fn from_number(number: i64) -> Self {
+    pub fn from_number(number: i64) -> Self {
         match number {
             1 => Kind::Photo,
             2 => Kind::Sticker,
@@ -115,6 +115,14 @@ pub struct UnreadMessage {
     pub id: String,
     pub address: String,
     pub sender: String,
+}
+
+/// Where the file of a message can come from.
+#[derive(Debug)]
+pub struct MediaSource {
+    pub kind: Kind,
+    pub proto: Option<Vec<u8>>,
+    pub path: Option<PathBuf>,
 }
 
 impl Store {
@@ -331,11 +339,17 @@ impl Store {
         Ok(())
     }
 
-    pub fn media_proto(&self, chat: &str, id: &str) -> Result<(Kind, Option<Vec<u8>>)> {
+    pub fn media_source(&self, chat: &str, id: &str) -> Result<MediaSource> {
         self.lock().query_row(
-            "SELECT kind, image FROM messages WHERE chat = ?1 AND id = ?2",
+            "SELECT kind, image, image_path FROM messages WHERE chat = ?1 AND id = ?2",
             [chat, id],
-            |row| Ok((Kind::from_number(row.get(0)?), row.get(1)?)),
+            |row| {
+                Ok(MediaSource {
+                    kind: Kind::from_number(row.get(0)?),
+                    proto: row.get(1)?,
+                    path: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
+                })
+            },
         )
     }
 

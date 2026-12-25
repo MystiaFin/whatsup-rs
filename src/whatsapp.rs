@@ -5,7 +5,8 @@ mod media;
 mod send;
 mod session;
 
-pub use media::download_image;
+pub use content::preview;
+pub use media::download_media;
 pub use send::{mark_read, send_image, send_text};
 pub use session::run;
 

@@ -423,9 +423,11 @@ impl App {
         };
 
         let download =
-            whatsapp::download_image(client.clone(), self.store.clone(), chat.id.clone(), id);
+            whatsapp::download_media(client.clone(), self.store.clone(), chat.id.clone(), id);
 
         Task::perform(download, |result| {
+            let result = result.map(|_path| ());
+
             Message::Finished(result.map_err(|error| format!("Could not load the photo: {error}")))
         })
     }

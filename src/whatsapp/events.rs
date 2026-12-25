@@ -10,7 +10,7 @@ use whatsapp_rust::wacore_binary::JidExt;
 
 use super::content::{self, Content};
 use super::{Incoming, Update, history, media};
-use crate::store::{NewMessage, Status, Store};
+use crate::store::{Kind, NewMessage, Status, Store};
 
 type Outcome = Result<Option<Update>, Box<dyn Error + Send + Sync>>;
 
@@ -189,7 +189,7 @@ async fn receive(
         Content::Nothing => return Ok(None),
     };
 
-    let has_image = media.is_some();
+    let kind = media.as_ref().map_or(Kind::Text, |media| media.kind);
     let message = NewMessage {
         chat: chat.clone(),
         id: inbound.info.id.to_string(),
@@ -207,8 +207,8 @@ async fn receive(
 
     let chat = store.resolve(&chat)?;
 
-    if has_image {
-        fetch_image(client, store, updates, &chat, &message.id);
+    if matches!(kind, Kind::Photo | Kind::Sticker) {
+        fetch_media(client, store, updates, &chat, &message.id);
     }
 
     if from_me {
@@ -222,11 +222,11 @@ async fn receive(
         return Ok(Some(Update::ChatsChanged));
     }
 
-    let preview = content::preview(&message.text, has_image);
+    let preview = content::preview(&message.text, kind);
     let body = if source.is_group {
         format!("{}: {preview}", store.display_name(&sender)?)
     } else {
-        preview
+        preview.to_string()
     };
 
     Ok(Some(Update::NewMessage(Incoming {
@@ -271,23 +271,23 @@ async fn link(
     Ok(())
 }
 
-fn fetch_image(
+fn fetch_media(
     client: &Arc<Client>,
     store: &Arc<Store>,
     updates: &Sender<Update>,
     chat: &str,
     id: &str,
 ) {
-    let download = media::download_image(client.clone(), store.clone(), chat.into(), id.into());
+    let download = media::download_media(client.clone(), store.clone(), chat.into(), id.into());
     let mut updates = updates.clone();
 
     // a slow download must not hold back the next message
     tokio::spawn(async move {
         match download.await {
-            Ok(()) => {
+            Ok(_) => {
                 let _ = updates.send(Update::ChatsChanged).await;
             }
-            Err(error) => log::warn!("failed to download an image: {error}"),
+            Err(error) => log::warn!("failed to download a file: {error}"),
         }
     });
 }

@@ -43,6 +43,26 @@ pub fn read(message: &wa::Message) -> Content {
         };
     }
 
+    if let Some(sticker) = base.sticker_message.as_option() {
+        let is_wrapped = message.lottie_sticker_message.as_option().is_some();
+        let is_lottie = is_wrapped || sticker.is_lottie == Some(true);
+        let kind = if is_lottie {
+            Kind::LottieSticker
+        } else {
+            Kind::Sticker
+        };
+
+        return Content::Show {
+            text: String::new(),
+            media: Some(Media {
+                kind,
+                proto: Some(sticker.encode_to_vec()),
+                width: sticker.width,
+                height: sticker.height,
+            }),
+        };
+    }
+
     match describe(base) {
         Some(text) => show(&text),
         None => Content::Nothing,
@@ -108,10 +128,6 @@ fn describe(message: &wa::Message) -> Option<String> {
         return Some(label.to_string());
     }
 
-    if message.sticker_message.as_option().is_some() {
-        return Some("[sticker]".to_string());
-    }
-
     if message.location_message.as_option().is_some() {
         return Some("[location]".to_string());
     }
@@ -131,14 +147,15 @@ fn with_caption(label: &str, caption: Option<&str>) -> String {
 }
 
 /// One line for the chat list and notifications.
-pub fn preview(text: &str, has_image: bool) -> String {
+pub fn preview(text: &str, kind: Kind) -> &str {
     let first_line = text.lines().next().unwrap_or_default();
 
-    if has_image {
-        return with_caption("[photo]", Some(first_line));
+    match kind {
+        // stickers from before the keys were stored still have a label as text
+        Kind::Sticker | Kind::LottieSticker => "Sticker",
+        Kind::Photo if first_line.is_empty() => "Photo",
+        Kind::Photo | Kind::Text => first_line,
     }
-
-    first_line.to_string()
 }
 
 #[cfg(test)]
@@ -181,6 +198,40 @@ mod tests {
         };
         assert_eq!(text, "cat");
         assert_eq!(media.unwrap().kind, Kind::Photo);
+    }
+
+    #[test]
+    fn reads_both_kinds_of_sticker() {
+        let mut sticker = wa::message::StickerMessage::default();
+        sticker.width = Some(512);
+        sticker.height = Some(512);
+        let mut normal = wa::Message::default();
+        normal.sticker_message = MessageField::some(sticker);
+
+        let mut wrapper = wa::message::FutureProofMessage::default();
+        wrapper.message = MessageField::some(normal.clone());
+        let mut lottie = wa::Message::default();
+        lottie.lottie_sticker_message = MessageField::some(wrapper);
+
+        for (message, expected) in [(normal, Kind::Sticker), (lottie, Kind::LottieSticker)] {
+            let Content::Show { text, media } = read(&message) else {
+                panic!("expected a sticker");
+            };
+            let media = media.unwrap();
+
+            assert_eq!(text, "");
+            assert_eq!(media.kind, expected);
+            assert!(media.proto.is_some());
+            assert_eq!((media.width, media.height), (Some(512), Some(512)));
+        }
+    }
+
+    #[test]
+    fn preview_names_files_without_a_caption() {
+        assert_eq!(preview("one\ntwo", Kind::Text), "one");
+        assert_eq!(preview("", Kind::Photo), "Photo");
+        assert_eq!(preview("cat", Kind::Photo), "cat");
+        assert_eq!(preview("[sticker]", Kind::Sticker), "Sticker");
     }
 
     #[test]

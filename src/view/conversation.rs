@@ -74,7 +74,9 @@ fn message_row(message: &store::Message, is_group: bool) -> Element<'_, Message>
         content = content.push(photo(message));
     }
 
-    if !message.text.is_empty() {
+    if matches!(message.kind, Kind::Sticker | Kind::LottieSticker) {
+        content = content.push(text("Sticker").size(15));
+    } else if !message.text.is_empty() {
         content = content.push(text(&message.text).size(15));
     }
 

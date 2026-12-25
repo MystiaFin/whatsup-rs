@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
+use super::messages::Kind;
 
 #[derive(Debug, Clone)]
 pub struct Chat {
@@ -9,6 +10,7 @@ pub struct Chat {
     pub name: String,
     pub unread: u32,
     pub last_text: String,
+    pub last_kind: Kind,
     pub last_from_me: bool,
     pub last_at: i64,
 }
@@ -24,10 +26,10 @@ impl Store {
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let connection = self.lock();
 
-        // sqlite fills text and from_me from the same row that MAX picked
+        // sqlite fills text, from_me and kind from the same row that MAX picked
         let mut statement = connection.prepare_cached(
             "SELECT m.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
-                    m.text, m.from_me, MAX(m.sent_at)
+                    m.text, m.from_me, MAX(m.sent_at), m.kind
              FROM messages m
              LEFT JOIN chats c ON c.id = m.chat
              LEFT JOIN contacts p ON p.id = m.chat
@@ -46,6 +48,7 @@ impl Store {
                 last_text: row.get(5)?,
                 last_from_me: row.get(6)?,
                 last_at: row.get(7)?,
+                last_kind: Kind::from_number(row.get(8)?),
             })
         })?;
 

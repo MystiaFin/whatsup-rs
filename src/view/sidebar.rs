@@ -5,6 +5,7 @@ use iced::{Center, Element, Fill};
 use super::style;
 use crate::app::{App, Connection, Message};
 use crate::store::Chat;
+use crate::whatsapp;
 
 const WIDTH: f32 = 320.0;
 const AVATAR_SIZE: f32 = 42.0;
@@ -118,13 +119,7 @@ fn chat_row(chat: &Chat, is_open: bool) -> Element<'_, Message> {
 }
 
 fn preview(chat: &Chat) -> String {
-    let first_line = chat.last_text.lines().next().unwrap_or_default();
-    let line = if first_line.is_empty() {
-        "[photo]"
-    } else {
-        first_line
-    };
-
+    let line = whatsapp::preview(&chat.last_text, chat.last_kind);
     let short_line: String = line.chars().take(LONGEST_PREVIEW).collect();
 
     if chat.last_from_me {
