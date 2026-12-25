@@ -4,7 +4,7 @@ use rusqlite::{Connection, Params, Result, params};
 
 use super::Store;
 use super::contacts::resolve_id;
-use super::messages::{Kind, Status};
+use super::messages::{DELETED, Kind, Status};
 
 impl Store {
     /// Disappearing messages whose time is over. Returns how many there were.
@@ -147,14 +147,36 @@ pub fn remove_file(path: PathBuf) {
 }
 
 /// Keeps the message but nothing that shows what was in it.
-pub fn forget_view_once(connection: &Connection, row: i64) -> Result<()> {
+// only the note that there was a message stays. returns the file that nobody needs any more
+pub fn mark_deleted(connection: &Connection, row: i64) -> Result<Option<PathBuf>> {
+    let path = read_path(connection, row)?;
+
+    connection.execute(
+        "UPDATE messages
+         SET text = ?2, kind = 0, image = NULL, image_path = NULL, proto = NULL,
+             media_width = NULL, media_height = NULL, quote_id = NULL,
+             quote_sender = NULL, quote_text = NULL, starred = 0, edited = 0,
+             pinned_until = 0
+         WHERE rowid = ?1",
+        params![row, DELETED],
+    )?;
+
+    Ok(path)
+}
+
+// none when the file was never downloaded
+fn read_path(connection: &Connection, row: i64) -> Result<Option<PathBuf>> {
     let path: Option<String> =
         connection.query_row("SELECT image_path FROM messages WHERE rowid = ?1", [row], |row| {
             row.get(0)
         })?;
 
-    if let Some(path) = path {
-        remove_file(path.into());
+    Ok(path.map(PathBuf::from))
+}
+
+pub fn forget_view_once(connection: &Connection, row: i64) -> Result<()> {
+    if let Some(path) = read_path(connection, row)? {
+        remove_file(path);
     }
 
     connection.execute(

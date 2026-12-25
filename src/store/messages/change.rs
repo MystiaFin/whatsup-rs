@@ -4,8 +4,8 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::super::removal::remove_file;
-use super::{DELETED, Kind, MediaSource, SAME_AUTHOR, Status};
+use super::super::removal::{mark_deleted, remove_file};
+use super::{Kind, MediaSource, SAME_AUTHOR, Status};
 
 impl Store {
     pub fn raise_status(&self, chat: &str, id: &str, status: Status) -> Result<()> {
@@ -51,32 +51,23 @@ impl Store {
         let chat = resolve_id(&connection, chat)?;
         let sender = resolve_id(&connection, sender)?;
 
-        let path = connection
+        let row = connection
             .query_row(
                 &format!(
-                    "SELECT image_path FROM messages
+                    "SELECT rowid FROM messages
                      WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
                 ),
                 params![chat, id, sender, from_me],
-                |row| row.get::<_, Option<String>>(0),
+                |row| row.get(0),
             )
-            .optional()?
-            .flatten();
+            .optional()?;
 
-        connection.execute(
-            &format!(
-                "UPDATE messages
-                 SET text = ?5, kind = 0, image = NULL, image_path = NULL, proto = NULL,
-                     media_width = NULL, media_height = NULL, quote_id = NULL,
-                     quote_sender = NULL, quote_text = NULL, starred = 0, edited = 0,
-                     pinned_until = 0
-                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND {SAME_AUTHOR}"
-            ),
-            params![chat, id, sender, from_me, DELETED],
-        )?;
+        let Some(row) = row else {
+            return Ok(());
+        };
 
-        if let Some(path) = path {
-            remove_file(path.into());
+        if let Some(path) = mark_deleted(&connection, row)? {
+            remove_file(path);
         }
 
         Ok(())

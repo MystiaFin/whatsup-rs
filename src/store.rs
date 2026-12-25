@@ -3,6 +3,7 @@ mod avatars;
 mod chats;
 mod contacts;
 mod history;
+mod link;
 mod messages;
 mod migrate;
 mod reactions;
