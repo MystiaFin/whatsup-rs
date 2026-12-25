@@ -78,6 +78,7 @@ pub async fn send_image(
     chat: String,
     path: PathBuf,
 ) -> Result<(), String> {
+    let account = store.account().await;
     let prepared = tokio::task::spawn_blocking(move || media::prepare_image(path))
         .await
         .map_err(|error| error.to_string())??;
@@ -88,10 +89,31 @@ pub async fn send_image(
         width: Some(prepared.width),
         height: Some(prepared.height),
     };
+
+    let saving = store.hold_account(account).await?;
     let local_id = add_pending(&store, &chat, "", Some(media)).map_err(|error| error.to_string())?;
-    let result = upload_and_deliver(&client, &store, &chat, &local_id, prepared).await;
+    let saved = save_photo(&store, &chat, &local_id, &prepared).await;
+    drop(saving);
+
+    let result = match saved {
+        Ok(()) => upload_and_deliver(&client, &store, &chat, &local_id, prepared).await,
+        Err(error) => Err(error),
+    };
 
     finish(result, &store, &chat, &local_id)
+}
+
+async fn save_photo(
+    store: &Store,
+    chat: &str,
+    local_id: &str,
+    prepared: &PreparedImage,
+) -> Result<(), Problem> {
+    let path = paths::media_file(chat, local_id, "jpg");
+    tokio::fs::write(&path, &prepared.jpeg).await?;
+    store.set_media_path(chat, local_id, &path)?;
+
+    Ok(())
 }
 
 async fn upload_and_deliver(
@@ -101,10 +123,6 @@ async fn upload_and_deliver(
     local_id: &str,
     prepared: PreparedImage,
 ) -> Result<(), Problem> {
-    let path = paths::media_file(chat, local_id, "jpg");
-    tokio::fs::write(&path, &prepared.jpeg).await?;
-    store.set_media_path(chat, local_id, &path)?;
-
     let upload = client
         .upload(prepared.jpeg, MediaType::Image, UploadOptions::new())
         .await?;

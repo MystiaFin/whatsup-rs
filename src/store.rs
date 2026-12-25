@@ -1,3 +1,4 @@
+mod account;
 mod avatars;
 mod chats;
 mod contacts;
@@ -58,6 +59,8 @@ CREATE INDEX IF NOT EXISTS messages_by_time ON messages (chat, sent_at);
 /// Local copy of the chats. WhatsApp only sends history once, at pairing.
 pub struct Store {
     connection: Mutex<Connection>,
+    /// counts up when the device is linked again
+    account: tokio::sync::RwLock<u64>,
 }
 
 impl Store {
@@ -71,6 +74,7 @@ impl Store {
 
         Ok(Self {
             connection: Mutex::new(connection),
+            account: tokio::sync::RwLock::new(0),
         })
     }
 

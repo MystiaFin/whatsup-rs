@@ -116,11 +116,15 @@ pub async fn fetch_avatar(
     store: Arc<Store>,
     id: String,
 ) -> Result<FetchedAvatar, String> {
+    let account = store.account().await;
     let _permit = LOOKUPS.acquire().await.map_err(|error| error.to_string())?;
 
     wait_while_blocked().await;
 
-    let result = look_up(&client, &store, &id).await;
+    // the wait can be long
+    drop(store.hold_account(account).await?);
+
+    let result = look_up(&client, &store, account, &id).await;
 
     tokio::time::sleep(PAUSE_BETWEEN).await;
 
@@ -138,7 +142,12 @@ async fn wait_while_blocked() {
     }
 }
 
-async fn look_up(client: &Client, store: &Store, id: &str) -> Result<FetchedAvatar, String> {
+async fn look_up(
+    client: &Client,
+    store: &Store,
+    account: u64,
+    id: &str,
+) -> Result<FetchedAvatar, String> {
     let saved = store.avatar(id).map_err(|error| error.to_string())?;
     let old_path = saved.as_ref().and_then(|saved| saved.path.clone());
 
@@ -189,6 +198,7 @@ async fn look_up(client: &Client, store: &Store, id: &str) -> Result<FetchedAvat
                     .map_err(|error| error.to_string())??;
 
             let path = paths::media_file(&format!("avatar{id}"), &found.id, "jpg");
+            let _account = store.hold_account(account).await?;
 
             tokio::fs::write(&path, bytes)
                 .await
@@ -202,11 +212,13 @@ async fn look_up(client: &Client, store: &Store, id: &str) -> Result<FetchedAvat
             Ok(FetchedAvatar::New(picture))
         }
         ProfilePictureLookup::Unchanged if known_id.is_some() => {
+            let _account = store.hold_account(account).await?;
             save(known_id.map(str::to_string), old_path)?;
 
             Ok(FetchedAvatar::Unchanged)
         }
         ProfilePictureLookup::NotFound | ProfilePictureLookup::NotAuthorized => {
+            let _account = store.hold_account(account).await?;
             save(None, None)?;
             remove_file(old_path);
 

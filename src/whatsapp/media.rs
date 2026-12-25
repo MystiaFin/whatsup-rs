@@ -28,6 +28,7 @@ pub async fn download_media(
     chat: String,
     id: String,
 ) -> Result<PathBuf, String> {
+    let account = store.account().await;
     let sum: usize = id.bytes().map(usize::from).sum();
     let _lock = DOWNLOADS[sum % DOWNLOADS.len()].lock().await;
 
@@ -66,6 +67,7 @@ pub async fn download_media(
     };
 
     let path = paths::media_file(&chat, &id, extension);
+    let _account = store.hold_account(account).await?;
 
     tokio::fs::write(&path, bytes)
         .await

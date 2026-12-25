@@ -32,7 +32,7 @@ pub async fn run(store: Arc<Store>, mut updates: Sender<Update>) {
         };
 
         if let Some(Command::LinkAgain) = command {
-            forget_account(&store);
+            forget_account(&store).await;
             let _ = updates.send(Update::ChatsChanged).await;
 
             continue;
@@ -91,7 +91,9 @@ async fn wait_for_command(
     }
 }
 
-fn forget_account(store: &Store) {
+async fn forget_account(store: &Store) {
+    let _account = store.change_account().await;
+
     if let Err(error) = paths::remove_session() {
         log::error!("failed to remove the old session: {error}");
     }
