@@ -8,7 +8,7 @@ use iced::alignment::Horizontal;
 use iced::widget::{
     Column, Space, button, column, container, rich_text, row, span, text,
 };
-use iced::{Alignment, Center, Element, Fill, Padding, Pixels, Shrink, padding};
+use iced::{Alignment, Center, Color, Element, Fill, Padding, Pixels, Shrink, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
@@ -19,7 +19,7 @@ use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
 use super::{photo, sticker, time};
-use crate::app::{App, Message, OpenChat, SearchMessage};
+use crate::app::{App, Message, OpenChat, SearchMessage, split_links};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
 
@@ -150,7 +150,7 @@ fn framed<'a>(
     }
 
     if has_text {
-        content = content.push(container(body(message)).padding(inset));
+        content = content.push(container(body(message, style::colors(&app.theme()).link)).padding(inset));
     }
 
     let is_on_photo = !has_text && photo_state.is_some_and(|photo| photo.picture.is_some());
@@ -229,7 +229,7 @@ fn words_of(message: &store::Message) -> &str {
     whatsapp::notice(message.kind).unwrap_or(&message.text)
 }
 
-fn body(message: &store::Message) -> Element<'_, Message> {
+fn body(message: &store::Message, link_color: Color) -> Element<'_, Message> {
     let words = words_of(message);
 
     // invisible, keeps the last line clear of the time or starts a new line for it
@@ -257,16 +257,23 @@ fn body(message: &store::Message) -> Element<'_, Message> {
 
     let mut spans = Vec::new();
 
-    for (is_emoji, part) in split_emojis(words) {
-        let part = span(part);
+    for part in split_links(words) {
+        if let Some(address) = part.address {
+            spans.push(span(part.text).link(address).color(link_color));
+            continue;
+        }
 
-        spans.push(if is_emoji { part.font(EMOJI) } else { part });
+        for (is_emoji, part) in split_emojis(part.text) {
+            let part = span(part);
+
+            spans.push(if is_emoji { part.font(EMOJI) } else { part });
+        }
     }
 
     spans.push(reserved);
 
     let words = rich_text(spans)
-        .on_link_click(iced::never)
+        .on_link_click(Message::OpenLink)
         .size(TEXT_SIZE)
         .line_height(Pixels(LINE_HEIGHT))
         .font(font)

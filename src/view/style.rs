@@ -72,6 +72,7 @@ pub struct Colors {
     pub accent: Color,
     pub on_accent: Color,
     pub read: Color,
+    pub link: Color,
     pub danger: Color,
     pub scrollbar: Color,
 
@@ -114,6 +115,7 @@ const DARK: Colors = Colors {
     accent: color!(0x21c063),
     on_accent: color!(0x0a0a0a),
     read: color!(0x53bdeb),
+    link: color!(0x53bdeb),
     danger: color!(0xf15c6d),
     scrollbar: color!(0x3b3c3c),
 
@@ -165,6 +167,7 @@ const LIGHT: Colors = Colors {
     accent: color!(0x1daa61),
     on_accent: color!(0xffffff),
     read: color!(0x007bfc),
+    link: color!(0x027eb5),
     danger: color!(0xd6293e),
     scrollbar: color!(0xc4c1bc),
 

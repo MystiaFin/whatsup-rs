@@ -7,6 +7,7 @@
   wayland,
   libxkbcommon,
   dbus,
+  xdg-utils,
 }:
 
 let
@@ -45,7 +46,8 @@ rustPlatform.buildRustPackage {
 
   postFixup = ''
     wrapProgram $out/bin/wa-iced \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries}
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries} \
+      --suffix PATH : ${lib.makeBinPath [ xdg-utils ]}
   '';
 
   meta.mainProgram = "wa-iced";

@@ -11,6 +11,7 @@ mod forward;
 mod group;
 mod history;
 mod layers;
+mod links;
 mod message_menu;
 mod panel;
 mod photos;
@@ -33,6 +34,7 @@ pub use history::OlderMessages;
 pub use layers::{Dialog, Layer, Menu, open_menu};
 #[cfg(test)]
 pub use message_menu::tests::message as made_up_message;
+pub use links::split_links;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use panel::Panel;
 pub use photos::{Photo, PhotoMessage, PhotoState};
@@ -153,6 +155,7 @@ pub enum Message {
 
     OpenMenu(Menu, Point),
     CloseLayer,
+    OpenLink(String),
     HidePanel,
     Escape,
     Focus(&'static str),
@@ -262,6 +265,7 @@ impl App {
 
             Message::OpenMenu(menu, at) => self.open_menu(menu, at),
             Message::CloseLayer => self.layer = None,
+            Message::OpenLink(address) => return links::open_link(address),
             Message::HidePanel => self.panel = None,
             Message::Escape => return self.step_back(),
             Message::Focus(field) => return operation::focus(field),
