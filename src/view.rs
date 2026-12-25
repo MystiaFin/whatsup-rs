@@ -50,7 +50,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let screen = match &app.screen {
         Screen::Waiting => login::waiting(),
         Screen::QrCode(data) => login::qr(data),
-        Screen::Stopped(reason) => login::stopped(reason),
+        Screen::Stopped(reason) => login::stopped(*reason),
         Screen::Chats => chats(app),
     };
 

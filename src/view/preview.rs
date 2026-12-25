@@ -15,12 +15,12 @@ use image::{Rgba, RgbaImage};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage,
+    App, Avatar, Connection, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage,
     PhotoState, Screen, ScrollToFound, SelectionMessage, Sticker, ViewerMessage, Zoom,
 };
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
-use crate::whatsapp::{Group, Member, Update};
+use crate::whatsapp::{Group, Member, StopReason, Update};
 
 const SCALE: f32 = 1.25;
 const WIDE: Size = Size::new(1510.0, 800.0);
@@ -463,6 +463,22 @@ impl Preview {
         element.as_widget_mut().layout(tree, renderer, &limits);
     }
 
+    // right after linking, before the first chats arrive
+    fn save_first_load(&mut self, name: &str) {
+        let chats = std::mem::take(&mut self.app.chats);
+        let open_chat = self.app.open_chat.take();
+
+        self.app.screen = Screen::Chats;
+        self.app.connection = Connection::Online;
+        self.send(Message::WhatsApp(Update::HistoryStarted(Some(40))));
+        self.save(&format!("{name}-first-load"), WIDE);
+
+        self.app.chats = chats;
+        self.app.open_chat = open_chat;
+        self.app.connection = Connection::Online;
+        self.app.first_load = None;
+    }
+
     fn save(&mut self, name: &str, size: Size) {
         self.send(Message::Window(window::Event::Resized(size)));
         self.load_pictures();
@@ -671,8 +687,14 @@ fn preview() {
         preview.save(&format!("{name}-toast"), WIDE);
         preview.app.toast = None;
 
-        preview.app.screen = Screen::Stopped("This device was unlinked.".into());
-        preview.save(&format!("{name}-stopped"), Size::new(900.0, 600.0));
-        preview.app.screen = Screen::Chats;
+        for (reason, shot) in [
+            (StopReason::LoggedOut, "stopped"),
+            (StopReason::CodeExpired, "expired"),
+        ] {
+            preview.app.screen = Screen::Stopped(reason);
+            preview.save(&format!("{name}-{shot}"), Size::new(900.0, 600.0));
+        }
+
+        preview.save_first_load(name);
     }
 }

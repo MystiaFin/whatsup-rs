@@ -111,7 +111,6 @@ impl App {
             return Task::none();
         };
 
-        let timer_wait = self.timer_wait();
         let client = client.clone();
         let chat = chat.id.clone();
 
@@ -142,7 +141,7 @@ impl App {
             text,
             answers,
         };
-        let send = whatsapp::send_text(client, self.store.clone(), outgoing, timer_wait);
+        let send = whatsapp::send_text(client, self.store.clone(), outgoing);
 
         self.start_send(send)
     }

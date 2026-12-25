@@ -46,11 +46,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 fn header(app: &App) -> Element<'_, Message> {
-    let state = match app.connection {
-        Connection::Connecting => "connecting",
-        Connection::Syncing => "loading chats",
-        Connection::Online => "",
-        Connection::Offline => "offline",
+    let percent = app.first_load.as_ref().and_then(|load| load.percent);
+    let state = match (app.connection, percent) {
+        (Connection::Connecting, _) => String::from("connecting"),
+        (Connection::Syncing, Some(percent)) => format!("loading chats, {percent}%"),
+        (Connection::Syncing, None) => String::from("loading chats"),
+        (Connection::Online, _) => String::new(),
+        (Connection::Offline, _) => String::from("offline"),
     };
 
     let title = text("WhatsApp")
@@ -141,6 +143,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
 
     if rows.is_empty() && app.search.hits.is_empty() && !shows_archive {
         return search::hint(match app.filter {
+            _ if app.chats.is_empty() && app.first_load.is_some() => "Loading your chats",
             _ if app.chats.is_empty() => "No chats yet",
             // the messages are still being searched
             _ if !wanted.is_empty() && !app.search.is_done => "",

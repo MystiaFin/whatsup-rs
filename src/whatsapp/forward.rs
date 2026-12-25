@@ -1,6 +1,5 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use whatsapp_rust::prelude::{Client, wa};
 
@@ -46,7 +45,7 @@ pub async fn forward(
             answers: None,
         };
 
-        if let Err(problem) = send_text(client.clone(), store.clone(), note, Duration::ZERO).await {
+        if let Err(problem) = send_text(client.clone(), store.clone(), note).await {
             last_problem = Some(problem);
         }
     }
@@ -70,7 +69,7 @@ async fn forward_one(
 
     copy_file(store, &original, to_chat, &local_id).await;
 
-    let result = deliver(client, store, to_chat, &local_id, message, Duration::ZERO).await;
+    let result = deliver(client, store, to_chat, &local_id, message).await;
 
     finish(result, store, to_chat, &local_id)?;
 

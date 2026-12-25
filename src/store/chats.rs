@@ -49,6 +49,15 @@ impl LastMessage {
 }
 
 impl Store {
+    pub fn knows_chat(&self, id: &str) -> Result<bool> {
+        let connection = self.lock();
+        let id = resolve_id(&connection, id)?;
+
+        connection.query_row("SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1)", [id], |row| {
+            row.get(0)
+        })
+    }
+
     // every chat that has or had a message, pinned ones and then the newest first
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let connection = self.lock();

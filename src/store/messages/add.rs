@@ -125,7 +125,8 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
          SET proto = COALESCE(proto, ?2), image = COALESCE(image, ?3),
              starred = MAX(starred, ?4), edited = MAX(edited, ?5),
              expires_at = COALESCE(expires_at, ?6), quote_id = COALESCE(quote_id, ?7),
-             quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9)
+             quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9),
+             status = CASE WHEN from_me = 1 THEN MAX(status, ?10) ELSE status END
          WHERE rowid = ?1",
         params![
             row,
@@ -137,6 +138,7 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
             quote.map(|quote| &quote.id),
             quote.map(|quote| &quote.sender),
             quote.map(|quote| &quote.text),
+            message.status.to_number(),
         ],
     )?;
 

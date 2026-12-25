@@ -14,7 +14,7 @@ use super::quote::quote;
 use super::selection::{self, selectable};
 use super::{bubble, pinned, style, time};
 use crate::app::{
-    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction, OpenChat, Purpose,
+    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction, OlderMessages, OpenChat, Purpose,
     can_be_answered, is_chat_search,
 };
 use crate::store::{self, Kind};
@@ -104,8 +104,15 @@ fn member_names(group: &Group) -> String {
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let mut items: Vec<(i64, Element<'a, Message>)> = Vec::new();
 
-    if chat.has_older {
-        let load_older = button(text("Load older messages").size(13))
+    let older_label = match app.older_messages(chat) {
+        OlderMessages::Stored | OlderMessages::OnPhone => Some("Load older messages"),
+        OlderMessages::OnTheirWay => Some("Loading older messages"),
+        OlderMessages::PhoneIsSilent => Some("Open WhatsApp on your phone to see older messages"),
+        OlderMessages::None => None,
+    };
+
+    if let Some(label) = older_label {
+        let load_older = button(text(label).size(13))
             .style(style::plain_button)
             .on_press(Message::LoadOlder);
 

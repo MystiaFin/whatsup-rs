@@ -1,6 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::Store;
+use super::messages::DELETED;
 
 impl Store {
     pub fn set_full_name(&self, id: &str, name: &str) -> Result<()> {
@@ -49,11 +50,29 @@ impl Store {
             params![lid, phone],
         )?;
 
+        // a message can be under both ids, each with something the other one lacks
+        transaction.execute(
+            "UPDATE messages AS kept
+             SET proto = COALESCE(kept.proto, twin.proto), image = COALESCE(kept.image, twin.image),
+                 kind = CASE WHEN kept.image IS NULL THEN twin.kind ELSE kept.kind END,
+                 starred = MAX(kept.starred, twin.starred), status = MAX(kept.status, twin.status)
+             FROM messages AS twin
+             WHERE kept.chat = ?2 AND twin.chat = ?1 AND twin.id = kept.id
+               AND twin.from_me = kept.from_me AND kept.text <> ?3
+               AND (kept.kind = twin.kind OR (kept.kind IN (2, 3) AND twin.kind IN (2, 3)))",
+            params![lid, phone, DELETED],
+        )?;
+
         transaction.execute(
             "UPDATE OR IGNORE messages SET chat = ?2 WHERE chat = ?1",
             params![lid, phone],
         )?;
         transaction.execute("DELETE FROM messages WHERE chat = ?1", [lid])?;
+
+        transaction.execute(
+            "UPDATE OR REPLACE system_messages SET chat = ?2 WHERE chat = ?1",
+            params![lid, phone],
+        )?;
 
         transaction.execute(
             "INSERT INTO chats (id, name, unread, muted_until, pinned, archived, marked_unread,

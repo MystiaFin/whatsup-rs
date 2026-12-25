@@ -13,7 +13,9 @@ use whatsapp_rust::types::presence::ReceiptType;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
 use whatsapp_rust::wacore_binary::JidExt;
 
-use super::{Update, history};
+use super::account::link_number;
+use super::{StopReason, Update, history};
+use crate::paths;
 use crate::store::{Seen, Status, Store};
 
 use self::account::apply_account_change;
@@ -40,8 +42,18 @@ pub async fn handle(
         Event::UndecryptableMessage(undecryptable) => {
             receive_undecryptable(undecryptable, &client, &store).await
         }
-        Event::HistorySync(sync) => history::import(sync, store).await,
+        Event::HistorySync(sync) => history::import(sync, store, &mut updates).await,
+        Event::PairSuccess(pairing) => {
+            use_number(&pairing.id.user, &store, &mut updates).await;
+
+            Ok(Some(Update::Paired))
+        }
         Event::Connected(_) => {
+            // also here, because earlier versions did not write it down
+            if let Some(phone) = client.pn() {
+                use_number(&phone.user, &store, &mut updates).await;
+            }
+
             load_missing_chat_facts(client.clone(), store.clone());
             load_groups(client, store, updates.clone());
 
@@ -51,6 +63,17 @@ pub async fn handle(
     };
 
     report(outcome, &mut updates).await;
+}
+
+// the chats of another account go before its own arrive
+async fn use_number(number: &str, store: &Store, updates: &mut Sender<Update>) {
+    match link_number(store, number, &paths::media_dir()).await {
+        Ok(false) => {}
+        Ok(true) => {
+            let _ = updates.send(Update::AccountChanged).await;
+        }
+        Err(error) => log::error!("failed to look whose chats are stored: {error}"),
+    }
 }
 
 async fn report(outcome: Outcome, updates: &mut Sender<Update>) {
@@ -67,25 +90,18 @@ async fn report(outcome: Outcome, updates: &mut Sender<Update>) {
 fn apply(event: &Event, store: &Store) -> Outcome {
     let update = match event {
         Event::PairingQrCode(qr) => Update::QrCode(qr.code.clone()),
-        Event::PairSuccess(_) => Update::Paired,
         Event::Disconnected(_) => Update::Disconnected,
         Event::SelfPushNameUpdated(_) => Update::OwnNameKnown,
 
-        Event::PairError(_) => Update::Stopped("Linking failed.".into()),
-        Event::PairingQrCodesExhausted(_) => Update::Stopped("The QR code expired.".into()),
-        Event::LoggedOut(_) => Update::Stopped("This device was unlinked.".into()),
-        Event::StreamReplaced(_) => {
-            Update::Stopped("This session was opened somewhere else.".into())
-        }
-        Event::ClientOutdated(_) => {
-            Update::Stopped("WhatsApp rejected this version, whatsapp-rust needs an update.".into())
-        }
+        Event::PairError(_) => Update::Stopped(StopReason::LinkingFailed),
+        Event::PairingQrCodesExhausted(_) => Update::Stopped(StopReason::CodeExpired),
+        Event::LoggedOut(_) => Update::Stopped(StopReason::LoggedOut),
+        Event::StreamReplaced(_) => Update::Stopped(StopReason::OpenedElsewhere),
+        Event::ClientOutdated(_) => Update::Stopped(StopReason::Outdated),
         Event::TemporaryBan(ban) => {
             let hours = ban.expire.as_secs().div_ceil(3600);
 
-            Update::Stopped(format!(
-                "WhatsApp banned this account for about {hours} hours. Stop using wa-iced with it."
-            ))
+            Update::Stopped(StopReason::Banned { hours })
         }
 
         Event::Receipt(receipt) => return apply_receipt(receipt, store),

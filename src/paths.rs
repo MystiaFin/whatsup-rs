@@ -60,7 +60,7 @@ fn keep_letters_and_digits(text: &str) -> String {
         .collect()
 }
 
-/// Forgets the linked device and everything it downloaded.
+// forgets the linked device, not what it brought
 pub fn remove_session() -> io::Result<()> {
     for name in ["session.db", "session.db-wal", "session.db-shm"] {
         let result = fs::remove_file(data_dir().join(name));
@@ -72,8 +72,7 @@ pub fn remove_session() -> io::Result<()> {
         }
     }
 
-    fs::remove_dir_all(media_dir())?;
-    fs::create_dir_all(media_dir())
+    Ok(())
 }
 
 #[cfg(test)]

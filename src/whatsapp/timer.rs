@@ -11,7 +11,6 @@ use crate::store::Store;
 type Problem = Box<dyn Error + Send + Sync>;
 
 const GROUP_ANSWER_LIMIT: Duration = Duration::from_secs(3);
-const CHECK_EVERY: Duration = Duration::from_millis(200);
 
 /*
  * how long a message sent now has to stay, in seconds, 0 for ever. whatsapp has no question
@@ -22,8 +21,6 @@ pub async fn find_timer(
     client: &Client,
     store: &Store,
     chat: &str,
-    // how long the phone may still need for an answer with older messages
-    answer_wait: Duration,
 ) -> Result<Option<u32>, Problem> {
     if let Some(seconds) = store.timer(chat)? {
         return Ok(Some(seconds));
@@ -35,19 +32,7 @@ pub async fn find_timer(
         return load_group_timer(client, store, &id).await;
     }
 
-    let started = tokio::time::Instant::now();
-
-    loop {
-        if let Some(seconds) = learn_from_messages(store, chat)? {
-            return Ok(Some(seconds));
-        }
-
-        if started.elapsed() >= answer_wait {
-            return Ok(None);
-        }
-
-        tokio::time::sleep(CHECK_EVERY).await;
-    }
+    learn_from_messages(store, chat)
 }
 
 async fn load_group_timer(

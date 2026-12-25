@@ -4,6 +4,7 @@ mod draft;
 mod expiry;
 mod file_window;
 mod filter;
+mod first_load;
 mod forward;
 mod group;
 mod history;
@@ -49,13 +50,15 @@ use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
 use self::deletion::PendingDeletion;
+use self::first_load::FirstLoad;
 use self::history::HistoryRequests;
+pub use self::history::OlderMessages;
 
 use crate::notification;
 use crate::store::{self, Chat, Hit, PinnedMessage, Store, THEME};
 use crate::view::style;
 use crate::view::wallpaper::Pattern;
-use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Group, Incoming, MediaProblem, Update};
+use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Group, Incoming, MediaProblem, StopReason, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
 pub const COMPOSER: &str = "composer";
@@ -102,6 +105,8 @@ pub struct App {
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
     history_requests: HistoryRequests,
+    // none once the chats are there
+    pub first_load: Option<FirstLoad>,
 
     /// None follows the desktop
     chosen_theme: Option<Mode>,
@@ -117,7 +122,7 @@ pub struct App {
 pub enum Screen {
     Waiting,
     QrCode(qr_code::Data),
-    Stopped(String),
+    Stopped(StopReason),
     Chats,
 }
 
@@ -183,10 +188,12 @@ pub enum Message {
     Scrolled(f32),
     Jumped(f32),
     LinkAgain,
+    Restart,
     CheckToast(Instant),
     RemoveExpired,
     /// id of the request, the phone took too long
     HistoryUnanswered(String),
+    HistoryIsQuiet(u64),
 
     OpenMenu(Menu, Point),
     CloseLayer,
@@ -256,6 +263,7 @@ impl App {
             waiting_avatars: HashSet::new(),
             own_id: None,
             history_requests: HistoryRequests::default(),
+            first_load: None,
             chosen_theme: None,
             system_theme: Mode::None,
             window_width: WINDOW_SIZE.width,
@@ -380,7 +388,7 @@ impl App {
             Message::SearchChat(text) => return self.search_chat(text),
             Message::SearchDone(chat, text, result) => self.finish_search(chat, text, result),
             Message::OpenHit(chat, id) => {
-                return Task::batch([self.open_hit(chat, id), self.request_missing_history()]);
+                return self.open_hit(chat, id);
             }
             Message::ShowPinned => return self.show_pinned(),
             Message::HideTint(id) => self.hide_tint(&id),
@@ -398,46 +406,24 @@ impl App {
                 self.search = Search::default();
             }
             Message::OpenChat(id) => {
-                return Task::batch([self.open(id), self.request_missing_history()]);
+                return self.open(id);
             }
-            Message::LoadOlder => {
-                if let Some(chat) = &mut self.open_chat {
-                    chat.limit += PAGE_SIZE;
-                }
-
-                self.reload();
-
-                return self.request_missing_history();
-            }
+            Message::LoadOlder => return self.load_older(),
             Message::LoadNewer => {
-                return Task::batch([self.load_newer(), self.request_missing_history()]);
+                return self.load_newer();
             }
             Message::ShowNewest => return self.show_newest(),
             Message::Scrolled(from_end) => return self.notice_scroll(from_end),
             Message::Jumped(from_end) => return self.finish_jump(from_end),
-            Message::LinkAgain => {
-                self.screen = Screen::Waiting;
-                self.open_chat = None;
-                self.search = Search::default();
-                self.panel = None;
-                self.layer = None;
-                self.viewer = None;
-                self.pending_deletion = None;
-                self.drafts.clear();
-                self.stickers.clear();
-                self.photos.clear();
-                self.avatars.clear();
-                self.waiting_avatars.clear();
-                self.own_id = None;
-                self.history_requests = HistoryRequests::default();
-                self.command(Command::LinkAgain);
-            }
+            Message::LinkAgain => self.start_over(Command::LinkAgain),
+            Message::Restart => self.start_over(Command::Restart),
             Message::CheckToast(now) => {
                 self.hide_old_toast(now);
 
                 return self.delete_when_due(now);
             }
             Message::RemoveExpired => self.remove_expired(),
+            Message::HistoryIsQuiet(step) => return self.finish_first_load(step),
             Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
 
             Message::OpenMenu(menu, at) => self.open_menu(menu, at),
@@ -493,16 +479,21 @@ impl App {
             Update::QrCode(code) => match qr_code::Data::new(&code) {
                 Ok(data) => self.screen = Screen::QrCode(data),
                 Err(error) => {
-                    self.screen = Screen::Stopped(format!("Could not draw the QR code: {error}"));
+                    log::error!("failed to draw the QR code: {error}");
+                    self.screen = Screen::Stopped(StopReason::CouldNotStart);
                 }
             },
             Update::Paired => {
                 self.screen = Screen::Chats;
-                self.connection = Connection::Syncing;
+                self.expect_history(None);
             }
+            Update::AccountChanged => self.forget_chats(),
             Update::Connected => {
                 self.screen = Screen::Chats;
-                self.connection = Connection::Online;
+                self.connection = match self.first_load {
+                    Some(_) => Connection::Syncing,
+                    None => Connection::Online,
+                };
                 self.learn_own_id();
                 self.announce_presence();
 
@@ -514,7 +505,7 @@ impl App {
                     self.mark_open_chat_read(),
                     self.load_open_group(),
                     self.fetch_waiting_avatars(),
-                    self.request_missing_history(),
+                    self.wait_for_quiet(),
                 ]);
             }
             Update::Disconnected => self.connection = Connection::Offline,
@@ -525,13 +516,50 @@ impl App {
             }
 
             Update::ChatsChanged => self.reload(),
-            Update::HistoryAnswered(id) => return self.finish_history_request(&id),
+            Update::HistoryStarted(percent) => self.expect_history(percent),
+            Update::HistoryImported { is_complete } => {
+                if !is_complete {
+                    self.show_toast("Some messages could not be loaded");
+                }
+
+                self.reload();
+
+                return self.wait_for_quiet();
+            }
+            Update::HistoryAnswered(id) => self.finish_history_request(&id),
             Update::AvatarChanged(id) => return self.reload_avatar(id),
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::Closed => return iced::exit(),
         }
 
         Task::none()
+    }
+
+    // the chats stay, the same number can come back
+    fn start_over(&mut self, command: Command) {
+        self.screen = Screen::Waiting;
+        self.connection = Connection::Connecting;
+        self.layer = None;
+        self.viewer = None;
+        self.first_load = None;
+        self.history_requests = HistoryRequests::default();
+        self.command(command);
+    }
+
+    // another number was linked, nothing of the old one may stay on screen
+    fn forget_chats(&mut self) {
+        self.open_chat = None;
+        self.search = Search::default();
+        self.panel = None;
+        self.layer = None;
+        self.viewer = None;
+        self.pending_deletion = None;
+        self.drafts.clear();
+        self.stickers.clear();
+        self.photos.clear();
+        self.avatars.clear();
+        self.waiting_avatars.clear();
+        self.reload();
     }
 
     /// Unknown until this device is linked.
@@ -779,7 +807,6 @@ impl App {
             self.store.clone(),
             chat.id.clone(),
             path,
-            self.timer_wait(),
         );
 
         self.start_send(send)

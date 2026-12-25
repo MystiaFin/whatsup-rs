@@ -33,6 +33,11 @@ impl Store {
         )?;
 
         connection.execute(
+            "DELETE FROM system_messages WHERE chat = ?1 AND sent_at <= ?2",
+            params![chat, until],
+        )?;
+
+        connection.execute(
             "UPDATE chats SET unread = 0, marked_unread = 0, mentions = 0 WHERE id = ?1",
             [chat],
         )?;

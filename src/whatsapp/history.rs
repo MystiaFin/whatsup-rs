@@ -1,32 +1,57 @@
+mod extras;
+mod parts;
+
 use std::error::Error;
 use std::sync::Arc;
 
+use iced::futures::channel::mpsc::Sender;
 use whatsapp_rust::MessageId;
 use whatsapp_rust::prelude::{Client, Jid, wa};
 use whatsapp_rust::types::events::LazyHistorySync;
 use wa::history_sync::HistorySyncType;
 
+use self::extras::{import_call, import_sticker, import_system_message};
+use self::parts::import_part;
 use super::Update;
 use super::content::{self, Content, Timer, to_seconds};
 use crate::store::{DELETED, HistoryAnchor, Kind, ME, NewMessage, Seen, Status, Store};
 
+pub use self::parts::{PartKeeper, import_kept_parts};
+
 type Problem = Box<dyn Error + Send + Sync>;
 
-pub async fn import(sync: &LazyHistorySync, store: Arc<Store>) -> Result<Option<Update>, Problem> {
+// whether what the history says about a chat is still true
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Age {
+    New,
+    // an answer with older messages, or a part that was kept for a while
+    Old,
+}
+
+pub async fn import(
+    sync: &LazyHistorySync,
+    store: Arc<Store>,
+    updates: &mut Sender<Update>,
+) -> Result<Option<Update>, Problem> {
+    if !is_answer(sync) {
+        return import_part(sync, store, updates).await.map(Some);
+    }
+
+    let request_id = sync.peer_data_request_session_id().map(String::from);
     let sync = sync.clone();
 
-    let is_answer = sync.sync_type() == HistorySyncType::ON_DEMAND as i32;
-    let request_id = sync.peer_data_request_session_id().map(String::from);
+    let _saving = store.hold_account(store.account().await).await?;
+    let answer_store = store.clone();
 
     // unpacking thousands of messages would freeze the async threads
-    tokio::task::spawn_blocking(move || import_blocking(&sync, is_answer, &store)).await??;
+    let import = move || import_blocking(&sync, Age::Old, &answer_store);
 
-    let update = match request_id {
-        Some(id) if is_answer => Update::HistoryAnswered(id),
-        _ => Update::ChatsChanged,
-    };
+    tokio::task::spawn_blocking(import).await??;
 
-    Ok(Some(update))
+    Ok(Some(match request_id {
+        Some(id) => Update::HistoryAnswered(id),
+        None => Update::ChatsChanged,
+    }))
 }
 
 // asks the phone for messages before this one. the answer arrives as a history sync
@@ -55,38 +80,73 @@ pub async fn request_history(
         .map_err(|error| error.to_string())
 }
 
-fn import_blocking(sync: &LazyHistorySync, is_answer: bool, store: &Store) -> Result<(), Problem> {
+// to a request of ours, the phone can be asked again
+fn is_answer(sync: &LazyHistorySync) -> bool {
+    sync.sync_type() == HistorySyncType::ON_DEMAND as i32
+}
+
+// one broken message must not take the others with it. returns how many things are lost
+fn import_blocking(sync: &LazyHistorySync, age: Age, store: &Store) -> Result<u32, Problem> {
     let mut stream = sync.stream();
+    let mut lost_count = 0;
 
     while let Some(conversation) = stream.next_conversation()? {
         if !is_chat(&conversation.id) {
             continue;
         }
 
-        // an answer brings old messages, what it says about the chat can be out of date
-        if !is_answer {
-            import_chat_facts(&conversation, store)?;
+        if age == Age::New || !store.knows_chat(&conversation.id)? {
+            lost_count += count_loss(import_chat_facts(&conversation, store));
         }
 
-        import_timer(&conversation, store)?;
-        import_messages(&conversation, store)?;
+        lost_count += count_loss(import_timer(&conversation, store));
+        lost_count += import_messages(&conversation, store);
     }
 
-    let rest = stream.remainder()?;
+    lost_count += import_rest(&stream.remainder()?, store);
+
+    Ok(lost_count)
+}
+
+fn count_loss(result: Result<(), Problem>) -> u32 {
+    let Err(error) = result else {
+        return 0;
+    };
+
+    log::warn!("failed to store something from the history: {error}");
+
+    1
+}
+
+// what belongs to no single chat
+fn import_rest(rest: &wa::HistorySync, store: &Store) -> u32 {
+    let mut lost_count = 0;
 
     for link in &rest.phone_number_to_lid_mappings {
         if let (Some(lid), Some(phone)) = (&link.lid_jid, &link.pn_jid) {
-            store.link_ids(lid, phone)?;
+            lost_count += count_loss(store.link_ids(lid, phone).map_err(Problem::from));
         }
     }
 
     for name in &rest.pushnames {
         if let (Some(id), Some(name)) = (&name.id, &name.pushname) {
-            store.set_push_name(id, name)?;
+            lost_count += count_loss(store.set_push_name(id, name).map_err(Problem::from));
         }
     }
 
-    Ok(())
+    for sticker in &rest.recent_stickers {
+        lost_count += count_loss(import_sticker(sticker, false, store));
+    }
+
+    for sticker in &rest.favorite_stickers {
+        lost_count += count_loss(import_sticker(sticker, true, store));
+    }
+
+    for call in &rest.call_log_records {
+        lost_count += count_loss(import_call(call, store));
+    }
+
+    lost_count
 }
 
 fn is_chat(id: &str) -> bool {
@@ -150,14 +210,17 @@ fn import_timer(conversation: &wa::Conversation, store: &Store) -> Result<(), Pr
     Ok(())
 }
 
-fn import_messages(conversation: &wa::Conversation, store: &Store) -> Result<(), Problem> {
+// returns how many are lost
+fn import_messages(conversation: &wa::Conversation, store: &Store) -> u32 {
+    let mut lost_count = 0;
+
     for item in &conversation.messages {
         if let Some(message) = item.message.as_option() {
-            import_message(&conversation.id, message, store)?;
+            lost_count += count_loss(import_message(&conversation.id, message, store));
         }
     }
 
-    Ok(())
+    lost_count
 }
 
 // marks "forever" as -1
@@ -184,6 +247,10 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
     }
 
     let Some(message) = read_message(info, sent_at) else {
+        if info.message.as_option().is_none() && info.message_stub_type.is_some() {
+            return import_system_message(chat, id, sent_at, info, store);
+        }
+
         return Ok(());
     };
 
@@ -422,7 +489,7 @@ mod tests {
         info.ephemeral_duration = Some(60);
 
         let store = open_store();
-        import_messages(&conversation(info), &store).expect("failed to import");
+        assert_eq!(import_messages(&conversation(info), &store), 0);
 
         let messages = store.messages(FRIEND, 10, None).expect("failed to read");
         assert_eq!(messages[0].text, "halo");
@@ -451,7 +518,7 @@ mod tests {
         let store = open_store();
         import_chat_facts(&conversation, &store).expect("failed to import");
         import_timer(&conversation, &store).expect("failed to import");
-        import_messages(&conversation, &store).expect("failed to import");
+        assert_eq!(import_messages(&conversation, &store), 0);
 
         let chat = &store.chats().expect("failed to read")[0];
         assert!(chat.is_archived && chat.is_pinned && chat.is_marked_unread);
@@ -468,7 +535,7 @@ mod tests {
         info.message_stub_parameters.push(DAY.to_string());
 
         let store = open_store();
-        import_messages(&conversation(info), &store).expect("failed to import");
+        assert_eq!(import_messages(&conversation(info), &store), 0);
 
         assert_eq!(store.timer(FRIEND).expect("failed to read"), Some(DAY));
     }
@@ -484,7 +551,7 @@ mod tests {
             info.key = MessageField::some(key(id));
             info.message_stub_type = Some(stub_type);
 
-            import_messages(&conversation(info), &store).expect("failed to import");
+            assert_eq!(import_messages(&conversation(info), &store), 0);
         }
 
         let messages = store.messages(FRIEND, 10, None).expect("failed to read");

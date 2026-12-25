@@ -1,3 +1,4 @@
+mod account;
 mod avatar;
 mod content;
 mod download;
@@ -35,20 +36,36 @@ pub enum Update {
     Client(Arc<Client>),
     QrCode(String),
     Paired,
+    // another number was linked, everything of the old one is gone
+    AccountChanged,
     Connected,
     Disconnected,
     // whatsapp takes no presence without the name of the account
     OwnNameKnown,
     /// something in the store is different now
     ChatsChanged,
+    // a part of the chats arrives, with how much is there in percent when the phone tells
+    HistoryStarted(Option<u32>),
+    HistoryImported { is_complete: bool },
     /// the phone sent older messages for the request with this id
     HistoryAnswered(String),
     /// the profile picture of this id is new or gone
     AvatarChanged(String),
     NewMessage(Incoming),
-    /// the session is over, only linking again brings it back
-    Stopped(String),
+    Stopped(StopReason),
     Closed,
+}
+
+// why there is no session. all of them leave the chats alone
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    CodeExpired,
+    LinkingFailed,
+    LoggedOut,
+    OpenedElsewhere,
+    Outdated,
+    Banned { hours: u64 },
+    CouldNotStart,
 }
 
 // the client has no Debug, iced asks for one on messages
@@ -71,6 +88,9 @@ pub struct Incoming {
 pub enum Command {
     // whether i am in front of the app
     SetAvailable(bool),
+    // drops the link of this device and shows a new code
     LinkAgain,
+    // starts the session once more with the link it has
+    Restart,
     Quit,
 }

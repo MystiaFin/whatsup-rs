@@ -3,6 +3,7 @@ use iced::{Center, Element};
 
 use super::style;
 use crate::app::Message;
+use crate::whatsapp::StopReason;
 
 const QR_SIZE: f32 = 300.0;
 
@@ -38,19 +39,40 @@ pub fn qr(data: &qr_code::Data) -> Element<'_, Message> {
     center(content).into()
 }
 
-pub fn stopped(reason: &str) -> Element<'_, Message> {
-    let link_again = button("Link again")
+pub fn stopped(reason: StopReason) -> Element<'static, Message> {
+    let (label, message) = match reason {
+        StopReason::LinkingFailed | StopReason::LoggedOut => ("Link again", Message::LinkAgain),
+        StopReason::CodeExpired => ("New code", Message::Restart),
+        StopReason::OpenedElsewhere => ("Use here", Message::Restart),
+        StopReason::Outdated | StopReason::Banned { .. } | StopReason::CouldNotStart => {
+            ("Try again", Message::Restart)
+        }
+    };
+
+    let next_step = button(label)
         .padding([10, 20])
         .style(style::accent_button)
-        .on_press(Message::LinkAgain);
+        .on_press(message);
 
-    let hint = text("Linking again removes the chats stored on this computer.")
-        .size(13)
-        .style(style::ink(|colors| colors.secondary));
-
-    let content = column![text(reason).size(18), link_again, hint]
+    let content = column![text(describe(reason)).size(18), next_step]
         .spacing(20)
         .align_x(Center);
 
     center(content).into()
+}
+
+fn describe(reason: StopReason) -> String {
+    let sentence = match reason {
+        StopReason::CodeExpired => "The QR code expired.",
+        StopReason::LinkingFailed => "Your phone could not be linked.",
+        StopReason::LoggedOut => "This device is no longer linked to your phone.",
+        StopReason::OpenedElsewhere => "WhatsApp is open in another window.",
+        StopReason::Outdated => "WhatsApp needs a newer version of this app.",
+        StopReason::Banned { hours } => {
+            return format!("WhatsApp banned this account for about {hours} hours.");
+        }
+        StopReason::CouldNotStart => "WhatsApp could not be started.",
+    };
+
+    String::from(sentence)
 }

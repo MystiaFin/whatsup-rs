@@ -85,6 +85,37 @@ const VERSION_3: &str = "
 ALTER TABLE chats ADD COLUMN emptied_at INTEGER NOT NULL DEFAULT 0;
 -- the members of a group without me, 0 when nobody asked yet
 ALTER TABLE chats ADD COLUMN other_members INTEGER NOT NULL DEFAULT 0;
+
+-- the phone sends its history once. what the app cannot show yet is kept as it came
+CREATE TABLE history_parts (
+    id        INTEGER PRIMARY KEY,
+    sync_type INTEGER NOT NULL,
+    size      INTEGER NOT NULL,
+    payload   BLOB NOT NULL,
+    tries     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE system_messages (
+    chat    TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    sent_at INTEGER NOT NULL,
+    proto   BLOB NOT NULL,
+    PRIMARY KEY (chat, id)
+);
+
+CREATE TABLE saved_stickers (
+    file_hash BLOB PRIMARY KEY,
+    favorite  INTEGER NOT NULL,
+    used_at   INTEGER NOT NULL,
+    weight    REAL NOT NULL,
+    proto     BLOB NOT NULL
+);
+
+CREATE TABLE calls (
+    id         TEXT PRIMARY KEY,
+    started_at INTEGER NOT NULL,
+    proto      BLOB NOT NULL
+);
 ";
 
 const NEWEST: i64 = 3;
@@ -270,6 +301,7 @@ mod tests {
 
         assert_eq!(read_kinds(&connection), kinds);
         assert!(connection.prepare("SELECT emptied_at FROM chats").is_ok());
+        assert!(connection.prepare("SELECT tries FROM history_parts").is_ok());
 
         // the pins are loaded by now, they must not be asked for again
         let setting_count: i64 = connection

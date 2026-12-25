@@ -4,6 +4,8 @@ use super::Store;
 
 /// The only setting that stays when another account is linked.
 pub const THEME: &str = "theme";
+// the phone number of the account the chats belong to
+pub const OWN_NUMBER: &str = "own_number";
 // there when pins and archived chats still have to be asked for once
 pub const RESYNC_CHATS: &str = "resync_chats";
 
@@ -40,7 +42,7 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn linking_again_keeps_only_the_theme() {
+    fn another_account_keeps_only_the_theme() {
         let store = Store::open(Path::new(":memory:")).unwrap();
 
         assert_eq!(store.setting(THEME).unwrap(), None);

@@ -134,6 +134,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::whatsapp::Update;
     use crate::store::Store;
     use std::path::Path;
     use std::sync::Arc;
@@ -170,7 +171,7 @@ mod tests {
         assert!(app.waiting_avatars.is_empty());
 
         // the answer for an account that is gone
-        let _ = app.update(Message::LinkAgain);
+        let _ = app.apply(Update::AccountChanged);
         let _ = app.finish_avatar_fetch(id.clone(), Err("no network".into()));
         assert!(app.waiting_avatars.is_empty());
         assert!(app.avatars.is_empty());

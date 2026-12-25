@@ -2,7 +2,7 @@ mod account;
 mod avatars;
 mod chats;
 mod contacts;
-mod gaps;
+mod history;
 mod messages;
 mod migrate;
 mod reactions;
@@ -13,7 +13,7 @@ mod settings;
 
 pub use avatars::SavedAvatar;
 pub use chats::{Chat, LastMessage};
-pub use gaps::HistoryAnchor;
+pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use messages::{
     DELETED, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
     Status, Target,
@@ -21,7 +21,7 @@ pub use messages::{
 pub use reactions::{Reaction, Reactor};
 pub use receipts::{Receiver, Seen};
 pub use search::Hit;
-pub use settings::{RESYNC_CHATS, THEME};
+pub use settings::{OWN_NUMBER, RESYNC_CHATS, THEME};
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -91,7 +91,10 @@ impl Store {
 
     pub fn clear(&self) -> Result<()> {
         // how the app looks has nothing to do with the account
-        self.lock().execute_batch(
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+
+        transaction.execute_batch(
             "DELETE FROM messages;
              DELETE FROM chats;
              DELETE FROM contacts;
@@ -99,8 +102,14 @@ impl Store {
              DELETE FROM avatars;
              DELETE FROM reactions;
              DELETE FROM receipts;
+             DELETE FROM history_parts;
+             DELETE FROM system_messages;
+             DELETE FROM saved_stickers;
+             DELETE FROM calls;
              DELETE FROM settings WHERE name <> 'theme';",
-        )
+        )?;
+
+        transaction.commit()
     }
 
     fn lock(&self) -> MutexGuard<'_, Connection> {

@@ -50,6 +50,22 @@ fn linking_ids_merges_both_chats() {
 }
 
 #[test]
+fn linking_ids_keeps_what_only_one_of_two_copies_has() {
+    let store = open_empty();
+    let old = message("1@s.whatsapp.net", "A", 10);
+    let mut complete = message("9@lid", "A", 10);
+    complete.proto = Some(vec![1]);
+
+    store.add_message(&old).unwrap();
+    store.add_message(&complete).unwrap();
+    assert_eq!(store.count_incomplete_messages(), 1);
+
+    store.link_ids("9@lid", "1@s.whatsapp.net").unwrap();
+    assert_eq!(store.count_rows("messages"), 1);
+    assert_eq!(store.count_incomplete_messages(), 0);
+}
+
+#[test]
 fn chat_list_shows_the_last_message() {
     let store = open_empty();
     let group = "5@g.us";
@@ -432,62 +448,20 @@ fn receipts_belong_to_my_own_messages_and_keep_the_first_time() {
 }
 
 #[test]
-fn a_gap_is_asked_for_from_the_message_after_it() {
+fn the_phone_counts_back_from_the_oldest_message_it_knows() {
     let store = open_empty();
-
-    for (id, sent_at) in [("A", 10), ("B", 20), ("C", 30), ("D", 40)] {
-        let mut stored = message(ANA, id, sent_at);
-        // A and B are from an earlier version
-        stored.proto = (sent_at > 20).then(|| vec![1]);
-        store.add_message(&stored).unwrap();
-    }
-
-    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
-    assert_eq!((anchor.id.as_str(), anchor.sent_at), ("C", 30));
-
-    // out of sight, so nobody asks for it
-    assert_eq!(store.find_history_gap(ANA, 25, 100).unwrap(), None);
-
-    // the answer covers one message, the next question is about the one before
-    store.mark_history_asked(ANA, &anchor, 1).unwrap();
-    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
-    assert_eq!(anchor.id, "B");
-
-    store.mark_history_asked(ANA, &anchor, 1).unwrap();
-    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
-}
-
-#[test]
-fn the_newest_message_is_asked_for_once_and_unsent_ones_never() {
-    let store = open_empty();
-    store.add_message(&message(ANA, "A", 10)).unwrap();
-
-    let mut unsent = message(ANA, "local-1", 20);
+    let mut unsent = message(ANA, "local-1", 5);
     unsent.from_me = true;
     unsent.status = Status::Failed;
     store.add_message(&unsent).unwrap();
+    assert_eq!(store.oldest_message(ANA).unwrap(), None);
 
-    let anchor = store.find_history_gap(ANA, 0, 100).unwrap().unwrap();
-    assert_eq!(anchor.id, "A");
-
-    store.mark_history_asked(ANA, &anchor, 50).unwrap();
-    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
-}
-
-#[test]
-fn messages_nobody_can_bring_back_leave_no_gap() {
-    let store = open_empty();
-
-    for (id, kind) in [("A", Kind::ViewOnce), ("B", Kind::Unsupported), ("C", Kind::Waiting)] {
-        let mut stored = message(ANA, id, 10);
-        stored.kind = kind;
-        store.add_message(&stored).unwrap();
+    for (id, sent_at) in [("B", 20), ("A", 10)] {
+        store.add_message(&message(ANA, id, sent_at)).unwrap();
     }
 
-    store.add_message(&message(ANA, "D", 20)).unwrap();
-    store.delete_message(ANA, "D", ANA, false).unwrap();
-
-    assert_eq!(store.find_history_gap(ANA, 0, 100).unwrap(), None);
+    let anchor = store.oldest_message(ANA).unwrap().unwrap();
+    assert_eq!((anchor.id.as_str(), anchor.sent_at), ("A", 10));
 }
 
 #[test]
