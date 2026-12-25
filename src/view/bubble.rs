@@ -64,7 +64,14 @@ pub fn view<'a>(
     };
 
     // iced text cannot be selected, right click copies the whole message
-    let content = mouse_area(content).on_right_press(Message::Copy(message.text.clone()));
+    let has_words = !is_sticker && !message.text.is_empty();
+    let copy = has_words.then(|| Message::Copy(message.text.clone()));
+
+    let mut content = mouse_area(content);
+
+    if let Some(copy) = copy {
+        content = content.on_right_press(copy);
+    }
 
     let tail: Element<'_, Message> = if has_tail {
         let shape = if message.from_me {
