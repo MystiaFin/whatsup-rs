@@ -2,21 +2,26 @@ mod avatars;
 mod expiry;
 mod filter;
 mod history;
+mod panel;
 mod photos;
 mod search;
 mod stickers;
+mod toast;
 
 pub use avatars::Avatar;
 pub use filter::Filter;
+pub use panel::Panel;
 pub use photos::Photo;
 pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
 #[cfg(test)]
 pub use search::ScrollToFound;
 pub use stickers::Sticker;
+pub use toast::Toast;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use iced::keyboard::{self, Key, Modifiers, key};
 use iced::widget::{operation, qr_code, scrollable, text_editor};
@@ -51,12 +56,11 @@ pub struct App {
 
     pub screen: Screen,
     pub connection: Connection,
-    pub notice: Option<String>,
+    pub toast: Option<Toast>,
 
     pub chats: Vec<Chat>,
     pub search: Search,
-    /// the panel next to the open chat
-    pub chat_search: Option<Search>,
+    pub panel: Option<Panel>,
     /// id of the message a search led to, tinted for a moment
     pub found: Option<String>,
     pub filter: Filter,
@@ -127,7 +131,7 @@ pub enum Message {
     Search(String),
     FocusSearch,
     ShowChatSearch,
-    HideChatSearch,
+    HidePanel,
     SearchChat(String),
     /// the chat, None for all of them, the text and what was found
     SearchDone(Option<String>, String, Result<Vec<Hit>, String>),
@@ -145,7 +149,7 @@ pub enum Message {
     Scrolled(f32),
     Jumped(f32),
     LinkAgain,
-    DismissNotice,
+    CheckToast(Instant),
     RemoveExpired,
     /// id of the request, the phone took too long
     HistoryUnanswered(String),
@@ -187,10 +191,10 @@ impl App {
             commands: None,
             screen: Screen::Waiting,
             connection: Connection::Connecting,
-            notice: None,
+            toast: None,
             chats: Vec::new(),
             search: Search::default(),
-            chat_search: None,
+            panel: None,
             found: None,
             filter: Filter::All,
             open_chat: None,
@@ -252,6 +256,7 @@ impl App {
             events,
             system::theme_changes().map(Message::SystemTheme),
             expiry::watch_expiry(),
+            self.watch_toast(),
         ])
     }
 
@@ -274,7 +279,7 @@ impl App {
         self.chosen_theme = Some(mode);
 
         if let Err(error) = self.store.set_setting(THEME, name) {
-            self.notice = Some(format!("Could not save the theme: {error}"));
+            self.show_toast(format!("Could not save the theme: {error}"));
         }
     }
 
@@ -339,7 +344,7 @@ impl App {
             Message::Search(text) => return self.search_all(text),
             Message::FocusSearch => return operation::focus(SEARCH),
             Message::ShowChatSearch => return self.show_chat_search(),
-            Message::HideChatSearch => self.chat_search = None,
+            Message::HidePanel => self.panel = None,
             Message::SearchChat(text) => return self.search_chat(text),
             Message::SearchDone(chat, text, result) => self.finish_search(chat, text, result),
             Message::OpenHit(chat, id) => {
@@ -381,7 +386,7 @@ impl App {
                 self.screen = Screen::Waiting;
                 self.open_chat = None;
                 self.search = Search::default();
-                self.chat_search = None;
+                self.panel = None;
                 self.drafts.clear();
                 self.stickers.clear();
                 self.photos.clear();
@@ -391,7 +396,7 @@ impl App {
                 self.history_requests = HistoryRequests::default();
                 self.command(Command::LinkAgain);
             }
-            Message::DismissNotice => self.notice = None,
+            Message::CheckToast(now) => self.hide_old_toast(now),
             Message::RemoveExpired => self.remove_expired(),
             Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
 
@@ -422,18 +427,18 @@ impl App {
             Message::RetryAvatar(id) => return self.retry_avatar(id),
             Message::OpenImage(path) => {
                 if let Err(error) = open::that_detached(path) {
-                    self.notice = Some(format!("Could not open the photo: {error}"));
+                    self.show_toast(format!("Could not open the photo: {error}"));
                 }
             }
             Message::Copy(text) => {
-                self.notice = Some("Message copied.".into());
+                self.show_toast("Message copied.");
 
                 return clipboard::write(text);
             }
 
             Message::Finished(result) => {
                 if let Err(error) = result {
-                    self.notice = Some(error);
+                    self.show_toast(error);
                 }
 
                 self.reload();
@@ -628,7 +633,7 @@ impl App {
         });
         self.stickers.clear();
         self.photos.clear();
-        self.chat_search = None;
+        self.panel = None;
         self.found = None;
         self.drafts.entry(id.to_string()).or_default();
 
@@ -637,7 +642,7 @@ impl App {
 
     fn reload(&mut self) {
         if let Err(error) = self.reload_from_store() {
-            self.notice = Some(format!("Could not read the chats: {error}"));
+            self.show_toast(format!("Could not read the chats: {error}"));
         }
     }
 
@@ -698,7 +703,7 @@ impl App {
 
     fn send_draft(&mut self) -> Task<Message> {
         if !self.is_online() {
-            self.notice = Some("You are offline, the message was not sent.".into());
+            self.show_toast("You are offline, the message was not sent.");
 
             return Task::none();
         }
@@ -770,7 +775,7 @@ impl App {
 
     fn load_image(&mut self, id: String) -> Task<Message> {
         let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
-            self.notice = Some("Connect first to load photos.".into());
+            self.show_toast("Connect first to load photos.");
 
             return Task::none();
         };

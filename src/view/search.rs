@@ -9,8 +9,6 @@ use super::{style, time};
 use crate::app::{App, CHAT_SEARCH, Message, OpenChat, Search};
 use crate::store::Hit;
 
-pub const PANEL_WIDTH: f32 = 340.0;
-
 const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 48.0;
 
@@ -60,7 +58,7 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
     let close = button(icon(Icon::Close, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press(Message::HideChatSearch);
+        .on_press(Message::HidePanel);
     let title = text("Search messages").size(16).font(style::MEDIUM);
 
     let header = container(row![close, title].spacing(12).align_y(Center))

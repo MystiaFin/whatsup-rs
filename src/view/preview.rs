@@ -467,6 +467,10 @@ fn preview() {
         preview.send(Message::Escape);
         preview.send(Message::HideTint("g04".into()));
 
+        preview.send(Message::Finished(Err("Not sent: no connection".into())));
+        preview.save(&format!("{name}-toast"), wide);
+        preview.app.toast = None;
+
         preview.app.screen = Screen::Stopped("This device was unlinked.".into());
         preview.save(&format!("{name}-stopped"), Size::new(900.0, 600.0));
         preview.app.screen = Screen::Chats;

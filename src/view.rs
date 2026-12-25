@@ -15,15 +15,17 @@ mod sidebar;
 mod sticker;
 pub mod style;
 mod time;
+mod toast;
 pub mod wallpaper;
 
-use iced::widget::{Space, button, column, container, row, text};
-use iced::{Center, Element, Fill};
+use iced::widget::{Space, container, row, stack};
+use iced::{Element, Fill};
 
-use crate::app::{App, Message, Screen};
+use crate::app::{App, Message, Panel, Screen};
 use style::Pick;
 
 const SMALLEST_CHAT: f32 = 360.0;
+const PANEL_WIDTH: f32 = 340.0;
 
 /// The window itself has the colour of a surface. Another fill on top of it is paid for again
 /// with every small part that is redrawn.
@@ -35,13 +37,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Screen::Chats => chats(app),
     };
 
-    let mut layout = column![container(screen).height(Fill)];
+    let mut layers = stack![screen];
 
-    if let Some(message) = &app.notice {
-        layout = layout.push(notice(message));
+    if let Some(toast) = &app.toast {
+        layers = layers.push(toast::view(toast));
     }
 
-    layout.into()
+    layers.into()
 }
 
 fn chats(app: &App) -> Element<'_, Message> {
@@ -52,48 +54,34 @@ fn chats(app: &App) -> Element<'_, Message> {
         vertical_line(|colors| colors.list_line),
     ];
 
-    let (Some(chat), Some(search)) = (&app.open_chat, &app.chat_search) else {
+    let (Some(chat), Some(panel)) = (&app.open_chat, &app.panel) else {
         return screen.push(conversation::view(app)).into();
     };
 
-    let panel = container(search::panel(chat, search));
+    let panel = container(match panel {
+        Panel::Search(search) => search::panel(chat, search),
+    });
 
-    if search_covers_chat(app) {
+    if panel_covers_chat(app) {
         return screen.push(panel.width(Fill)).into();
     }
 
     screen
         .push(container(conversation::view(app)).width(Fill))
         .push(vertical_line(|colors| colors.list_line))
-        .push(panel.width(search::PANEL_WIDTH))
+        .push(panel.width(PANEL_WIDTH))
         .into()
 }
 
-/// A small window has no room for the search panel next to the chat.
-pub fn search_covers_chat(app: &App) -> bool {
+/// A small window has no room for the panel next to the chat.
+pub fn panel_covers_chat(app: &App) -> bool {
     let left = app.window_width - nav::WIDTH - sidebar::width(app);
 
-    left - search::PANEL_WIDTH < SMALLEST_CHAT
+    left - PANEL_WIDTH < SMALLEST_CHAT
 }
 
 fn vertical_line(pick: Pick) -> Element<'static, Message> {
     container(Space::new().width(1).height(Fill))
         .style(style::fill(pick))
-        .into()
-}
-
-fn notice(message: &str) -> Element<'_, Message> {
-    let dismiss = button(text("Dismiss").size(13))
-        .style(style::plain_button)
-        .on_press(Message::DismissNotice);
-
-    let line = row![text(message).size(13).width(Fill), dismiss]
-        .spacing(12)
-        .align_y(Center);
-
-    container(line)
-        .padding([6, 16])
-        .width(Fill)
-        .style(style::fill(|colors| colors.rail))
         .into()
 }

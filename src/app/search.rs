@@ -3,10 +3,9 @@ use std::time::Duration;
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
 use iced::advanced::widget::operation::{Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation, operate};
-use iced::widget::operation;
 use iced::{Rectangle, Task, Vector, task};
 
-use super::{App, Filter, MESSAGE_LIST, Message};
+use super::{App, MESSAGE_LIST, Message, Panel};
 use crate::store::Hit;
 use crate::view;
 
@@ -39,7 +38,7 @@ impl App {
     }
 
     pub(super) fn search_chat(&mut self, text: String) -> Task<Message> {
-        let (Some(chat), Some(search)) = (&self.open_chat, &mut self.chat_search) else {
+        let (Some(chat), Some(Panel::Search(search))) = (&self.open_chat, &mut self.panel) else {
             return Task::none();
         };
 
@@ -100,7 +99,10 @@ impl App {
 
         let is_open = self.open_chat.as_ref().is_some_and(|open| open.id == chat);
 
-        self.chat_search.as_mut().filter(|_| is_open)
+        match &mut self.panel {
+            Some(Panel::Search(search)) if is_open => Some(search),
+            _ => None,
+        }
     }
 
     pub(super) fn finish_search(
@@ -123,40 +125,8 @@ impl App {
                 search.hits = hits;
                 search.is_done = true;
             }
-            Err(error) => self.notice = Some(format!("Could not search: {error}")),
+            Err(error) => self.show_toast(format!("Could not search: {error}")),
         }
-    }
-
-    pub(super) fn show_chat_search(&mut self) -> Task<Message> {
-        if self.open_chat.is_none() {
-            return Task::none();
-        }
-
-        self.chat_search.get_or_insert_default();
-
-        operation::focus(CHAT_SEARCH)
-    }
-
-    /// Escape takes back one thing at a time.
-    pub(super) fn step_back(&mut self) {
-        if self.chat_search.take().is_some() {
-            return;
-        }
-
-        if !self.search.text.is_empty() {
-            self.search = Search::default();
-
-            return;
-        }
-
-        if self.open_chat.take().is_some() {
-            self.stickers.clear();
-            self.photos.clear();
-
-            return;
-        }
-
-        self.filter = Filter::All;
     }
 
     pub(super) fn open_hit(&mut self, chat: String, id: String) -> Task<Message> {
@@ -165,12 +135,12 @@ impl App {
         let (chat, until) = match place {
             Ok(Some(place)) => place,
             Ok(None) => {
-                self.notice = Some("This message is no longer here.".into());
+                self.show_toast("This message is no longer here.");
 
                 return Task::none();
             }
             Err(error) => {
-                self.notice = Some(format!("Could not find the message: {error}"));
+                self.show_toast(format!("Could not find the message: {error}"));
 
                 return Task::none();
             }
@@ -191,8 +161,8 @@ impl App {
             self.reload();
         }
 
-        if view::search_covers_chat(self) {
-            self.chat_search = None;
+        if view::panel_covers_chat(self) {
+            self.panel = None;
         }
 
         self.jump_to(id)
@@ -226,7 +196,7 @@ impl App {
         match self.store.later_row(&open.id, until, SHOWN_AROUND) {
             Ok(until) => open.until = until,
             Err(error) => {
-                self.notice = Some(format!("Could not read the chat: {error}"));
+                self.show_toast(format!("Could not read the chat: {error}"));
 
                 return Task::none();
             }
@@ -479,10 +449,10 @@ mod tests {
         let _ = app.update(Message::OpenChat(FRIEND.into()));
         let _ = app.update(Message::Search("mess".into()));
         let _ = app.update(Message::ShowChatSearch);
-        assert!(app.chat_search.is_some());
+        assert!(app.panel.is_some());
 
         let _ = app.update(Message::Escape);
-        assert!(app.chat_search.is_none());
+        assert!(app.panel.is_none());
         assert_eq!(app.search.text, "mess");
 
         let _ = app.update(Message::Escape);
