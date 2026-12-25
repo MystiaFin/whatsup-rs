@@ -76,6 +76,22 @@ impl Store {
         )?;
         transaction.execute("DELETE FROM contacts WHERE id = ?1", [lid])?;
 
+        transaction.execute(
+            "UPDATE OR IGNORE reactions SET chat = ?2 WHERE chat = ?1",
+            params![lid, phone],
+        )?;
+        transaction.execute(
+            "UPDATE OR IGNORE reactions SET sender = ?2 WHERE sender = ?1",
+            params![lid, phone],
+        )?;
+        transaction.execute(
+            "DELETE FROM reactions WHERE chat = ?1 OR sender = ?1",
+            [lid],
+        )?;
+
+        // the picture is looked up again under the phone id
+        transaction.execute("DELETE FROM avatars WHERE id = ?1", [lid])?;
+
         transaction.commit()
     }
 

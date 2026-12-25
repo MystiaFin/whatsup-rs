@@ -22,10 +22,10 @@ pub async fn download_image(
     chat: String,
     id: String,
 ) -> Result<(), String> {
-    let proto = store
-        .image_proto(&chat, &id)
-        .map_err(|error| error.to_string())?
-        .ok_or("this image has no download key")?;
+    let (_, proto) = store
+        .media_proto(&chat, &id)
+        .map_err(|error| error.to_string())?;
+    let proto = proto.ok_or("this image has no download key")?;
 
     let image =
         wa::message::ImageMessage::decode_from_slice(&proto).map_err(|error| error.to_string())?;
@@ -49,7 +49,7 @@ pub async fn download_image(
         .map_err(|error| error.to_string())?;
 
     store
-        .set_image_path(&chat, &id, &path)
+        .set_media_path(&chat, &id, &path)
         .map_err(|error| error.to_string())
 }
 

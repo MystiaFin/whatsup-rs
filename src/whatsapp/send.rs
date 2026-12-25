@@ -13,14 +13,19 @@ use whatsapp_rust::wacore_binary::JidExt;
 
 use super::media::{self, PreparedImage};
 use crate::paths;
-use crate::store::{NewMessage, Status, Store};
+use crate::store::{Kind, Media, NewMessage, Status, Store};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
 static NEXT_LOCAL_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Puts the message in the chat right away, before WhatsApp has it.
-fn add_pending(store: &Store, chat: &str, text: &str) -> Result<String, Problem> {
+fn add_pending(
+    store: &Store,
+    chat: &str,
+    text: &str,
+    media: Option<Media>,
+) -> Result<String, Problem> {
     let now = chrono::Utc::now();
     let count = NEXT_LOCAL_ID.fetch_add(1, Ordering::Relaxed);
     let id = format!("local-{}-{count}", now.timestamp_millis());
@@ -33,7 +38,7 @@ fn add_pending(store: &Store, chat: &str, text: &str) -> Result<String, Problem>
         text: text.to_string(),
         sent_at: now.timestamp(),
         status: Status::Sending,
-        image: None,
+        media,
     })?;
 
     Ok(id)
@@ -60,7 +65,7 @@ pub async fn send_text(
     chat: String,
     text: String,
 ) -> Result<(), String> {
-    let local_id = add_pending(&store, &chat, &text).map_err(|error| error.to_string())?;
+    let local_id = add_pending(&store, &chat, &text, None).map_err(|error| error.to_string())?;
     let message = wa::Message::text(text);
     let result = deliver(&client, &store, &chat, &local_id, message).await;
 
@@ -77,7 +82,13 @@ pub async fn send_image(
         .await
         .map_err(|error| error.to_string())??;
 
-    let local_id = add_pending(&store, &chat, "").map_err(|error| error.to_string())?;
+    let media = Media {
+        kind: Kind::Photo,
+        proto: None,
+        width: Some(prepared.width),
+        height: Some(prepared.height),
+    };
+    let local_id = add_pending(&store, &chat, "", Some(media)).map_err(|error| error.to_string())?;
     let result = upload_and_deliver(&client, &store, &chat, &local_id, prepared).await;
 
     finish(result, &store, &chat, &local_id)
@@ -92,7 +103,7 @@ async fn upload_and_deliver(
 ) -> Result<(), Problem> {
     let path = paths::media_file(chat, local_id, "jpg");
     tokio::fs::write(&path, &prepared.jpeg).await?;
-    store.set_image_path(chat, local_id, &path)?;
+    store.set_media_path(chat, local_id, &path)?;
 
     let upload = client
         .upload(prepared.jpeg, MediaType::Image, UploadOptions::new())

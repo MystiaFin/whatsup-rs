@@ -1,15 +1,17 @@
 mod chats;
 mod contacts;
 mod messages;
+mod migrate;
 
 pub use chats::Chat;
-pub use messages::{Message, NewMessage, Status};
+pub use messages::{Kind, Media, Message, NewMessage, Status};
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Result};
 
+/// The first version of the file, migrate.rs adds the rest.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (
     id          TEXT PRIMARY KEY,
@@ -54,11 +56,12 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let connection = Connection::open(path)?;
+        let mut connection = Connection::open(path)?;
 
         // lets the ui read while a history sync is writing
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
+        migrate::run(&mut connection)?;
 
         Ok(Self {
             connection: Mutex::new(connection),
@@ -70,7 +73,11 @@ impl Store {
             "DELETE FROM messages;
              DELETE FROM chats;
              DELETE FROM contacts;
-             DELETE FROM id_links;",
+             DELETE FROM id_links;
+             DELETE FROM avatars;
+             DELETE FROM reactions;
+             -- how the app looks has nothing to do with the account
+             DELETE FROM settings WHERE name <> 'theme';",
         )
     }
 
@@ -99,7 +106,7 @@ mod tests {
             text: format!("text of {id}"),
             sent_at,
             status: Status::Sent,
-            image: None,
+            media: None,
         }
     }
 
@@ -184,5 +191,62 @@ mod tests {
 
         let messages = store.messages("1@s.whatsapp.net", 50).unwrap();
         assert_eq!(messages[0].status, Status::Failed);
+    }
+
+    #[test]
+    fn old_sticker_gets_its_keys_when_it_comes_again() {
+        let store = open_empty();
+        let mut sticker = message("1@s.whatsapp.net", "A", 10);
+        sticker.text = "[sticker]".into();
+        sticker.media = Some(Media {
+            kind: Kind::Sticker,
+            proto: None,
+            width: None,
+            height: None,
+        });
+        store.add_message(&sticker).unwrap();
+
+        sticker.text = String::new();
+        sticker.media = Some(Media {
+            kind: Kind::Sticker,
+            proto: Some(vec![1, 2]),
+            width: Some(512),
+            height: Some(512),
+        });
+
+        // not new, so it is neither unread nor worth a notification
+        assert!(!store.add_message(&sticker).unwrap());
+
+        let stored = &store.messages("1@s.whatsapp.net", 50).unwrap()[0];
+        assert!(stored.has_media);
+        assert_eq!(stored.kind, Kind::Sticker);
+        assert_eq!(stored.media_size, Some((512, 512)));
+        assert_eq!(stored.text, "");
+    }
+
+    #[test]
+    fn a_sticker_cannot_replace_someone_elses_message() {
+        let store = open_empty();
+        let mut old = message("5@g.us", "A", 10);
+        old.sender = "1@s.whatsapp.net".into();
+        old.media = Some(Media {
+            kind: Kind::Sticker,
+            proto: None,
+            width: None,
+            height: None,
+        });
+        store.add_message(&old).unwrap();
+
+        let mut fake = old.clone();
+        fake.sender = "2@s.whatsapp.net".into();
+        fake.media = Some(Media {
+            kind: Kind::Sticker,
+            proto: Some(vec![1, 2]),
+            width: None,
+            height: None,
+        });
+        store.add_message(&fake).unwrap();
+
+        assert!(!store.messages("5@g.us", 50).unwrap()[0].has_media);
     }
 }

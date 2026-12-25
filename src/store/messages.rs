@@ -36,6 +36,47 @@ impl Status {
     }
 }
 
+/// What a message is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    Photo,
+    Sticker,
+    /// a vector animation the app has no renderer for
+    LottieSticker,
+}
+
+impl Kind {
+    fn to_number(self) -> i64 {
+        match self {
+            Kind::Text => 0,
+            Kind::Photo => 1,
+            Kind::Sticker => 2,
+            Kind::LottieSticker => 3,
+        }
+    }
+
+    // 4 to 8 are kept for video, gif, voice, audio and documents
+    fn from_number(number: i64) -> Self {
+        match number {
+            1 => Kind::Photo,
+            2 => Kind::Sticker,
+            3 => Kind::LottieSticker,
+            _ => Kind::Text,
+        }
+    }
+}
+
+/// A file that belongs to a message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Media {
+    pub kind: Kind,
+    /// protobuf with the keys needed to download the file, None for one sent from here
+    pub proto: Option<Vec<u8>>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
 /// A message on its way into the store.
 #[derive(Debug, Clone)]
 pub struct NewMessage {
@@ -46,21 +87,26 @@ pub struct NewMessage {
     pub text: String,
     pub sent_at: i64,
     pub status: Status,
-    /// protobuf with the keys needed to download the image
-    pub image: Option<Vec<u8>>,
+    pub media: Option<Media>,
 }
 
 /// A message as the UI shows it.
 #[derive(Debug, Clone)]
 pub struct Message {
+    /// stays the same when the message gets its final id
+    pub row: i64,
     pub id: String,
+    pub sender: String,
     pub sender_name: String,
     pub from_me: bool,
     pub text: String,
     pub sent_at: i64,
     pub status: Status,
-    pub has_image: bool,
-    pub image_path: Option<PathBuf>,
+    pub kind: Kind,
+    /// false when there are no keys, so the file can never be downloaded
+    pub has_media: bool,
+    pub media_path: Option<PathBuf>,
+    pub media_size: Option<(u32, u32)>,
 }
 
 /// What a read receipt needs to point at a message.
@@ -77,10 +123,18 @@ impl Store {
         let connection = self.lock();
         let chat = resolve_id(&connection, &message.chat)?;
 
+        let media = message.media.as_ref();
+        let kind = media.map_or(Kind::Text, |media| media.kind);
+        let proto = media.and_then(|media| media.proto.as_ref());
+        let width = media.and_then(|media| media.width);
+        let height = media.and_then(|media| media.height);
+
+        // the image columns are older than the other kinds, they hold the file of any kind
         let added = connection.execute(
             "INSERT OR IGNORE INTO messages
-                 (chat, id, address, sender, from_me, text, sent_at, status, image)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 (chat, id, address, sender, from_me, text, sent_at, status,
+                  image, kind, media_width, media_height)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 chat,
                 message.id,
@@ -90,9 +144,38 @@ impl Store {
                 message.text,
                 message.sent_at,
                 message.status.to_number(),
-                message.image,
+                proto,
+                kind.to_number(),
+                width,
+                height,
             ],
         )?;
+
+        let is_sticker = matches!(kind, Kind::Sticker | Kind::LottieSticker);
+
+        if added == 0 && is_sticker && proto.is_some() {
+            let sender = resolve_id(&connection, &message.sender)?;
+
+            // earlier versions threw the sticker keys away, history can bring them back
+            connection.execute(
+                "UPDATE messages
+                 SET kind = ?5, image = ?6, media_width = ?7, media_height = ?8, text = ?9
+                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND kind = 2 AND image IS NULL
+                   AND (from_me = 1 OR ?3 = COALESCE(
+                       (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
+                params![
+                    chat,
+                    message.id,
+                    sender,
+                    message.from_me,
+                    kind.to_number(),
+                    proto,
+                    width,
+                    height,
+                    message.text,
+                ],
+            )?;
+        }
 
         Ok(added > 0)
     }
@@ -103,7 +186,8 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
-                    m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path
+                    m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path,
+                    m.rowid, m.kind, m.media_width, m.media_height
              FROM messages m
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
@@ -114,17 +198,23 @@ impl Store {
 
         let rows = statement.query_map(params![chat, limit], |row| {
             let sender: String = row.get(1)?;
-            let image_path: Option<String> = row.get(9)?;
+            let media_path: Option<String> = row.get(9)?;
+            let width: Option<u32> = row.get(12)?;
+            let height: Option<u32> = row.get(13)?;
 
             Ok(Message {
+                row: row.get(10)?,
                 id: row.get(0)?,
                 sender_name: choose_name(&sender, None, row.get(2)?, row.get(3)?),
+                sender,
                 from_me: row.get(4)?,
                 text: row.get(5)?,
                 sent_at: row.get(6)?,
                 status: Status::from_number(row.get(7)?),
-                has_image: row.get::<_, bool>(8)? || image_path.is_some(),
-                image_path: image_path.map(PathBuf::from),
+                kind: Kind::from_number(row.get(11)?),
+                has_media: row.get(8)?,
+                media_path: media_path.map(PathBuf::from),
+                media_size: width.zip(height),
             })
         })?;
 
@@ -222,7 +312,7 @@ impl Store {
         Ok(())
     }
 
-    /// Same author rule as edit_message, also drops the image.
+    /// Same author rule as edit_message, also drops the file.
     pub fn delete_message(&self, chat: &str, id: &str, sender: &str, from_me: bool) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
@@ -230,7 +320,8 @@ impl Store {
 
         connection.execute(
             "UPDATE messages
-             SET text = 'This message was deleted', image = NULL, image_path = NULL
+             SET text = 'This message was deleted', kind = 0, image = NULL, image_path = NULL,
+                 media_width = NULL, media_height = NULL
              WHERE chat = ?1 AND id = ?2 AND from_me = ?4
                AND (from_me = 1 OR ?3 = COALESCE(
                    (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
@@ -240,15 +331,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn image_proto(&self, chat: &str, id: &str) -> Result<Option<Vec<u8>>> {
+    pub fn media_proto(&self, chat: &str, id: &str) -> Result<(Kind, Option<Vec<u8>>)> {
         self.lock().query_row(
-            "SELECT image FROM messages WHERE chat = ?1 AND id = ?2",
+            "SELECT kind, image FROM messages WHERE chat = ?1 AND id = ?2",
             [chat, id],
-            |row| row.get(0),
+            |row| Ok((Kind::from_number(row.get(0)?), row.get(1)?)),
         )
     }
 
-    pub fn set_image_path(&self, chat: &str, id: &str, path: &Path) -> Result<()> {
+    pub fn set_media_path(&self, chat: &str, id: &str, path: &Path) -> Result<()> {
         self.lock().execute(
             "UPDATE messages SET image_path = ?3 WHERE chat = ?1 AND id = ?2",
             params![chat, id, path.to_string_lossy()],

@@ -10,7 +10,7 @@ use iced::{Center, Element, Fill};
 use super::sidebar::local_time;
 use super::style;
 use crate::app::{App, COMPOSER, MESSAGE_LIST, Message, OpenChat};
-use crate::store::{self, Status};
+use crate::store::{self, Kind, Status};
 
 const WIDEST_BUBBLE: f32 = 480.0;
 const LARGEST_PHOTO: f32 = 320.0;
@@ -70,7 +70,7 @@ fn message_row(message: &store::Message, is_group: bool) -> Element<'_, Message>
         content = content.push(text(&message.sender_name).size(13).color(style::ACCENT));
     }
 
-    if message.has_image {
+    if message.kind == Kind::Photo {
         content = content.push(photo(message));
     }
 
@@ -98,7 +98,7 @@ fn message_row(message: &store::Message, is_group: bool) -> Element<'_, Message>
 }
 
 fn photo(message: &store::Message) -> Element<'_, Message> {
-    let Some(path) = &message.image_path else {
+    let Some(path) = &message.media_path else {
         return button(text("Load photo").size(14))
             .padding(0)
             .style(style::plain_button)

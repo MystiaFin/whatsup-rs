@@ -174,8 +174,8 @@ async fn receive(
         store.set_push_name(&sender, &inbound.info.push_name)?;
     }
 
-    let (text, image) = match content::read(&inbound.message) {
-        Content::Show { text, image } => (text, image),
+    let (text, media) = match content::read(&inbound.message) {
+        Content::Show { text, media } => (text, media),
         Content::Edit { id, text } => {
             store.edit_message(&chat, &id, &sender, from_me, &text)?;
 
@@ -189,7 +189,7 @@ async fn receive(
         Content::Nothing => return Ok(None),
     };
 
-    let has_image = image.is_some();
+    let has_image = media.is_some();
     let message = NewMessage {
         chat: chat.clone(),
         id: inbound.info.id.to_string(),
@@ -198,7 +198,7 @@ async fn receive(
         text,
         sent_at: inbound.info.timestamp.as_secs(),
         status: Status::Sent,
-        image,
+        media,
     };
 
     if !store.add_message(&message)? {

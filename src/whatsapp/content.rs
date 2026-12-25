@@ -1,11 +1,13 @@
 use whatsapp_rust::prelude::{MessageExt, ProtoMessage, wa};
 
+use crate::store::{Kind, Media};
+
 /// What a WhatsApp message means for the chat view.
 #[derive(Debug, PartialEq)]
 pub enum Content {
     Show {
         text: String,
-        image: Option<Vec<u8>>,
+        media: Option<Media>,
     },
     Edit {
         id: String,
@@ -32,7 +34,12 @@ pub fn read(message: &wa::Message) -> Content {
     if let Some(image) = base.image_message.as_option() {
         return Content::Show {
             text: image.caption.clone().unwrap_or_default(),
-            image: Some(image.encode_to_vec()),
+            media: Some(Media {
+                kind: Kind::Photo,
+                proto: Some(image.encode_to_vec()),
+                width: image.width,
+                height: image.height,
+            }),
         };
     }
 
@@ -45,7 +52,7 @@ pub fn read(message: &wa::Message) -> Content {
 fn show(text: &str) -> Content {
     Content::Show {
         text: text.to_string(),
-        image: None,
+        media: None,
     }
 }
 
@@ -169,11 +176,11 @@ mod tests {
         let mut message = wa::Message::default();
         message.image_message = MessageField::some(image);
 
-        let Content::Show { text, image } = read(&message) else {
+        let Content::Show { text, media } = read(&message) else {
             panic!("expected an image");
         };
         assert_eq!(text, "cat");
-        assert!(image.is_some());
+        assert_eq!(media.unwrap().kind, Kind::Photo);
     }
 
     #[test]
