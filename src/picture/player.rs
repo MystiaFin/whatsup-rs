@@ -83,10 +83,15 @@ impl Player {
 
         match self.frames.frames.try_recv() {
             Ok(Ok(frame)) => {
-                self.frame = frame;
-                self.shown_at = Some(now);
+                // the screen refreshes a bit after the end of a frame, the next one makes
+                // up for it. after a real pause there is nothing to catch up
+                let is_on_time = now - end < frame.delay;
+                let shown_at = if is_on_time { end } else { now };
 
-                Some(now + self.frame.delay)
+                self.frame = frame;
+                self.shown_at = Some(shown_at);
+
+                Some(shown_at + self.frame.delay)
             }
             // the frame stays for longer, none are skipped to catch up
             Err(TryRecvError::Empty) => Some(now + LATE_PAUSE),
@@ -189,6 +194,24 @@ mod tests {
     }
 
     #[test]
+    fn slow_screen_does_not_slow_the_animation() {
+        let mut player = block_on(Player::open(gif(200))).unwrap();
+        let start = Instant::now();
+        let delay = player.frame.delay;
+        let refresh = Duration::from_micros(16_667);
+        let mut refreshes = 0;
+
+        while refresh * refreshes < delay * 50 {
+            player.advance(start + refresh * refreshes);
+            thread::sleep(Duration::from_millis(1));
+            refreshes += 1;
+        }
+
+        let shown = shade_of(&player.frame);
+        assert!((49..=50).contains(&shown), "{shown} frames instead of 50");
+    }
+
+    #[test]
     fn decoder_waits_when_nobody_takes_its_frames() {
         let decoded = Arc::new(AtomicUsize::new(0));
         let counter = decoded.clone();
@@ -242,14 +265,14 @@ mod tests {
 
     #[test]
     fn closing_stops_in_the_middle_of_a_frame() {
-        let file: Arc<[u8]> = huge_frame(20_000).into();
+        let file: Arc<[u8]> = huge_frame(65_000).into();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
 
         let started = Instant::now();
         let decoder = thread::spawn(move || open(file, stopped).unwrap().next());
 
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(20));
         assert!(!decoder.is_finished());
 
         stop.store(true, Ordering::Relaxed);

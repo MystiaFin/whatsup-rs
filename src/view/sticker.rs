@@ -1,8 +1,9 @@
-use iced::widget::{Space, button, center, column, container, image, sensor, text};
+use iced::widget::{Space, button, center, column, container, image, stack, text};
 use iced::{Center, Element};
 
 use super::animation::animation;
 use super::icon::{Icon, icon};
+use super::presence::presence;
 use super::style;
 use crate::app::{App, Message, Sticker};
 use crate::picture::Frame;
@@ -18,7 +19,9 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
         return tile("Sticker not stored");
     }
 
-    let content: Element<'_, Message> = match app.stickers.get(&message.id) {
+    let sticker = app.stickers.get(&message.id);
+
+    let content: Element<'_, Message> = match sticker {
         None | Some(Sticker::Loading(None, _)) => Space::new().width(SIDE).height(SIDE).into(),
         Some(Sticker::Loading(Some(frame), _) | Sticker::Paused(frame)) => still(frame),
         Some(Sticker::Playing(player)) => animation(player, SIDE).into(),
@@ -37,11 +40,16 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
             .into(),
     };
 
-    sensor(content)
-        .key(message.id.clone())
-        .on_show(|_size| Message::ShowSticker(message.id.clone()))
-        .on_hide(Message::HideSticker(message.id.clone()))
-        .into()
+    let is_stopped = matches!(sticker, None | Some(Sticker::Paused(_)));
+    let is_active = matches!(sticker, Some(Sticker::Loading(..) | Sticker::Playing(_)));
+
+    let visibility = presence(move |is_visible| match is_visible {
+        true if is_stopped => Some(Message::ShowSticker(message.id.clone())),
+        false if is_active => Some(Message::HideSticker(message.id.clone())),
+        _ => None,
+    });
+
+    stack![content, visibility].into()
 }
 
 fn still(frame: &Frame) -> Element<'_, Message> {

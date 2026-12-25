@@ -6,6 +6,7 @@ mod ellipsis;
 mod icon;
 mod login;
 mod nav;
+mod presence;
 #[cfg(test)]
 mod preview;
 mod search;

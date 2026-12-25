@@ -568,6 +568,11 @@ impl App {
         open.messages = self.store.messages(&open.id, open.limit, open.until)?;
         open.has_older = open.messages.len() == open.limit as usize;
 
+        // nothing on screen can stop a sticker whose message is no longer in the list
+        let messages = &open.messages;
+        self.stickers
+            .retain(|id, _| messages.iter().any(|message| message.id == *id));
+
         Ok(())
     }
 
