@@ -260,15 +260,13 @@ pub fn badge(theme: &Theme) -> container::Style {
         .border(border::rounded(ROUND))
 }
 
-// the edge in the colour of the chat keeps it apart from the bubble
-pub fn reaction_pill(from_me: bool) -> impl Fn(&Theme) -> container::Style {
-    move |theme| {
-        let colors = colors(theme);
+// the same on both sides, a green one is hard to see on the light chat
+pub fn reaction_pill(theme: &Theme) -> container::Style {
+    let colors = colors(theme);
 
-        container::Style::default()
-            .background(bubble_color(from_me)(colors))
-            .border(border::rounded(ROUND).width(1.5).color(colors.chat))
-    }
+    container::Style::default()
+        .background(colors.bubble_in)
+        .border(border::rounded(ROUND).width(1).color(colors.chip_line))
 }
 
 /// Lies behind a bubble and sticks out below it.

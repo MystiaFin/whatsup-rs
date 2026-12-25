@@ -26,7 +26,7 @@ pub fn with_reactions<'a>(
         Horizontal::Left
     };
 
-    let pill = container(pill(&message.reactions, message.from_me)).padding([0, 8]);
+    let pill = container(pill(&message.reactions)).padding([0, 8]);
 
     column![bubble, pill]
         .spacing(-OVERLAP)
@@ -34,7 +34,7 @@ pub fn with_reactions<'a>(
         .into()
 }
 
-fn pill(reactions: &[Reaction], from_me: bool) -> Element<'_, Message> {
+fn pill(reactions: &[Reaction]) -> Element<'_, Message> {
     let mut line = row![].spacing(2).align_y(Center);
 
     for reaction in reactions.iter().take(MOST_EMOJIS) {
@@ -53,6 +53,6 @@ fn pill(reactions: &[Reaction], from_me: bool) -> Element<'_, Message> {
 
     container(line)
         .padding([3, 6])
-        .style(style::reaction_pill(from_me))
+        .style(style::reaction_pill)
         .into()
 }
