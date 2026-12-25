@@ -6,21 +6,22 @@ This is not made by WhatsApp and it breaks their terms of service. They can ban 
 
 ## What works
 
-- linking with a QR code
+- linking with a QR code. linking the same number again keeps your chats and fills in what is missing, another number starts empty
 - private and group chats, with the history your phone sends when you link
 - sending and receiving text and photos
 - stickers, also animated ones
 - profile pictures
-- reactions, edits, stars and deletes made on other devices
-- stickers and other parts of old messages that an earlier version did not store, asked from your phone when you open the chat
+- replies, forwards, reactions, stars, edits and deletes, with a right click on a message
+- a photo viewer inside the app
+- older messages, asked from your phone when you are at the start of a chat
 - pinned, archived and marked chats, as set on your phone
 - disappearing messages, which also disappear here
 - read receipts, following the setting on your account
 - desktop notifications, except for muted chats
 
-Videos, voice messages, documents, polls and the like show up as text for now, and vector stickers as a still picture. View once messages can only be opened on your phone, nothing of them is stored. Calls and replies are not there yet, and reactions, stars, pins and the archive can only be changed on your phone.
+Videos, voice messages, documents, polls and the like show up as text for now, and vector stickers as a still picture. View once messages can only be opened on your phone, nothing of them is stored. Calls are not there yet, and pinned and archived chats can only be changed on your phone.
 
-Enter sends, shift+enter starts a new line, and right clicking a message copies it.
+Enter sends, shift+enter starts a new line.
 
 ## Running it
 
