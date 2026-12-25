@@ -1,13 +1,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iced::{Task, task};
-use whatsapp_rust::Client;
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
 use super::{App, Message};
 use crate::picture::{self, Frame, Player};
-use crate::store::{Kind, Store};
-use crate::whatsapp;
+use crate::store::Kind;
+use crate::whatsapp::{MediaProblem, MediaRequest};
 
 const LONGEST_EMOJI: usize = 8;
 
@@ -36,26 +35,23 @@ impl App {
             Some(_) => return Task::none(),
         };
 
-        let Some(chat) = &self.open_chat else {
+        self.load_sticker(id, still, false)
+    }
+
+    // after a click on one that failed
+    pub(super) fn retry_sticker(&mut self, id: String) -> Task<Message> {
+        self.load_sticker(id, None, true)
+    }
+
+    fn load_sticker(&mut self, id: String, still: Option<Frame>, is_wanted: bool) -> Task<Message> {
+        let Some(request) = self.media_request(&id, is_wanted) else {
             return Task::none();
         };
 
-        let load = load(
-            self.client.clone(),
-            self.store.clone(),
-            chat.id.clone(),
-            id.clone(),
-        );
         let key = id.clone();
 
-        let (task, handle) = Task::perform(load, move |result| {
-            let sticker = result.unwrap_or_else(|error| {
-                log::warn!("failed to load a sticker: {error}");
-
-                Sticker::Failed
-            });
-
-            Message::StickerLoaded(id.clone(), sticker)
+        let (task, handle) = Task::perform(load(request), move |result| {
+            Message::StickerLoaded(id.clone(), result)
         })
         .abortable();
 
@@ -63,12 +59,6 @@ impl App {
         self.stickers.insert(key, loading);
 
         task
-    }
-
-    pub(super) fn retry_sticker(&mut self, id: String) -> Task<Message> {
-        self.stickers.remove(&id);
-
-        self.show_sticker(id)
     }
 
     /// Only visible stickers are decoded, the others keep the picture they stopped at.
@@ -85,13 +75,42 @@ impl App {
         };
     }
 
-    pub(super) fn finish_sticker(&mut self, id: String, sticker: Sticker) {
+    pub(super) fn finish_sticker(&mut self, id: String, result: Result<Sticker, MediaProblem>) {
         // it was hidden or the chat was closed in the meantime
         if !matches!(self.stickers.get(&id), Some(Sticker::Loading(..))) {
             return;
         }
 
+        let sticker = match result {
+            Ok(sticker) => sticker,
+            // goes on with the next connection
+            Err(MediaProblem::Offline) => return,
+            Err(problem) => {
+                log::warn!("failed to load a sticker: {problem:?}");
+
+                Sticker::Failed
+            }
+        };
+
         self.stickers.insert(id, sticker);
+    }
+
+    // what did not arrive is asked for again as soon as it is on screen
+    pub(super) fn restart_stickers(&mut self) {
+        let mut waiting = Vec::new();
+
+        for (id, sticker) in &self.stickers {
+            if matches!(sticker, Sticker::Loading(..)) {
+                waiting.push(id.clone());
+            }
+        }
+
+        for id in waiting {
+            self.hide_sticker(&id);
+        }
+
+        self.stickers
+            .retain(|_, sticker| !matches!(sticker, Sticker::Failed));
     }
 }
 
@@ -101,33 +120,22 @@ fn still_of(player: &Mutex<Player>) -> Frame {
     player.frame.clone()
 }
 
-async fn load(
-    client: Option<Arc<Client>>,
-    store: Arc<Store>,
-    chat: String,
-    id: String,
-) -> Result<Sticker, String> {
-    let source = store
-        .media_source(&chat, &id)
-        .map_err(|error| error.to_string())?;
+async fn load(request: MediaRequest) -> Result<Sticker, MediaProblem> {
+    let source = request.source()?;
 
     if source.kind == Kind::LottieSticker {
-        let proto = source.proto.ok_or("the sticker has no data")?;
+        let proto = source
+            .proto
+            .ok_or_else(|| String::from("the sticker has no data"))?;
 
-        return tokio::task::spawn_blocking(move || read_lottie(&proto))
+        let sticker = tokio::task::spawn_blocking(move || read_lottie(&proto))
             .await
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.to_string())??;
+
+        return Ok(sticker);
     }
 
-    let path = match source.path.filter(|path| path.exists()) {
-        Some(path) => path,
-        None => {
-            let client = client.ok_or("not connected")?;
-
-            whatsapp::download_media(client, store, chat, id).await?
-        }
-    };
-
+    let path = request.load_file().await?;
     let file = tokio::fs::read(path)
         .await
         .map_err(|error| error.to_string())?;

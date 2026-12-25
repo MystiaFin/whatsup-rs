@@ -26,7 +26,7 @@ pub use layers::{Dialog, Layer, Menu, open_menu};
 pub use message_menu::tests::message as made_up_message;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use panel::Panel;
-pub use photos::Photo;
+pub use photos::{Photo, PhotoMessage, PhotoState};
 pub use search::{CHAT_SEARCH, FOUND_MESSAGE, Search};
 #[cfg(test)]
 pub use search::ScrollToFound;
@@ -53,7 +53,7 @@ use crate::notification;
 use crate::store::{self, Chat, Hit, PinnedMessage, Store, THEME};
 use crate::view::style;
 use crate::view::wallpaper::Pattern;
-use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Group, Incoming, Update};
+use crate::whatsapp::{self, CachedAvatar, Command, FetchedAvatar, Group, Incoming, MediaProblem, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
 pub const COMPOSER: &str = "composer";
@@ -200,23 +200,22 @@ pub enum Message {
     Send,
     PickImage,
     ImagePicked(PathBuf),
+    // asks where a copy of this file goes
+    SaveCopy(PathBuf),
     // for a task that ends without a result
     Nothing,
-    LoadImage(String),
     ShowSticker(String),
     HideSticker(String),
     RetrySticker(String),
-    StickerLoaded(String, Sticker),
+    StickerLoaded(String, Result<Sticker, MediaProblem>),
 
-    ShowPhoto(String),
-    HidePhoto(String),
-    PhotoLoaded(String, Photo),
+    // the id of a message in the open chat
+    Photo(String, PhotoMessage),
 
     ShowAvatar(String),
     AvatarLoaded(String, CachedAvatar),
     AvatarFetched(String, Result<FetchedAvatar, String>),
     RetryAvatar(String),
-    OpenImage(PathBuf),
 
     /// refresh from the store, show the error if there is one
     Finished(Result<(), String>),
@@ -451,26 +450,17 @@ impl App {
             Message::Send => return self.send_draft(),
             Message::PickImage => return file_window::pick_image(),
             Message::ImagePicked(path) => return self.send_picture(path),
+            Message::SaveCopy(path) => return file_window::save_copy(path),
             Message::Nothing => {}
-            Message::LoadImage(id) => return self.load_image(id),
             Message::ShowSticker(id) => return self.show_sticker(id),
             Message::HideSticker(id) => self.hide_sticker(&id),
             Message::RetrySticker(id) => return self.retry_sticker(id),
-            Message::StickerLoaded(id, sticker) => self.finish_sticker(id, sticker),
-            Message::ShowPhoto(id) => return self.show_photo(id),
-            Message::HidePhoto(id) => {
-                self.photos.remove(&id);
-            }
-            Message::PhotoLoaded(id, photo) => self.finish_photo(id, photo),
+            Message::StickerLoaded(id, result) => self.finish_sticker(id, result),
+            Message::Photo(id, message) => return self.update_photo(id, message),
             Message::ShowAvatar(id) => return self.show_avatar(id),
             Message::AvatarLoaded(id, cached) => return self.finish_avatar_load(id, cached),
             Message::AvatarFetched(id, result) => return self.finish_avatar_fetch(id, result),
             Message::RetryAvatar(id) => return self.retry_avatar(id),
-            Message::OpenImage(path) => {
-                if let Err(error) = open::that_detached(path) {
-                    self.show_toast(format!("Could not open the photo: {error}"));
-                }
-            }
 
             Message::Finished(result) => {
                 if let Err(error) = result {
@@ -510,6 +500,7 @@ impl App {
 
                 // an answer from before does not come any more
                 self.history_requests = HistoryRequests::default();
+                self.restart_media();
 
                 return Task::batch([
                     self.mark_open_chat_read(),
@@ -802,23 +793,6 @@ impl App {
             }),
             Task::perform(show_pending, Message::Finished),
         ])
-    }
-
-    fn load_image(&mut self, id: String) -> Task<Message> {
-        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
-            self.show_toast("Connect first to load photos.");
-
-            return Task::none();
-        };
-
-        let download =
-            whatsapp::download_media(client.clone(), self.store.clone(), chat.id.clone(), id);
-
-        Task::perform(download, |result| {
-            let result = result.map(|_path| ());
-
-            Message::Finished(result.map_err(|error| format!("Could not load the photo: {error}")))
-        })
     }
 }
 

@@ -3,7 +3,7 @@ mod photo;
 mod player;
 mod source;
 
-pub use photo::{decode_photo, fit_photo};
+pub use photo::{BubblePlace, ShownPhoto, decode_photo, decode_thumbnail, fit_photo};
 pub use player::Player;
 
 use std::io::{BufReader, Cursor};
@@ -348,18 +348,32 @@ pub mod tests {
         let file = encode(wide, ImageFormat::Png);
 
         for size in [None, Some((1000, 500))] {
-            let (handle, place) = decode_photo(&file, size, 2.0, true).unwrap();
+            let place = BubblePlace {
+                size,
+                scale: 2.0,
+                is_shaded: true,
+            };
+            let photo = decode_photo(&file, place).unwrap();
+            assert_eq!((photo.width, photo.height), (330.0, 165.0));
+
+            // the thumbnail takes the same place, so nothing moves later
+            let blurred = decode_thumbnail(&encode(picture(40, 9), ImageFormat::Png), place);
+            let blurred = blurred.unwrap();
+
+            if size.is_some() {
+                assert_eq!((blurred.width, blurred.height), (330.0, 165.0));
+            }
+
             let Handle::Rgba {
                 width,
                 height,
                 pixels,
                 ..
-            } = handle
+            } = photo.handle
             else {
                 panic!("expected decoded pixels");
             };
 
-            assert_eq!(place, (330.0, 165.0));
             assert_eq!((width, height), (660, 330));
 
             let alpha_at = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize];

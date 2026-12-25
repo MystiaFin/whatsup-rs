@@ -13,7 +13,7 @@ mod timer;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
 pub use content::{notice, preview, quote_text};
-pub use download::download_media;
+pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 #[cfg(test)]
 pub use group::Member;

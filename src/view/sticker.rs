@@ -2,32 +2,27 @@ use iced::widget::{Space, button, center, column, container, image, text};
 use iced::{Center, Element};
 
 use super::animation::animation;
+use super::emoji::EMOJI;
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
 use super::style;
 use crate::app::{App, Message, Sticker};
 use crate::picture::Frame;
-use crate::store::{self, Kind};
+use crate::store;
 
 const SIDE: f32 = 190.0;
 
 pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message> {
-    let is_lost = message.kind == Kind::Sticker && !message.has_media && message.media_path.is_none();
-
-    // older versions of the app did not save what is needed to download it
-    if is_lost {
-        return tile(if app.is_asking_phone() {
-            "Asking your phone for this sticker"
-        } else {
-            "This sticker is only on your phone"
-        });
+    // there are no keys for it, so there is nothing to wait for
+    if message.has_no_file() {
+        return tile(sticker_icon());
     }
 
     let sticker = app.stickers.get(&message.id);
 
     let content: Element<'_, Message> = match sticker {
-        None | Some(Sticker::Loading(None, _)) => Space::new().width(SIDE).height(SIDE).into(),
+        None | Some(Sticker::Loading(None, _)) => tile(Space::new().into()),
         Some(Sticker::Loading(Some(frame), _) | Sticker::Paused(frame)) => still(frame),
         Some(Sticker::Playing(player)) => animation(player, SIDE).into(),
         Some(Sticker::Lottie {
@@ -37,8 +32,11 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
         Some(Sticker::Lottie {
             picture: None,
             emoji,
-        }) => lottie_tile(emoji.as_deref()),
-        Some(Sticker::Failed) => button(tile("Sticker not loaded, click to try again"))
+        }) => match emoji {
+            Some(emoji) => tile(text(emoji).font(EMOJI).size(64).into()),
+            None => tile(sticker_icon()),
+        },
+        Some(Sticker::Failed) => button(tile(retry_sign()))
             .padding(0)
             .style(style::bare_button)
             .on_press_with(|| Message::RetrySticker(message.id.clone()))
@@ -61,34 +59,26 @@ fn still(frame: &Frame) -> Element<'_, Message> {
     image(&frame.handle).width(SIDE).height(SIDE).into()
 }
 
-fn lottie_tile(emoji: Option<&str>) -> Element<'_, Message> {
-    let picture: Element<'_, Message> = match emoji {
-        Some(emoji) => text(emoji).size(56).into(),
-        None => sticker_icon(),
-    };
-
-    tile_with(picture, "Animated sticker, open it on your phone")
-}
-
-fn tile(label: &str) -> Element<'_, Message> {
-    tile_with(sticker_icon(), label)
-}
-
 fn sticker_icon<'a>() -> Element<'a, Message> {
     icon(Icon::Sticker, 40.0, |colors| colors.secondary).into()
 }
 
-fn tile_with<'a>(picture: Element<'a, Message>, label: &'a str) -> Element<'a, Message> {
-    let label = text(label)
+fn retry_sign<'a>() -> Element<'a, Message> {
+    let label = text("Retry")
         .size(13)
-        .style(style::ink(|colors| colors.secondary))
-        .align_x(Center);
+        .style(style::ink(|colors| colors.secondary));
 
-    let content = column![picture, label].spacing(8).align_x(Center);
+    column![icon(Icon::Save, 24.0, |colors| colors.secondary), label]
+        .spacing(4)
+        .align_x(Center)
+        .into()
+}
 
-    container(center(content).padding(16))
+// a quiet place for a sticker that is not here
+fn tile(sign: Element<'_, Message>) -> Element<'_, Message> {
+    container(center(sign))
         .width(SIDE)
         .height(SIDE)
-        .style(style::bubble(false, false))
+        .style(style::photo_box)
         .into()
 }

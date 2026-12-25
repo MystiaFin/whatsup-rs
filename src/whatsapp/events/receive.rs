@@ -1,15 +1,13 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use iced::futures::SinkExt;
-use iced::futures::channel::mpsc::Sender;
 use whatsapp_rust::prelude::{Client, InboundMessage, Jid};
 use whatsapp_rust::types::events::{DecryptFailMode, UnavailableType, UndecryptableMessage};
 use whatsapp_rust::types::message::{MessageCategory, MessageInfo};
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::super::content::{self, Content};
-use super::super::{Incoming, Update, download};
+use super::super::{Incoming, MediaRequest, Update};
 use super::Outcome;
 use crate::store::{Kind, ME, NewMessage, Store};
 
@@ -19,7 +17,6 @@ pub async fn receive(
     inbound: &InboundMessage,
     client: &Arc<Client>,
     store: &Arc<Store>,
-    updates: &Sender<Update>,
 ) -> Outcome {
     let info = &inbound.info;
     let source = &info.source;
@@ -63,7 +60,7 @@ pub async fn receive(
     let chat = store.resolve(&message.chat)?;
 
     if matches!(message.kind, Kind::Photo | Kind::Sticker) {
-        fetch_media(client, store, updates, &chat, &message.id);
+        fetch_media(client, store, &chat, &message.id);
     }
 
     if source.is_from_me {
@@ -251,23 +248,21 @@ async fn link(
     Ok(())
 }
 
-fn fetch_media(
-    client: &Arc<Client>,
-    store: &Arc<Store>,
-    updates: &Sender<Update>,
-    chat: &str,
-    id: &str,
-) {
-    let download = download::download_media(client.clone(), store.clone(), chat.into(), id.into());
-    let mut updates = updates.clone();
+// a photo is there right away when its chat is opened
+fn fetch_media(client: &Arc<Client>, store: &Arc<Store>, chat: &str, id: &str) {
+    let request = MediaRequest {
+        client: Some(client.clone()),
+        store: store.clone(),
+        chat: String::from(chat),
+        id: String::from(id),
+        is_wanted: false,
+    };
 
     // a slow download must not hold back the next message
     tokio::spawn(async move {
-        match download.await {
-            Ok(_) => {
-                let _ = updates.send(Update::ChatsChanged).await;
-            }
-            Err(error) => log::warn!("failed to download a file: {error}"),
+        if let Err(problem) = request.load_file().await {
+            // it is tried again when the message comes on screen
+            log::info!("a file was not downloaded: {problem:?}");
         }
     });
 }

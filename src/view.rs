@@ -16,6 +16,7 @@ mod message_info;
 mod message_menu;
 mod nav;
 mod over;
+mod photo;
 mod pinned;
 mod popup;
 mod presence;

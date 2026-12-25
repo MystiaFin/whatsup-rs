@@ -161,13 +161,14 @@ impl Store {
 
     pub fn media_source(&self, chat: &str, id: &str) -> Result<MediaSource> {
         self.lock().query_row(
-            "SELECT kind, image, image_path FROM messages WHERE chat = ?1 AND id = ?2",
+            "SELECT kind, image, image_path, sent_at FROM messages WHERE chat = ?1 AND id = ?2",
             [chat, id],
             |row| {
                 Ok(MediaSource {
                     kind: Kind::from_number(row.get(0)?),
                     proto: row.get(1)?,
                     path: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
+                    sent_at: row.get(3)?,
                 })
             },
         )

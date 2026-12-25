@@ -361,6 +361,19 @@ pub fn photo_box(theme: &Theme) -> container::Style {
         .border(border::rounded(6))
 }
 
+// lies on a photo, so it is the same in both themes
+pub fn photo_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let strength = if is_lit { 0.75 } else { 0.6 };
+
+    button::Style {
+        background: Some(Background::Color(Color::BLACK.scale_alpha(strength))),
+        text_color: PHOTO_TEXT,
+        border: border::rounded(ROUND),
+        ..button::Style::default()
+    }
+}
+
 pub fn photo_text(_colors: &Colors) -> Color {
     PHOTO_TEXT
 }

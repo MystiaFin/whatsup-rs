@@ -31,7 +31,7 @@ pub async fn handle(
     let outcome = match &*event {
         Event::Messages(batch) => {
             for message in batch.iter() {
-                let outcome = receive(message, &client, &store, &updates).await;
+                let outcome = receive(message, &client, &store).await;
                 report(outcome, &mut updates).await;
             }
 

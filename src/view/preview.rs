@@ -15,10 +15,10 @@ use image::{Rgba, RgbaImage};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, Screen,
-    ScrollToFound, SelectionMessage, Sticker,
+    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoState,
+    Screen, ScrollToFound, SelectionMessage, Sticker,
 };
-use crate::picture;
+use crate::picture::{self, BubblePlace};
 use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
 use crate::whatsapp::{Group, Member, Update};
 
@@ -88,7 +88,7 @@ fn add(store: &Store, id: &str, line: Line<'_>) {
             status: line.status,
             kind: line.kind,
             media: has_file.then(|| Media {
-                proto: (id != "lost").then(|| vec![1]),
+                proto: (!id.starts_with("lost")).then(|| vec![1]),
                 width: Some(1200),
                 height: Some(800),
             }),
@@ -157,7 +157,7 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
                 place at the end of the last line and never on top of a word.";
     let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
 
-    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 32] = [
+    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 37] = [
         ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
         ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
         ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
@@ -182,6 +182,11 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
         ("gone", GROUP, ANA, "x", 1, Sent, Text),
         ("p1", ANA, ANA, "I packed the blue tent", DAY, Sent, Text),
         ("p2", BIMA, "me", "Bring two ropes please", DAY + 5, Read, Text),
+        ("lost-photo", BIMA, BIMA, "", DAY + 10, Sent, Photo),
+        ("loading", BIMA, BIMA, "", DAY + 9, Sent, Photo),
+        ("too-big", BIMA, "me", "", DAY + 8, Read, Photo),
+        ("failed", BIMA, BIMA, "With words", DAY + 7, Sent, Photo),
+        ("failed-sticker", BIMA, BIMA, "", DAY + 6, Sent, Sticker),
         ("p3", "3@s.whatsapp.net", "3@s.whatsapp.net", long, 2, Sent, Text),
         ("p4", "4@s.whatsapp.net", "4@s.whatsapp.net", "", 2 * DAY, Sent, Sticker),
         ("p5", "5@s.whatsapp.net", "me", "", 3 * DAY, Delivered, Photo),
@@ -276,16 +281,48 @@ impl Preview {
 
         for id in ["photo", "captioned"] {
             let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
-            let (handle, (width, height)) =
-                picture::decode_photo(&file, Some((1200, 800)), SCALE, id == "photo").unwrap();
-            let photo = Photo::Ready {
-                handle,
-                width,
-                height,
+            let place = BubblePlace {
+                size: Some((1200, 800)),
+                scale: SCALE,
+                is_shaded: id == "photo",
+            };
+            let photo = Photo {
+                picture: Some(picture::decode_photo(&file, place).unwrap()),
+                state: PhotoState::Ready,
             };
 
             self.app.photos.insert(id.into(), photo);
         }
+    }
+
+    // the third chat has one of each
+    fn load_unfinished_photos(&mut self) {
+        let small = image::load_from_memory(&std::fs::read(self.folder.join("made-up-photo.png")).unwrap())
+            .unwrap()
+            .thumbnail(72, 72);
+        let mut thumbnail = std::io::Cursor::new(Vec::new());
+        small.write_to(&mut thumbnail, image::ImageFormat::Png).unwrap();
+
+        for (id, state) in [
+            ("loading", PhotoState::Ready),
+            ("too-big", PhotoState::TooBig(25_000_000)),
+            ("failed", PhotoState::Failed),
+        ] {
+            let place = BubblePlace {
+                size: Some((1200, 800)),
+                scale: SCALE,
+                is_shaded: id != "failed",
+            };
+            let blurred = picture::decode_thumbnail(thumbnail.get_ref(), place).unwrap();
+            let photo = Photo {
+                picture: Some(blurred),
+                state,
+            };
+
+            self.app.photos.insert(id.into(), photo);
+        }
+
+        self.app.stickers.insert("failed-sticker".into(), Sticker::Failed);
     }
 
     fn open(&mut self, chat: &str) {
@@ -474,8 +511,15 @@ fn messages_can_change_their_shape() {
     preview.load_pictures();
     preview.lay_out(&mut tree, &renderer);
 
-    preview.app.photos.insert("photo".into(), Photo::Failed);
-    preview.lay_out(&mut tree, &renderer);
+    for state in [PhotoState::Failed, PhotoState::TooBig(1), PhotoState::Ready] {
+        let photo = Photo {
+            picture: None,
+            state,
+        };
+
+        preview.app.photos.insert("photo".into(), photo);
+        preview.lay_out(&mut tree, &renderer);
+    }
 
     preview.app.stickers.clear();
     preview.lay_out(&mut tree, &renderer);
@@ -568,6 +612,11 @@ fn preview() {
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
 
         preview.save_message_layers(name);
+
+        preview.open("2@s.whatsapp.net");
+        preview.load_unfinished_photos();
+        preview.save(&format!("{name}-unfinished"), Size::new(1100.0, 1600.0));
+        preview.open("100@g.us");
 
         preview.send(Message::Filter(Filter::Archived));
         preview.save(&format!("{name}-archive"), WIDE);

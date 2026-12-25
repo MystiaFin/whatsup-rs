@@ -6,8 +6,7 @@ pub use footer::ticks;
 
 use iced::alignment::Horizontal;
 use iced::widget::{
-    Column, Space, button, center, column, container, image, rich_text, row, span,
-    text,
+    Column, Space, button, column, container, rich_text, row, span, text,
 };
 use iced::{Alignment, Center, Element, Fill, Padding, Pixels, Shrink, padding};
 
@@ -16,13 +15,11 @@ use super::ellipsis::ellipsis;
 use super::emoji::{EMOJI, split_emojis};
 use super::icon::{Icon, icon};
 use super::over::over;
-use super::presence::{Distance, presence};
 use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
-use super::{sticker, time};
-use crate::app::{App, Message, OpenChat, Photo};
-use crate::picture::fit_photo;
+use super::{photo, sticker, time};
+use crate::app::{App, Message, OpenChat};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
 
@@ -34,7 +31,6 @@ const WIDEST: f32 = 560.0;
 const TEXT_SIZE: f32 = 14.2;
 const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
-const LARGEST_PHOTO: f32 = 330.0;
 const PHOTO_PADDING: f32 = 3.0;
 
 /// what the shadow sticks out below a bubble
@@ -133,16 +129,12 @@ fn framed<'a>(
     let is_photo = message.kind == Kind::Photo;
     let has_text = !words_of(message).is_empty();
     let photo_state = app.photos.get(&message.id);
-    let photo_size = match photo_state {
-        Some(Photo::Ready { width, height, .. }) => Some((*width, *height)),
-        _ => message.media_size.map(fit_photo),
-    };
 
     // a long caption must not make the bubble wider than its photo
-    let widest = match photo_size {
-        Some((width, _)) if is_photo => width,
-        _ if is_photo => LARGEST_PHOTO,
-        _ => WIDEST,
+    let widest = if is_photo {
+        photo::size_of(message, photo_state).0
+    } else {
+        WIDEST
     };
     let mut content = Column::new().max_width(widest);
 
@@ -154,16 +146,14 @@ fn framed<'a>(
     };
 
     if is_photo {
-        let picture = photo(message, photo_state, photo_size);
-
-        content = content.push(picture);
+        content = content.push(photo::view(message, photo_state));
     }
 
     if has_text {
         content = content.push(container(body(message)).padding(inset));
     }
 
-    let is_on_photo = !has_text && matches!(photo_state, Some(Photo::Ready { .. }));
+    let is_on_photo = !has_text && photo_state.is_some_and(|photo| photo.picture.is_some());
     let (time_color, time_inset): (Pick, Padding) = if is_on_photo {
         (style::photo_text, padding::right(7).bottom(4))
     } else if has_text {
@@ -309,62 +299,6 @@ fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'
         .spacing(13)
         .align_x(Alignment::End)
         .into()
-}
-
-fn photo<'a>(
-    message: &'a store::Message,
-    state: Option<&'a Photo>,
-    size: Option<(f32, f32)>,
-) -> Element<'a, Message> {
-    let (width, height) = size.unwrap_or((LARGEST_PHOTO, LARGEST_PHOTO / 2.0));
-
-    let Some(path) = &message.media_path else {
-        let hint = column![
-            icon(Icon::Photo, 32.0, |colors| colors.secondary),
-            text("Load photo").size(13)
-        ]
-        .spacing(6)
-        .align_x(Center);
-
-        let hint = container(center(hint))
-            .width(width)
-            .height(height)
-            .style(style::photo_box);
-
-        return button(hint)
-            .padding(0)
-            .style(style::bare_button)
-            .on_press_with(|| Message::LoadImage(message.id.clone()))
-            .into();
-    };
-
-    let picture: Element<'_, Message> = match state {
-        Some(Photo::Ready { handle, .. }) => image(handle).width(width).height(height).into(),
-        Some(Photo::Failed) => container(center(text("This photo cannot be shown").size(13)))
-            .width(width)
-            .height(height)
-            .style(style::photo_box)
-            .into(),
-        _ => container(Space::new().width(width).height(height))
-            .style(style::photo_box)
-            .into(),
-    };
-
-    let picture = button(picture)
-        .padding(0)
-        .style(style::bare_button)
-        .on_press_with(|| Message::OpenImage(path.clone()));
-
-    let is_missing = state.is_none();
-    let visibility = presence(move |distance| match distance {
-        Distance::Far if !is_missing => Some(Message::HidePhoto(message.id.clone())),
-        Distance::Visible | Distance::Close if is_missing => {
-            Some(Message::ShowPhoto(message.id.clone()))
-        }
-        _ => None,
-    });
-
-    over(picture, visibility).into()
 }
 
 #[cfg(test)]

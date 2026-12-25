@@ -29,7 +29,7 @@ pub struct MessageChange {
 }
 
 // a target as the library wants it
-struct Address {
+pub struct Address {
     chat: Jid,
     // none for one of mine, the library knows who i am
     sender: Option<Jid>,
@@ -38,7 +38,7 @@ struct Address {
 }
 
 impl Address {
-    fn read(target: &Target) -> Result<Self, Problem> {
+    pub fn read(target: &Target) -> Result<Self, Problem> {
         let sender = if target.sender == ME {
             None
         } else {
@@ -53,7 +53,7 @@ impl Address {
         })
     }
 
-    fn reference(&self) -> Result<MessageRef<'_>, Problem> {
+    pub fn reference(&self) -> Result<MessageRef<'_>, Problem> {
         let reference = MessageRef::new(
             &self.chat,
             self.id.clone(),

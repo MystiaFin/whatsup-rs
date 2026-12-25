@@ -1,90 +1,158 @@
+mod expired;
+mod file;
+mod line;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
 use whatsapp_rust::Client;
-use whatsapp_rust::download::{DownloadLimits, Downloadable};
-use whatsapp_rust::prelude::{ProtoMessage, wa};
+use whatsapp_rust::download::{ClientDownloadError, DownloadLimits, Downloadable};
 
 use crate::paths;
-use crate::store::{Kind, Store};
+use crate::store::{MediaSource, Store};
 
-const LARGEST_PHOTO: u64 = 32 * 1024 * 1024;
-const LARGEST_STICKER: u64 = 2 * 1024 * 1024;
+use self::expired::{FetchProblem, ask_phone, fetch_or_ask};
+use self::file::MediaFile;
+use self::line::Line;
 
-/// Downloads of the same file share a lock, so a file is never read half written.
-static DOWNLOADS: [Mutex<()>; 8] = [const { Mutex::const_new(()) }; 8];
+// bigger ones wait for a click
+const LARGEST_AUTOMATIC: u64 = 10 * 1024 * 1024;
 
-/// Returns where the file is, without asking WhatsApp when it is already here.
-pub async fn download_media(
-    client: Arc<Client>,
-    store: Arc<Store>,
-    chat: String,
-    id: String,
-) -> Result<PathBuf, String> {
-    let account = store.account().await;
-    let sum: usize = id.bytes().map(usize::from).sum();
-    let _lock = DOWNLOADS[sum % DOWNLOADS.len()].lock().await;
+static LINE: Line = Line::new(4);
 
-    let source = store
-        .media_source(&chat, &id)
-        .map_err(|error| error.to_string())?;
+// downloads of the same file share a lock, so a file is never read half written
+static DOWNLOADS: [Mutex<()>; 64] = [const { Mutex::const_new(()) }; 64];
 
-    if let Some(path) = source.path
-        && path.exists()
-    {
-        return Ok(path);
+// the file of one message
+#[derive(Clone)]
+pub struct MediaRequest {
+    // none while offline
+    pub client: Option<Arc<Client>>,
+    pub store: Arc<Store>,
+    pub chat: String,
+    pub id: String,
+    // somebody clicked, so neither its size nor earlier failures matter
+    pub is_wanted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MediaProblem {
+    // it can go on with the next connection
+    Offline,
+    // in bytes
+    TooBig(u64),
+    Failed(String),
+}
+
+impl From<String> for MediaProblem {
+    fn from(reason: String) -> Self {
+        MediaProblem::Failed(reason)
+    }
+}
+
+impl MediaRequest {
+    pub fn source(&self) -> Result<MediaSource, String> {
+        self.store
+            .media_source(&self.chat, &self.id)
+            .map_err(|error| error.to_string())
     }
 
-    let proto = source.proto.ok_or("this message has no download key")?;
+    // what can be shown until the file is here
+    pub fn thumbnail(&self) -> Option<Vec<u8>> {
+        let source = self.source().ok()?;
+        let file = MediaFile::read(source.kind, &source.proto?).ok()?;
 
-    // the extension is ours, a name from the sender could be anything
-    let (bytes, extension) = match source.kind {
-        Kind::Photo => {
-            let photo = wa::message::ImageMessage::decode_from_slice(&proto)
-                .map_err(|error| error.to_string())?;
-            let extension = match photo.mimetype.as_deref() {
-                Some("image/png") => "png",
-                Some("image/webp") => "webp",
-                _ => "jpg",
-            };
+        file.into_thumbnail()
+    }
 
-            (download(&client, &photo, LARGEST_PHOTO).await?, extension)
+    // returns where the file is, whatsapp is only asked when it is not here yet
+    pub async fn load_file(&self) -> Result<PathBuf, MediaProblem> {
+        let account = self.store.account().await;
+        let sum: usize = self.id.bytes().map(usize::from).sum();
+        let _lock = DOWNLOADS[sum % DOWNLOADS.len()].lock().await;
+
+        let source = self.source()?;
+
+        if let Some(path) = source.path
+            && path.exists()
+        {
+            return Ok(path);
         }
-        Kind::Sticker => {
-            let sticker = wa::message::StickerMessage::decode_from_slice(&proto)
-                .map_err(|error| error.to_string())?;
 
-            (download(&client, &sticker, LARGEST_STICKER).await?, "webp")
+        let Some(proto) = source.proto else {
+            return Err(String::from("this message has no download key").into());
+        };
+
+        let file = MediaFile::read(source.kind, &proto)?;
+        let size = file.reference().file_length().unwrap_or(0);
+
+        if !self.is_wanted && size > LARGEST_AUTOMATIC {
+            return Err(MediaProblem::TooBig(size));
         }
-        Kind::Text
-        | Kind::LottieSticker
-        | Kind::Unsupported
-        | Kind::ViewOnce
-        | Kind::Waiting => return Err("there is nothing to download".into()),
-    };
 
-    let path = paths::media_file(&chat, &id, extension);
-    let _account = store.hold_account(account).await?;
+        let Some(client) = &self.client else {
+            return Err(MediaProblem::Offline);
+        };
 
-    tokio::fs::write(&path, bytes)
+        let bytes = self.fetch(client, &file, source.sent_at).await?;
+        let path = paths::media_file(&self.chat, &self.id, file.extension());
+        let _account = self.store.hold_account(account).await?;
+
+        tokio::fs::write(&path, bytes)
+            .await
+            .map_err(|error| error.to_string())?;
+
+        self.store
+            .set_media_path(&self.chat, &self.id, &path)
+            .map_err(|error| error.to_string())?;
+
+        Ok(path)
+    }
+
+    async fn fetch(
+        &self,
+        client: &Client,
+        file: &MediaFile,
+        sent_at: i64,
+    ) -> Result<Vec<u8>, String> {
+        let largest = file.largest();
+        let media_key = file.reference().media_key().unwrap_or_default();
+
+        // the phone can take a minute, others go on in the meantime
+        fetch_or_ask(
+            download(client, file.reference(), largest, sent_at),
+            ask_phone(
+                client,
+                &self.store,
+                &self.chat,
+                &self.id,
+                media_key,
+                self.is_wanted,
+            ),
+            |new_place| async move {
+                let moved = file.moved_to(new_place).map_err(FetchProblem::Other)?;
+
+                download(client, &moved, largest, sent_at).await
+            },
+        )
         .await
-        .map_err(|error| error.to_string())?;
-
-    store
-        .set_media_path(&chat, &id, &path)
-        .map_err(|error| error.to_string())?;
-
-    Ok(path)
+    }
 }
 
 async fn download(
     client: &Client,
     file: &dyn Downloadable,
     largest: u64,
-) -> Result<Vec<u8>, String> {
+    sent_at: i64,
+) -> Result<Vec<u8>, FetchProblem> {
+    let _turn = LINE.wait(sent_at).await;
+
     client
         .download(file, DownloadLimits::new(largest, largest))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| match error {
+            ClientDownloadError::ReferenceRejected(_) => FetchProblem::Expired,
+            other => FetchProblem::Other(other.to_string()),
+        })
 }

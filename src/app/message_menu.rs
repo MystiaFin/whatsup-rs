@@ -1,7 +1,6 @@
 use iced::{Point, Task, clipboard};
 
 use super::draft::Answer;
-use super::file_window::save_copy;
 use super::{App, Dialog, Layer, Menu, Message};
 use crate::store::{self, Kind, Status};
 use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, quote_text};
@@ -76,7 +75,7 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
         actions.push(Copy);
     }
 
-    if message.kind == Kind::Photo && message.media_path.is_some() {
+    if message.kind == Kind::Photo && !message.has_no_file() {
         actions.push(SaveAs);
     }
 
@@ -144,10 +143,7 @@ impl App {
 
                 clipboard::write(message.text)
             }
-            MessageAction::SaveAs => match message.media_path {
-                Some(path) => save_copy(path),
-                None => Task::none(),
-            },
+            MessageAction::SaveAs => self.save_as(&id),
             MessageAction::Forward => {
                 self.start_forward(vec![id]);
 
@@ -207,6 +203,23 @@ impl App {
         let opened = self.open(message.sender.clone());
 
         Task::batch([opened, self.start_answer(answer)])
+    }
+
+    fn save_as(&self, id: &str) -> Task<Message> {
+        let Some(request) = self.media_request(id, true) else {
+            return Task::none();
+        };
+
+        let load = async move { request.load_file().await };
+
+        Task::perform(load, |result| match result {
+            Ok(path) => Message::SaveCopy(path),
+            Err(problem) => {
+                log::warn!("failed to load a photo to save it: {problem:?}");
+
+                Message::Toast(String::from("Could not load the photo"))
+            }
+        })
     }
 
     fn show_reactors(&mut self, id: String, at: Point) {

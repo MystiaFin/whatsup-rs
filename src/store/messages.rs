@@ -172,6 +172,11 @@ impl Message {
     pub fn is_deleted(&self) -> bool {
         self.kind == Kind::Text && self.text == DELETED
     }
+
+    // versions before this one did not keep what is needed to download it
+    pub fn has_no_file(&self) -> bool {
+        !self.has_media && self.media_path.is_none()
+    }
 }
 
 /// What a read receipt needs to point at a message.
@@ -188,6 +193,7 @@ pub struct MediaSource {
     pub kind: Kind,
     pub proto: Option<Vec<u8>>,
     pub path: Option<PathBuf>,
+    pub sent_at: i64,
 }
 
 /// Ids are chosen by the sender, so a message only changes for the one who wrote it.

@@ -1,11 +1,15 @@
 use iced::widget::image::Handle;
-use image::RgbaImage;
 use image::imageops::FilterType;
+use image::{DynamicImage, RgbaImage};
 
 use super::{decode_still, round_corners, to_handle};
 
 /// twelve megapixels is what a phone takes
 const LONGEST_PHOTO_SIDE: u32 = 6000;
+// it comes from the sender and should have about a hundred
+const LONGEST_THUMBNAIL_SIDE: u32 = 512;
+// in pixels of the thumbnail, hides its blocks
+const THUMBNAIL_BLUR: f32 = 1.5;
 
 const LARGEST_PHOTO: f32 = 330.0;
 const SMALLEST_PHOTO: f32 = 100.0;
@@ -27,32 +31,65 @@ pub fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
     )
 }
 
-/// Fills the place the message has for it, and tells how big that is.
-/// `scale` is how many pixels of the screen a logical one has. White text at the lower edge
-/// can be read when it is `shaded`.
-pub fn decode_photo(
-    bytes: &[u8],
-    size: Option<(u32, u32)>,
-    scale: f32,
-    shaded: bool,
-) -> Result<(Handle, (f32, f32)), String> {
-    let picture = decode_still(bytes, LONGEST_PHOTO_SIDE)?;
+// how a photo stands in its bubble
+#[derive(Debug, Clone, Copy)]
+pub struct BubblePlace {
+    // as the message says, none in those from older versions
+    pub size: Option<(u32, u32)>,
+    // pixels of the screen per logical one
+    pub scale: f32,
+    // white text at the lower edge can be read
+    pub is_shaded: bool,
+}
 
-    // photos from older versions have no size
-    let place = fit_photo(size.unwrap_or((picture.width(), picture.height())));
-    let width = (place.0 * scale).round().max(1.0) as u32;
-    let height = (place.1 * scale).round().max(1.0) as u32;
+// ready to be drawn. the size is logical
+#[derive(Debug, Clone)]
+pub struct ShownPhoto {
+    pub handle: Handle,
+    pub width: f32,
+    pub height: f32,
+}
 
-    let filled = picture.resize_to_fill(width, height, FilterType::Triangle);
+// has the pixels it needs on screen and round corners, the renderer can do neither well
+pub fn decode_photo(file: &[u8], place: BubblePlace) -> Result<ShownPhoto, String> {
+    let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
+
+    Ok(fill_place(&picture, place))
+}
+
+// stands in until the photo is here
+pub fn decode_thumbnail(thumbnail: &[u8], place: BubblePlace) -> Result<ShownPhoto, String> {
+    let picture = blur_thumbnail(thumbnail)?;
+
+    Ok(fill_place(&picture, place))
+}
+
+fn blur_thumbnail(thumbnail: &[u8]) -> Result<DynamicImage, String> {
+    let picture = decode_still(thumbnail, LONGEST_THUMBNAIL_SIDE)?;
+
+    Ok(picture.fast_blur(THUMBNAIL_BLUR))
+}
+
+fn fill_place(picture: &DynamicImage, place: BubblePlace) -> ShownPhoto {
+    let size = place.size.unwrap_or((picture.width(), picture.height()));
+    let (width, height) = fit_photo(size);
+    let pixel_width = (width * place.scale).round().max(1.0) as u32;
+    let pixel_height = (height * place.scale).round().max(1.0) as u32;
+
+    let filled = picture.resize_to_fill(pixel_width, pixel_height, FilterType::Triangle);
     let mut photo = filled.into_rgba8();
 
-    if shaded {
-        shade_end(&mut photo, SHADE_HEIGHT * scale);
+    if place.is_shaded {
+        shade_end(&mut photo, SHADE_HEIGHT * place.scale);
     }
 
-    round_corners(&mut photo, PHOTO_RADIUS * scale);
+    round_corners(&mut photo, PHOTO_RADIUS * place.scale);
 
-    Ok((to_handle(photo), place))
+    ShownPhoto {
+        handle: to_handle(photo),
+        width,
+        height,
+    }
 }
 
 fn shade_end(picture: &mut RgbaImage, reach: f32) {
