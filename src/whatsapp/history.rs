@@ -266,6 +266,13 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         store.set_push_name(sender, name)?;
     }
 
+    // an edit or a deletion has an id of its own and names the message it is about
+    let id = if message.id.is_empty() {
+        id.clone()
+    } else {
+        message.id.clone()
+    };
+
     store.add_message(&NewMessage {
         chat: String::from(chat),
         id: id.clone(),
@@ -277,7 +284,7 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
     })?;
 
     for reaction in &info.reactions {
-        import_reaction(chat, id, reaction, store)?;
+        import_reaction(chat, &id, reaction, store)?;
     }
 
     for receipt in &info.user_receipt {
@@ -287,11 +294,11 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
             played_at: receipt.played_timestamp.map(to_seconds),
         };
 
-        store.add_receipt(chat, id, &receipt.user_jid, seen)?;
+        store.add_receipt(chat, &id, &receipt.user_jid, seen)?;
     }
 
     if let Some(pin) = info.pin_in_chat.as_option() {
-        import_pin(chat, id, pin, store)?;
+        import_pin(chat, &id, pin, store)?;
     }
 
     Ok(())
@@ -322,19 +329,30 @@ fn read_message(info: &wa::WebMessageInfo, sent_at: i64) -> Option<NewMessage> {
         return read_placeholder(info, sent_at);
     };
 
-    // history already holds the final text, so edits and deletes add nothing
-    let Content::Show(shown) = content::read(message) else {
-        return None;
+    let mut stored = match content::read(message) {
+        Content::Show(shown) => content::to_store(message, shown, sent_at),
+        Content::Edit { id, text } => NewMessage {
+            id,
+            text,
+            sent_at,
+            is_edited: true,
+            ..NewMessage::default()
+        },
+        Content::Delete { id } => NewMessage {
+            id,
+            text: String::from(DELETED),
+            sent_at,
+            ..NewMessage::default()
+        },
+        _ => return None,
     };
 
-    let mut stored = content::to_store(message, shown, sent_at);
-
-    let is_kept = info
+    stored.is_kept = info
         .keep_in_chat
         .as_option()
         .is_some_and(|keep| keep.keep_type == Some(wa::KeepType::KEEP_FOR_ALL));
 
-    if is_kept {
+    if stored.is_kept {
         stored.expires_at = None;
     } else if let Some(expires_at) = read_expiry(info) {
         stored.expires_at = Some(expires_at);
@@ -364,6 +382,11 @@ fn read_placeholder(info: &wa::WebMessageInfo, sent_at: i64) -> Option<NewMessag
 fn read_expiry(info: &wa::WebMessageInfo) -> Option<i64> {
     let duration_seconds = info.ephemeral_duration.filter(|seconds| *seconds > 0)?;
     let started_at = i64::try_from(info.ephemeral_start_timestamp?).ok()?;
+
+    // it did not start yet
+    if started_at == 0 {
+        return None;
+    }
 
     Some(to_seconds(started_at) + i64::from(duration_seconds))
 }
@@ -538,6 +561,99 @@ mod tests {
         assert_eq!(import_messages(&conversation(info), &store), 0);
 
         assert_eq!(store.timer(FRIEND).expect("failed to read"), Some(DAY));
+    }
+
+    fn stored_text(id: &str, expires_at: Option<i64>) -> NewMessage {
+        NewMessage {
+            chat: FRIEND.into(),
+            id: id.into(),
+            sender: FRIEND.into(),
+            text: String::from("first"),
+            expires_at,
+            ..NewMessage::default()
+        }
+    }
+
+    #[test]
+    fn a_kept_message_stays_after_linking_again() {
+        let store = open_store();
+        store.add_message(&stored_text("A", Some(100))).expect("failed to add");
+
+        let mut keep = wa::KeepInChat::default();
+        keep.keep_type = Some(wa::KeepType::KEEP_FOR_ALL);
+
+        let mut info = wa::WebMessageInfo::default();
+        info.key = MessageField::some(key("A"));
+        info.message = MessageField::some(wa::Message::text("first"));
+        info.keep_in_chat = MessageField::some(keep);
+        info.ephemeral_duration = Some(60);
+        info.ephemeral_start_timestamp = Some(40);
+
+        assert_eq!(import_messages(&conversation(info), &store), 0);
+        assert_eq!(store.remove_expired(i64::MAX).expect("failed to remove"), 0);
+    }
+
+    #[test]
+    fn history_corrects_what_changed_while_the_device_was_not_linked() {
+        use wa::message::protocol_message::Type;
+        use wa::web_message_info::StubType;
+
+        let store = open_store();
+
+        for id in ["edited", "wrapped", "taken back", "revoked"] {
+            store.add_message(&stored_text(id, None)).expect("failed to add");
+        }
+
+        let change = |id: &str, change_type| {
+            let mut protocol = wa::message::ProtocolMessage::default();
+            protocol.key = MessageField::some(key(id));
+            protocol.r#type = Some(change_type);
+            protocol.edited_message = MessageField::some(wa::Message::text("second"));
+
+            let mut message = wa::Message::default();
+            message.protocol_message = MessageField::some(protocol);
+
+            message
+        };
+
+        let mut wrapper = wa::message::FutureProofMessage::default();
+        wrapper.message = MessageField::some(wa::Message::text("second"));
+        let mut wrapped = wa::Message::default();
+        wrapped.edited_message = MessageField::some(wrapper);
+
+        for (id, message) in [
+            ("X", Some(change("edited", Type::MESSAGE_EDIT))),
+            ("wrapped", Some(wrapped)),
+            ("Y", Some(change("taken back", Type::REVOKE))),
+            ("revoked", None),
+        ] {
+            let mut info = wa::WebMessageInfo::default();
+            info.key = MessageField::some(key(id));
+
+            match message {
+                Some(message) => info.message = MessageField::some(message),
+                None => info.message_stub_type = Some(StubType::REVOKE),
+            }
+
+            assert_eq!(import_messages(&conversation(info), &store), 0);
+        }
+
+        let messages = store.messages(FRIEND, 10, None).expect("failed to read");
+        let texts: Vec<&str> = messages.iter().map(|message| message.text.as_str()).collect();
+
+        assert_eq!(texts, ["second", "second", DELETED, DELETED]);
+        assert!(messages[0].is_edited && messages[1].is_edited);
+    }
+
+    #[test]
+    fn a_timer_that_did_not_start_has_no_end() {
+        let mut info = wa::WebMessageInfo::default();
+        info.ephemeral_duration = Some(60);
+
+        for (start, end) in [(None, None), (Some(0), None), (Some(100), Some(160))] {
+            info.ephemeral_start_timestamp = start;
+            assert_eq!(read_expiry(&info), end);
+        }
     }
 
     #[test]

@@ -142,6 +142,8 @@ pub struct NewMessage {
     pub is_edited: bool,
     /// unix seconds, only for disappearing messages
     pub expires_at: Option<i64>,
+    // someone keeps it, so it does not disappear any more
+    pub is_kept: bool,
 }
 
 /// A message as the UI shows it.

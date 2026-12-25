@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::super::removal::forget_view_once;
+use super::super::removal::{forget_view_once, mark_deleted, remove_file};
 use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
 
 impl Store {
@@ -93,6 +93,22 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
         return forget_view_once(connection, row);
     }
 
+    // its author took it back while this device was not linked
+    if message.kind == Kind::Text && message.text == DELETED {
+        if let Some(path) = mark_deleted(connection, row)? {
+            remove_file(path);
+        }
+
+        return Ok(());
+    }
+
+    if message.is_edited {
+        connection.execute(
+            "UPDATE messages SET text = ?2 WHERE rowid = ?1",
+            params![row, message.text],
+        )?;
+    }
+
     let media = message.media.as_ref();
     let mut keys = media.and_then(|media| media.proto.as_ref());
     let is_sticker = |kind| matches!(kind, Kind::Sticker | Kind::LottieSticker);
@@ -124,7 +140,7 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
         "UPDATE messages
          SET proto = COALESCE(proto, ?2), image = COALESCE(image, ?3),
              starred = MAX(starred, ?4), edited = MAX(edited, ?5),
-             expires_at = COALESCE(expires_at, ?6), quote_id = COALESCE(quote_id, ?7),
+             expires_at = CASE WHEN ?11 THEN NULL ELSE COALESCE(expires_at, ?6) END, quote_id = COALESCE(quote_id, ?7),
              quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9),
              status = CASE WHEN from_me = 1 THEN MAX(status, ?10) ELSE status END
          WHERE rowid = ?1",
@@ -139,6 +155,7 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
             quote.map(|quote| &quote.sender),
             quote.map(|quote| &quote.text),
             message.status.to_number(),
+            message.is_kept,
         ],
     )?;
 
