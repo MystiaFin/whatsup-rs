@@ -56,6 +56,18 @@ pub fn run(connection: &mut Connection) -> Result<()> {
     transaction.commit()
 }
 
+/// An older build can still use the file, but it stores photos without their kind.
+/// The index holds only such rows, so looking for them costs nothing.
+pub fn repair_photos(connection: &Connection) -> Result<()> {
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS photos_without_kind ON messages (kind)
+             WHERE kind = 0 AND (image IS NOT NULL OR image_path IS NOT NULL);
+
+         UPDATE messages SET kind = 1
+             WHERE kind = 0 AND (image IS NOT NULL OR image_path IS NOT NULL);",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +123,37 @@ mod tests {
         run(&mut connection).unwrap();
         assert_eq!(connection.total_changes(), changes);
         assert_eq!(read_kinds(&connection), expected);
+    }
+
+    #[test]
+    fn photos_from_an_older_build_are_repaired() {
+        let mut connection = old_database();
+        run(&mut connection).unwrap();
+        repair_photos(&connection).unwrap();
+
+        // what the older build writes, it does not know the new columns
+        connection
+            .execute_batch(
+                "INSERT INTO messages
+                     (chat, id, address, sender, from_me, text, sent_at, status, image)
+                 VALUES ('5@g.us', 'E', '5@g.us', '1@s.whatsapp.net', 0, '', 50, 2, x'01');",
+            )
+            .unwrap();
+        repair_photos(&connection).unwrap();
+
+        let expected =
+            [("A", 0), ("B", 1), ("C", 1), ("D", 2), ("E", 1)].map(|(id, kind)| (id.into(), kind));
+        assert_eq!(read_kinds(&connection), expected);
+
+        let plan: String = connection
+            .query_row(
+                "EXPLAIN QUERY PLAN UPDATE messages SET kind = 1
+                 WHERE kind = 0 AND (image IS NOT NULL OR image_path IS NOT NULL)",
+                [],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("photos_without_kind"), "{plan}");
     }
 
     #[test]

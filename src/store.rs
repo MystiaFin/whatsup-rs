@@ -71,6 +71,7 @@ impl Store {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
         migrate::run(&mut connection)?;
+        migrate::repair_photos(&connection)?;
 
         Ok(Self {
             connection: Mutex::new(connection),
