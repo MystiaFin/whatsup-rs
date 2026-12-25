@@ -131,6 +131,7 @@ fn join_twins(
              image_path = COALESCE(kept.image_path, dropped.image_path),
              kind = CASE WHEN kept.image IS NULL THEN dropped.kind ELSE kept.kind END,
              starred = MAX(kept.starred, dropped.starred),
+             hidden = MAX(kept.hidden, dropped.hidden),
              status = MAX(kept.status, dropped.status),
              quote_id = COALESCE(kept.quote_id, dropped.quote_id),
              quote_sender = COALESCE(kept.quote_sender, dropped.quote_sender),

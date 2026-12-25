@@ -124,6 +124,10 @@ UPDATE messages SET status = 0 WHERE status = 1;
 UPDATE messages SET id = '3EB0' || hex(randomblob(9)) WHERE id LIKE 'local-%';
 
 CREATE INDEX unsent_messages ON messages (chat) WHERE status = 1;
+
+-- deleted by the user, whatsapp does not know it yet
+ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX hidden_messages ON messages (chat) WHERE hidden = 1;
 ";
 
 const NEWEST: i64 = 4;

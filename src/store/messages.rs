@@ -223,7 +223,7 @@ impl Store {
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
              LEFT JOIN id_links ql ON ql.lid = m.quote_sender
              LEFT JOIN contacts q ON q.id = COALESCE(ql.phone, m.quote_sender)
-             WHERE m.chat = ?1
+             WHERE m.chat = ?1 AND m.hidden = 0
                AND (m.sent_at, m.rowid) <= (
                    COALESCE((SELECT sent_at FROM messages WHERE rowid = ?3), 9223372036854775807),
                    COALESCE(?3, 9223372036854775807))
@@ -290,7 +290,7 @@ impl Store {
     pub fn message_row(&self, chat: &str, id: &str) -> Result<Option<i64>> {
         self.lock()
             .query_row(
-                "SELECT rowid FROM messages WHERE chat = ?1 AND id = ?2",
+                "SELECT rowid FROM messages WHERE chat = ?1 AND id = ?2 AND hidden = 0",
                 [chat, id],
                 |row| row.get(0),
             )
@@ -311,7 +311,8 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT id FROM messages
-             WHERE chat = ?1 AND kind = ?2 AND (image IS NOT NULL OR image_path IS NOT NULL)
+             WHERE chat = ?1 AND hidden = 0 AND kind = ?2
+               AND (image IS NOT NULL OR image_path IS NOT NULL)
              ORDER BY sent_at, rowid",
         )?;
 
@@ -326,7 +327,7 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT rowid FROM messages
-             WHERE chat = ?1 AND (sent_at, rowid) > (
+             WHERE chat = ?1 AND hidden = 0 AND (sent_at, rowid) > (
                  (SELECT sent_at FROM messages WHERE rowid = ?2), ?2)
              ORDER BY sent_at, rowid
              LIMIT ?3",

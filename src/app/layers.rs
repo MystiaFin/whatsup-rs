@@ -80,7 +80,7 @@ pub mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    const FRIEND: &str = "1@s.whatsapp.net";
+    pub const FRIEND: &str = "1@s.whatsapp.net";
 
     pub fn app_with_open_chat() -> App {
         let store = Store::open(Path::new(":memory:")).expect("failed to open store");

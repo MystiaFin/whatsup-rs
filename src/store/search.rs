@@ -34,6 +34,7 @@ impl Store {
              LEFT JOIN contacts s ON s.id = COALESCE(l.phone, m.sender)
              WHERE m.text LIKE ?1 ESCAPE '\\'
                AND (?2 IS NULL OR m.chat = ?2)
+               AND m.hidden = 0
                AND m.kind NOT IN (2, 3)
                AND NOT (m.kind = 0 AND m.text = ?3)
              ORDER BY m.sent_at DESC, m.rowid DESC

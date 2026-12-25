@@ -4,46 +4,48 @@ use iced::Task;
 
 use super::{App, Message, message_menu};
 use crate::store::{self, Kind, Status};
+use crate::whatsapp::MessagePlace;
 
 // whatsapp takes a message back for everyone for about two days and a half
 const FOR_EVERYONE_SECONDS: i64 = 60 * 60 * 60;
 const UNDO_TIME: Duration = Duration::from_secs(5);
+const FAILED: &str = "Could not delete the message";
 
 #[derive(Debug, Clone)]
 pub enum DeletionMessage {
     ForMe(Vec<String>),
     ForEveryone(Vec<String>),
     Undo,
+    ForMeFinished(MessagePlace, Result<(), String>),
 }
 
-// already out of sight, but only deleted once nobody can take it back any more
+// can still be taken back. the store hides these messages and knows them after a restart too
 pub struct PendingDeletion {
     chat: String,
     ids: Vec<String>,
     starts_at: Instant,
 }
 
-impl PendingDeletion {
-    pub(super) fn hides(&self, chat: &str, id: &str) -> bool {
-        self.chat == chat && self.ids.iter().any(|deleted| deleted == id)
-    }
-}
-
 impl App {
     pub(super) fn update_deletion(&mut self, message: DeletionMessage) -> Task<Message> {
-        self.layer = None;
-
         match message {
-            DeletionMessage::ForMe(ids) => self.hide_deleted(ids),
-            DeletionMessage::ForEveryone(ids) => self.delete_for_everyone(ids),
-            DeletionMessage::Undo => {
-                self.pending_deletion = None;
-                self.toast = None;
-                self.reload();
+            DeletionMessage::ForMe(ids) => {
+                self.layer = None;
 
-                Task::none()
+                return self.hide_deleted(ids);
+            }
+            DeletionMessage::ForEveryone(ids) => {
+                self.layer = None;
+
+                return self.delete_for_everyone(ids);
+            }
+            DeletionMessage::Undo => self.undo_deletion(),
+            DeletionMessage::ForMeFinished(place, result) => {
+                self.finish_deletion(place, result);
             }
         }
+
+        Task::none()
     }
 
     fn hide_deleted(&mut self, ids: Vec<String>) -> Task<Message> {
@@ -68,6 +70,13 @@ impl App {
             1 => String::from("Message deleted for me"),
             count => format!("{count} messages deleted for me"),
         };
+
+        if let Err(error) = self.store.hide_messages(&chat, &ids) {
+            log::error!("failed to hide a deleted message: {error}");
+            self.show_toast(FAILED);
+
+            return earlier;
+        }
 
         self.pending_deletion = Some(PendingDeletion {
             chat,
@@ -94,6 +103,16 @@ impl App {
         Task::none()
     }
 
+    fn undo_deletion(&mut self) {
+        self.toast = None;
+
+        let Some(deletion) = self.pending_deletion.take() else {
+            return;
+        };
+
+        self.show_again(&deletion.chat, &deletion.ids);
+    }
+
     fn delete_pending(&mut self) -> Task<Message> {
         let Some(deletion) = self.pending_deletion.take() else {
             return Task::none();
@@ -102,18 +121,75 @@ impl App {
         let mut deletions = Vec::new();
 
         for id in deletion.ids {
-            let Some(change) = self.change_in(&deletion.chat, &id) else {
-                self.reload();
-
-                return self.say_offline();
-            };
-
-            deletions.push(Task::perform(change.delete_for_me(), |result| {
-                message_menu::report("Could not delete the message", result)
-            }));
+            deletions.push(self.delete_for_me(deletion.chat.clone(), id));
         }
 
         Task::batch(deletions)
+    }
+
+    // what was deleted offline or right before the app was closed
+    pub(super) fn delete_everything_hidden(&self) -> Task<Message> {
+        let hidden = self.store.hidden_messages().unwrap_or_else(|error| {
+            log::error!("failed to look for deleted messages: {error}");
+
+            Vec::new()
+        });
+        let mut deletions = Vec::new();
+
+        for (chat, id) in hidden {
+            let can_be_undone = self
+                .pending_deletion
+                .as_ref()
+                .is_some_and(|pending| pending.chat == chat && pending.ids.contains(&id));
+
+            if !can_be_undone {
+                deletions.push(self.delete_for_me(chat, id));
+            }
+        }
+
+        Task::batch(deletions)
+    }
+
+    // while offline it stays hidden and waits for a connection
+    fn delete_for_me(&self, chat: String, id: String) -> Task<Message> {
+        let Some(change) = self.change_in(&chat, &id) else {
+            return Task::none();
+        };
+
+        let place = MessagePlace { chat, id };
+        let delete = async move {
+            let result = change.delete_for_me().await;
+
+            result.map_err(|error| error.to_string())
+        };
+
+        Task::perform(delete, move |result| {
+            Message::Delete(DeletionMessage::ForMeFinished(place.clone(), result))
+        })
+    }
+
+    fn finish_deletion(&mut self, place: MessagePlace, result: Result<(), String>) {
+        let Err(problem) = result else {
+            return self.reload();
+        };
+
+        log::warn!("failed to delete a message: {problem}");
+
+        // the next connection tries again
+        if !self.is_online() {
+            return;
+        }
+
+        self.show_again(&place.chat, &[place.id]);
+        self.show_toast(FAILED);
+    }
+
+    fn show_again(&mut self, chat: &str, ids: &[String]) {
+        if let Err(error) = self.store.show_messages(chat, ids) {
+            log::error!("failed to show a message again: {error}");
+        }
+
+        self.reload();
     }
 
     fn delete_for_everyone(&mut self, ids: Vec<String>) -> Task<Message> {
@@ -163,7 +239,63 @@ fn can_take_back(message: &store::Message, is_admin: bool, now: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::layers::tests::{FRIEND, app_with_open_chat};
     use crate::app::message_menu::tests::message;
+
+    fn shown_ids(app: &App) -> Vec<&str> {
+        let chat = app.open_chat.as_ref().expect("the chat is open");
+
+        chat.messages.iter().map(|message| message.id.as_str()).collect()
+    }
+
+    fn delete(app: &mut App, ids: &[&str]) {
+        let ids = ids.iter().map(|id| String::from(*id)).collect();
+        let _ = app.update(Message::Delete(DeletionMessage::ForMe(ids)));
+    }
+
+    #[test]
+    fn a_message_deleted_offline_stays_away_until_whatsapp_knows_it() {
+        let mut app = app_with_open_chat();
+        delete(&mut app, &["m4", "m1"]);
+        assert_eq!(shown_ids(&app), ["m0", "m2", "m3"]);
+        assert_eq!(app.chats[0].last_at, 3);
+
+        // nobody can take it back any more, and it is not forgotten either
+        let _ = app.delete_when_due(Instant::now() + UNDO_TIME);
+        app.reload();
+        assert_eq!(shown_ids(&app), ["m0", "m2", "m3"]);
+        assert_eq!(
+            app.store.hidden_messages().expect("failed to read").len(),
+            2
+        );
+    }
+
+    #[test]
+    fn undo_and_a_refusal_bring_the_message_back() {
+        let mut app = app_with_open_chat();
+        delete(&mut app, &["m4"]);
+        let _ = app.update(Message::Delete(DeletionMessage::Undo));
+        assert_eq!(shown_ids(&app).len(), 5);
+
+        delete(&mut app, &["m4"]);
+        let _ = app.delete_when_due(Instant::now() + UNDO_TIME);
+        let refused = |app: &mut App| {
+            let place = MessagePlace {
+                chat: FRIEND.into(),
+                id: "m4".into(),
+            };
+
+            app.finish_deletion(place, Err(String::from("no")));
+        };
+
+        // without a connection it only has to wait
+        refused(&mut app);
+        assert_eq!(shown_ids(&app).len(), 4);
+
+        app.connection = crate::app::Connection::Online;
+        refused(&mut app);
+        assert_eq!(shown_ids(&app).len(), 5);
+    }
 
     #[test]
     fn only_young_messages_of_mine_or_of_my_group_can_be_taken_back() {

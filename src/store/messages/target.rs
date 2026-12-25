@@ -84,7 +84,7 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT id, text, kind FROM messages
-             WHERE chat = ?1 AND pinned_until > ?2
+             WHERE chat = ?1 AND hidden = 0 AND pinned_until > ?2
              ORDER BY pinned_until DESC, rowid DESC",
         )?;
 

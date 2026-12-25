@@ -73,7 +73,7 @@ impl Store {
              FROM (SELECT chat FROM messages
                    UNION SELECT id FROM chats WHERE emptied_at > 0) known
              LEFT JOIN messages m ON m.rowid = (
-                 SELECT rowid FROM messages WHERE chat = known.chat
+                 SELECT rowid FROM messages WHERE chat = known.chat AND hidden = 0
                  ORDER BY sent_at DESC, rowid DESC LIMIT 1)
              LEFT JOIN chats c ON c.id = known.chat
              LEFT JOIN contacts p ON p.id = known.chat

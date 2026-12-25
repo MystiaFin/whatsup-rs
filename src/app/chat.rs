@@ -222,10 +222,6 @@ impl App {
 
         open.pinned = self.store.pinned_messages(&open.id)?;
 
-        if let Some(deletion) = &self.pending_deletion {
-            open.messages.retain(|message| !deletion.hides(&open.id, &message.id));
-        }
-
         // nothing on screen can stop a sticker whose message is no longer in the list
         let messages = &open.messages;
         self.stickers

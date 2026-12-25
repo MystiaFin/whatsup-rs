@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use rusqlite::{Connection, Params, Result, params};
+use rusqlite::{Connection, OptionalExtension, Params, Result, params};
 
 use super::Store;
 use super::contacts::resolve_id;
@@ -19,6 +19,46 @@ impl Store {
         remove(&connection, "chat = ?1 AND id = ?2", params![chat, id])?;
 
         Ok(())
+    }
+
+    // out of sight until whatsapp deleted it too, also after a restart
+    pub fn hide_messages(&self, chat: &str, ids: &[String]) -> Result<()> {
+        self.set_hidden(chat, ids, true)
+    }
+
+    pub fn show_messages(&self, chat: &str, ids: &[String]) -> Result<()> {
+        self.set_hidden(chat, ids, false)
+    }
+
+    fn set_hidden(&self, chat: &str, ids: &[String], is_hidden: bool) -> Result<()> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        let chat = resolve_id(&transaction, chat)?;
+
+        for id in ids {
+            let sent_at = transaction
+                .query_row(
+                    "UPDATE messages SET hidden = ?3 WHERE chat = ?1 AND id = ?2
+                     RETURNING sent_at",
+                    params![chat, id, is_hidden],
+                    |row| row.get(0),
+                )
+                .optional()?;
+
+            if let Some(sent_at) = sent_at {
+                keep_chat_place(&transaction, &chat, sent_at)?;
+            }
+        }
+
+        transaction.commit()
+    }
+
+    // the chat and the id of each
+    pub fn hidden_messages(&self) -> Result<Vec<(String, String)>> {
+        self.lock()
+            .prepare_cached("SELECT chat, id FROM messages WHERE hidden = 1")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
     }
 
     // returns false for a message that whatsapp already has
@@ -90,12 +130,7 @@ fn remove(connection: &Connection, which: &str, values: impl Params) -> Result<u
             )?;
         }
 
-        // the chat stays where it was in the list, even without a message
-        transaction.execute(
-            "INSERT INTO chats (id, emptied_at) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET emptied_at = MAX(emptied_at, ?2)",
-            params![message.chat, message.sent_at],
-        )?;
+        keep_chat_place(&transaction, &message.chat, message.sent_at)?;
     }
 
     transaction.commit()?;
@@ -146,7 +181,17 @@ pub fn remove_file(path: PathBuf) {
     }
 }
 
-/// Keeps the message but nothing that shows what was in it.
+// the chat stays where it was in the list, even without a message
+fn keep_chat_place(connection: &Connection, chat: &str, sent_at: i64) -> Result<()> {
+    connection.execute(
+        "INSERT INTO chats (id, emptied_at) VALUES (?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET emptied_at = MAX(emptied_at, ?2)",
+        params![chat, sent_at],
+    )?;
+
+    Ok(())
+}
+
 // only the note that there was a message stays. returns the file that nobody needs any more
 pub fn mark_deleted(connection: &Connection, row: i64) -> Result<Option<PathBuf>> {
     let path = read_path(connection, row)?;
