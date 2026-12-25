@@ -40,7 +40,7 @@ fn main() -> iced::Result {
         .default_font(view::style::FONT)
         .subscription(App::subscription)
         .window(window::Settings {
-            size: Size::new(1280.0, 800.0),
+            size: app::WINDOW_SIZE,
             min_size: Some(Size::new(860.0, 560.0)),
             ..window::Settings::default()
         })

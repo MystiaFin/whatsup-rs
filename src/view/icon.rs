@@ -19,13 +19,19 @@ macro_rules! outline {
 #[derive(Debug, Clone, Copy)]
 pub enum Icon {
     Blocked,
+    Chats,
     Clip,
     Clock,
+    Close,
     Failed,
     Group,
+    Moon,
+    Muted,
     Photo,
+    Search,
     Send,
     Sticker,
+    Sun,
     TailIn,
     TailOut,
     Tick,
@@ -39,6 +45,11 @@ impl Icon {
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='8.5'/><path d='M6 6l12 12'/>"
             ),
+            Icon::Chats => outline!(
+                "0 0 24 24",
+                "<path d='M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H8.5L3.5 21V7A2.5 2.5 0 0 1 6 4.5z'/>
+                 <path d='M8 9.2h8M8 13h5'/>"
+            ),
             Icon::Clip => outline!(
                 "0 0 24 24",
                 "<path d='M17.5 8v8.5a5.5 5.5 0 0 1-11 0V6.7a3.7 3.7 0 0 1 7.4 0
@@ -49,6 +60,7 @@ impl Icon {
                 "<g stroke-width='1.2'><circle cx='10' cy='5.5' r='4.5'/>
                  <path d='M10 3v2.7h2'/></g>"
             ),
+            Icon::Close => outline!("0 0 24 24", "<path d='M6.5 6.5l11 11M17.5 6.5l-11 11'/>"),
             Icon::Failed => outline!(
                 "0 0 16 11",
                 "<g stroke-width='1.2'><circle cx='10' cy='5.5' r='4.7'/>
@@ -60,16 +72,34 @@ impl Icon {
                  <path d='M3 18v-1.5c0-2.3 3-3.5 6-3.5s6 1.2 6 3.5V18z'/></g>
                  <path d='M15 5.5a3.3 3.3 0 0 1 0 6M17.5 14c2 .5 3.5 1.5 3.5 3v1'/>"
             ),
+            Icon::Moon => outline!(
+                "0 0 24 24",
+                "<path d='M13.5 4a8.3 8.3 0 1 0 6.5 11.5A7.5 7.5 0 0 1 13.5 4z'/>"
+            ),
+            Icon::Muted => outline!(
+                "0 0 24 24",
+                "<path d='M7 15.5H4.5l2-3V10a5.5 5.5 0 0 1 1-3.2M10 4.8A5.5 5.5 0 0 1 17.5 10v2.5l.8 1.3
+                 M11 15.5h2M10 18.8q2 1.7 4 0M4.5 4l15 16'/>"
+            ),
             Icon::Photo => outline!(
                 "0 0 24 24",
                 "<rect x='4' y='4' width='16' height='16' rx='2'/>
                  <path d='M7 16.5l3.2-4.3 2.3 2.8 1.8-2.2 2.7 3.7z'/>"
+            ),
+            Icon::Search => outline!(
+                "0 0 24 24",
+                "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5 5'/>"
             ),
             Icon::Send => outline!("0 0 24 24", "<path d='M5 12h13.5M12.5 6l6 6-6 6'/>"),
             Icon::Sticker => outline!(
                 "0 0 24 24",
                 "<path d='M12 20H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v4z'/>
                  <path d='M12 20v-4a4 4 0 0 1 4-4h4'/>"
+            ),
+            Icon::Sun => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='4'/>
+                 <path d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4'/>"
             ),
             Icon::TailIn => {
                 "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13'>

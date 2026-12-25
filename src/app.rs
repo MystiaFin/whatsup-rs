@@ -8,17 +8,20 @@ use std::sync::Arc;
 
 use iced::widget::{operation, qr_code, scrollable, text_editor};
 use iced::theme::Mode;
-use iced::{Event, Subscription, Task, Theme, clipboard, event, stream, system, window};
+use iced::{Event, Size, Subscription, Task, Theme, clipboard, event, stream, system, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
 use crate::notification;
-use crate::store::{self, Chat, Store};
+use crate::store::{self, Chat, Store, THEME};
 use crate::view::style;
 use crate::whatsapp::{self, Command, Incoming, Update};
 
 pub const MESSAGE_LIST: &str = "messages";
 pub const COMPOSER: &str = "composer";
+pub const SEARCH: &str = "search";
+
+pub const WINDOW_SIZE: Size = Size::new(1280.0, 800.0);
 
 const PAGE_SIZE: u32 = 100;
 const WAITING_UPDATES: usize = 256;
@@ -34,13 +37,17 @@ pub struct App {
 
     pub chats: Vec<Chat>,
     pub search: String,
+    pub filter: Filter,
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, text_editor::Content>,
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
 
+    /// None follows the desktop
+    chosen_theme: Option<Mode>,
     system_theme: Mode,
+    pub window_width: f32,
     window_is_focused: bool,
 }
 
@@ -49,6 +56,24 @@ pub enum Screen {
     QrCode(qr_code::Data),
     Stopped(String),
     Chats,
+}
+
+/// Which chats the list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Unread,
+    Groups,
+}
+
+impl Filter {
+    pub fn allows(self, chat: &Chat) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Unread => chat.unread > 0,
+            Filter::Groups => chat.is_group(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +98,12 @@ pub enum Message {
     WhatsApp(Update),
     Window(window::Event),
     SystemTheme(Mode),
+    SwitchTheme,
 
     Search(String),
+    FocusSearch,
+    Filter(Filter),
+    ShowAllChats,
     OpenChat(String),
     LoadOlder,
     LinkAgain,
@@ -111,12 +140,20 @@ impl App {
             notice: None,
             chats: Vec::new(),
             search: String::new(),
+            filter: Filter::All,
             open_chat: None,
             drafts: HashMap::new(),
             stickers: HashMap::new(),
+            chosen_theme: None,
             system_theme: Mode::None,
+            window_width: WINDOW_SIZE.width,
             window_is_focused: true,
         };
+
+        match store.setting(THEME) {
+            Ok(name) => app.chosen_theme = name.as_deref().and_then(read_theme),
+            Err(error) => log::error!("failed to read the theme: {error}"),
+        }
 
         app.reload();
 
@@ -142,7 +179,9 @@ impl App {
             Event::Window(
                 event @ (window::Event::CloseRequested
                 | window::Event::Focused
-                | window::Event::Unfocused),
+                | window::Event::Unfocused
+                | window::Event::Opened { .. }
+                | window::Event::Resized(_)),
             ) => Some(Message::Window(event)),
             _ => None,
         });
@@ -153,9 +192,27 @@ impl App {
         ])
     }
 
-    /// Dark unless the desktop says it is light.
     pub fn theme(&self) -> Theme {
-        style::theme(self.system_theme != Mode::Light)
+        style::theme(self.is_dark())
+    }
+
+    /// Dark unless the user or the desktop says otherwise.
+    pub fn is_dark(&self) -> bool {
+        self.chosen_theme.unwrap_or(self.system_theme) != Mode::Light
+    }
+
+    fn switch_theme(&mut self) {
+        let (mode, name) = if self.is_dark() {
+            (Mode::Light, "light")
+        } else {
+            (Mode::Dark, "dark")
+        };
+
+        self.chosen_theme = Some(mode);
+
+        if let Err(error) = self.store.set_setting(THEME, name) {
+            self.notice = Some(format!("Could not save the theme: {error}"));
+        }
     }
 
     pub fn draft(&self) -> Option<&text_editor::Content> {
@@ -173,8 +230,15 @@ impl App {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),
             Message::SystemTheme(mode) => self.system_theme = mode,
+            Message::SwitchTheme => self.switch_theme(),
 
             Message::Search(text) => self.search = text,
+            Message::FocusSearch => return operation::focus(SEARCH),
+            Message::Filter(filter) => self.filter = filter,
+            Message::ShowAllChats => {
+                self.filter = Filter::All;
+                self.search.clear();
+            }
             Message::OpenChat(id) => return self.open(id),
             Message::LoadOlder => {
                 if let Some(chat) = &mut self.open_chat {
@@ -274,6 +338,9 @@ impl App {
                 return self.mark_open_chat_read();
             }
             window::Event::Unfocused => self.window_is_focused = false,
+            window::Event::Opened { size, .. } | window::Event::Resized(size) => {
+                self.window_width = size.width;
+            }
             window::Event::CloseRequested => {
                 // whatsapp answers with Closed once its state is saved
                 let was_asked = self.command(Command::Quit);
@@ -476,6 +543,14 @@ impl App {
     }
 }
 
+fn read_theme(name: &str) -> Option<Mode> {
+    match name {
+        "light" => Some(Mode::Light),
+        "dark" => Some(Mode::Dark),
+        _ => None,
+    }
+}
+
 async fn pick_image() -> Option<PathBuf> {
     let file = rfd::AsyncFileDialog::new()
         .add_filter("Images", &["jpg", "jpeg", "png", "webp"])
@@ -483,4 +558,57 @@ async fn pick_image() -> Option<PathBuf> {
         .await?;
 
     Some(file.path().to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Kind, Status};
+    use std::path::Path;
+
+    fn chat(id: &str, unread: u32) -> Chat {
+        Chat {
+            id: id.into(),
+            name: "Budi".into(),
+            unread,
+            last_text: "halo".into(),
+            last_kind: Kind::Text,
+            last_from_me: false,
+            last_at: 0,
+            last_status: Status::Sent,
+            last_sender: "Budi".into(),
+            muted_until: 0,
+        }
+    }
+
+    #[test]
+    fn filters_pick_the_right_chats() {
+        let read = chat("1@s.whatsapp.net", 0);
+        let unread = chat("2@s.whatsapp.net", 4);
+        let group = chat("5@g.us", 0);
+
+        assert!([&read, &unread, &group].map(|chat| Filter::All.allows(chat)) == [true; 3]);
+        assert!([&read, &unread, &group].map(|chat| Filter::Unread.allows(chat)) == [false, true, false]);
+        assert!([&read, &unread, &group].map(|chat| Filter::Groups.allows(chat)) == [false, false, true]);
+    }
+
+    #[test]
+    fn chosen_theme_wins_and_is_there_after_a_restart() {
+        let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
+
+        // the task that comes with the app would connect, nothing here runs it
+        let (mut app, _) = App::new(store.clone());
+        assert!(app.is_dark());
+
+        let _ = app.update(Message::SystemTheme(Mode::Light));
+        assert!(!app.is_dark());
+
+        let _ = app.update(Message::SwitchTheme);
+        assert!(app.is_dark());
+
+        store.clear().unwrap();
+        let (mut app, _) = App::new(store);
+        let _ = app.update(Message::SystemTheme(Mode::Light));
+        assert!(app.is_dark());
+    }
 }

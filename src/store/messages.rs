@@ -25,7 +25,7 @@ impl Status {
         }
     }
 
-    fn from_number(number: i64) -> Self {
+    pub fn from_number(number: i64) -> Self {
         match number {
             0 => Status::Failed,
             1 => Status::Sending,

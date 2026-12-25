@@ -26,6 +26,7 @@ const BUBBLE_RADIUS: f32 = 7.5;
 pub struct Colors {
     pub surface: Color,
     pub rail: Color,
+    pub rail_active: Color,
     pub rail_line: Color,
     pub list_line: Color,
     pub field: Color,
@@ -40,6 +41,7 @@ pub struct Colors {
     pub date_chip: Color,
     pub date_text: Color,
 
+    pub title: Color,
     pub text: Color,
     pub secondary: Color,
     pub time_in: Color,
@@ -51,6 +53,10 @@ pub struct Colors {
     pub danger: Color,
     pub scrollbar: Color,
 
+    pub chip_active: Color,
+    pub chip_active_text: Color,
+    pub chip_line: Color,
+
     /// fill and letter of the round placeholders, the letter colour also names people in groups
     pub people: [(Color, Color); 8],
 }
@@ -58,6 +64,7 @@ pub struct Colors {
 const DARK: Colors = Colors {
     surface: color!(0x161717),
     rail: color!(0x1d1f1f),
+    rail_active: color!(0x343636),
     rail_line: color!(0x343636),
     list_line: color!(0x2e2f2f),
     field: color!(0x2e2f2f),
@@ -72,6 +79,7 @@ const DARK: Colors = Colors {
     date_chip: color!(0x1d1f1f),
     date_text: color!(0xa5a5a5),
 
+    title: color!(0xffffff),
     text: color!(0xfafafa),
     secondary: color!(0xa2a2a2),
     time_in: color!(0xa7a8a8),
@@ -82,6 +90,10 @@ const DARK: Colors = Colors {
     read: color!(0x53bdeb),
     danger: color!(0xf15c6d),
     scrollbar: color!(0x3b3c3c),
+
+    chip_active: color!(0x103529),
+    chip_active_text: color!(0xd9fdd3),
+    chip_line: color!(0x2e2f2f),
 
     people: [
         (color!(0x092c3d), color!(0x53bdeb)),
@@ -98,6 +110,7 @@ const DARK: Colors = Colors {
 const LIGHT: Colors = Colors {
     surface: color!(0xffffff),
     rail: color!(0xf7f5f3),
+    rail_active: color!(0xefecea),
     rail_line: color!(0xdedcda),
     list_line: color!(0xdcd8d3),
     field: color!(0xf6f5f4),
@@ -112,6 +125,7 @@ const LIGHT: Colors = Colors {
     date_chip: color!(0xffffff),
     date_text: color!(0x666565),
 
+    title: color!(0x1daa61),
     text: color!(0x0a0a0a),
     secondary: color!(0x666666),
     time_in: color!(0x666666),
@@ -122,6 +136,10 @@ const LIGHT: Colors = Colors {
     read: color!(0x007bfc),
     danger: color!(0xd6293e),
     scrollbar: color!(0xc4c1bc),
+
+    chip_active: color!(0xd9fdd3),
+    chip_active_text: color!(0x15603e),
+    chip_line: color!(0xcccccc),
 
     people: [
         (color!(0xcaecfa), color!(0x0a6ea4)),
@@ -328,6 +346,40 @@ pub fn chat_row(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Sty
             border: border::rounded(12),
             ..button::Style::default()
         }
+    }
+}
+
+pub fn chip(is_active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let colors = colors(theme);
+        let shape = border::rounded(ROUND);
+
+        if is_active {
+            return button::Style {
+                background: Some(Background::Color(colors.chip_active)),
+                text_color: colors.chip_active_text,
+                border: shape,
+                ..button::Style::default()
+            };
+        }
+
+        let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+
+        button::Style {
+            background: is_lit.then_some(Background::Color(colors.row_hover)),
+            text_color: colors.secondary,
+            border: shape.color(colors.chip_line).width(1),
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The part of the app that is open.
+pub fn rail_button(theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(colors(theme).rail_active)),
+        border: border::rounded(ROUND),
+        ..button::Style::default()
     }
 }
 

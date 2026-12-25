@@ -9,7 +9,7 @@ use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Renderer as _, layout, mouse};
 use iced::theme::Mode;
-use iced::{Pixels, Rectangle, Renderer, Size};
+use iced::{Pixels, Rectangle, Renderer, Size, window};
 use image::{Rgba, RgbaImage};
 
 use super::style;
@@ -194,7 +194,9 @@ impl Preview {
         drop(self.app.update(message));
     }
 
-    fn save(&self, name: &str, size: Size) {
+    fn save(&mut self, name: &str, size: Size) {
+        self.send(Message::Window(window::Event::Resized(size)));
+
         let theme = self.app.theme();
         let new_renderer = Renderer::new(style::FONT, Pixels(16.0), None);
         let mut renderer =

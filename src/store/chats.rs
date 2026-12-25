@@ -2,7 +2,7 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
-use super::messages::Kind;
+use super::messages::{DELETED, Kind, Status};
 
 #[derive(Debug, Clone)]
 pub struct Chat {
@@ -13,11 +13,19 @@ pub struct Chat {
     pub last_kind: Kind,
     pub last_from_me: bool,
     pub last_at: i64,
+    pub last_status: Status,
+    pub last_sender: String,
+    /// unix seconds, 0 means not muted
+    pub muted_until: i64,
 }
 
 impl Chat {
     pub fn is_group(&self) -> bool {
         self.id.ends_with("@g.us")
+    }
+
+    pub fn last_is_deleted(&self) -> bool {
+        self.last_kind == Kind::Text && self.last_text == DELETED
     }
 }
 
@@ -26,20 +34,26 @@ impl Store {
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let connection = self.lock();
 
-        // sqlite fills text, from_me and kind from the same row that MAX picked
         let mut statement = connection.prepare_cached(
             "SELECT m.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
-                    m.text, m.from_me, MAX(m.sent_at), m.kind
-             FROM messages m
+                    m.text, m.from_me, m.sent_at, m.kind, m.status,
+                    COALESCE(l.phone, m.sender), s.full_name, s.push_name,
+                    COALESCE(c.muted_until, 0)
+             FROM (SELECT DISTINCT chat FROM messages) known
+             JOIN messages m ON m.rowid = (
+                 SELECT rowid FROM messages WHERE chat = known.chat
+                 ORDER BY sent_at DESC, rowid DESC LIMIT 1)
              LEFT JOIN chats c ON c.id = m.chat
              LEFT JOIN contacts p ON p.id = m.chat
-             GROUP BY m.chat
-             ORDER BY MAX(m.sent_at) DESC",
+             LEFT JOIN id_links l ON l.lid = m.sender
+             LEFT JOIN contacts s ON s.id = COALESCE(l.phone, m.sender)
+             ORDER BY m.sent_at DESC, m.rowid DESC",
         )?;
 
         let rows = statement.query_map([], |row| {
             let id: String = row.get(0)?;
             let name = choose_name(&id, row.get(1)?, row.get(2)?, row.get(3)?);
+            let sender: String = row.get(10)?;
 
             Ok(Chat {
                 id,
@@ -49,6 +63,9 @@ impl Store {
                 last_from_me: row.get(6)?,
                 last_at: row.get(7)?,
                 last_kind: Kind::from_number(row.get(8)?),
+                last_status: Status::from_number(row.get(9)?),
+                last_sender: choose_name(&sender, None, row.get(11)?, row.get(12)?),
+                muted_until: row.get(13)?,
             })
         })?;
 

@@ -1,0 +1,47 @@
+use rusqlite::{OptionalExtension, Result, params};
+
+use super::Store;
+
+/// The only setting that stays when another account is linked.
+pub const THEME: &str = "theme";
+
+impl Store {
+    pub fn setting(&self, name: &str) -> Result<Option<String>> {
+        self.lock()
+            .query_row("SELECT value FROM settings WHERE name = ?1", [name], |row| {
+                row.get(0)
+            })
+            .optional()
+    }
+
+    pub fn set_setting(&self, name: &str, value: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO settings (name, value) VALUES (?1, ?2)
+             ON CONFLICT (name) DO UPDATE SET value = ?2",
+            params![name, value],
+        )?;
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn linking_again_keeps_only_the_theme() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+
+        assert_eq!(store.setting(THEME).unwrap(), None);
+
+        store.set_setting(THEME, "dark").unwrap();
+        store.set_setting(THEME, "light").unwrap();
+        store.set_setting("resync_chats", "1").unwrap();
+        store.clear().unwrap();
+
+        assert_eq!(store.setting(THEME).unwrap().as_deref(), Some("light"));
+        assert_eq!(store.setting("resync_chats").unwrap(), None);
+    }
+}

@@ -1,0 +1,60 @@
+use iced::widget::{Column, Space, button, center_x, container, stack, text};
+use iced::{Center, Element, Fill};
+
+use super::icon::{Icon, icon};
+use super::style;
+use crate::app::{App, Message};
+
+const WIDTH: f32 = 64.0;
+const BUTTON_SIZE: f32 = 40.0;
+
+pub fn view(app: &App) -> Element<'_, Message> {
+    let theme_icon = if app.is_dark() { Icon::Sun } else { Icon::Moon };
+    let switch_theme = button(icon(theme_icon, 24.0, |colors| colors.secondary))
+        .padding(8)
+        .style(style::round_button)
+        .on_press(Message::SwitchTheme);
+
+    let buttons = Column::new()
+        .push(chats_button(app))
+        .push(Space::new().height(Fill))
+        .push(switch_theme)
+        .spacing(8)
+        .align_x(Center);
+
+    container(center_x(buttons))
+        .width(WIDTH)
+        .height(Fill)
+        .padding([12, 0])
+        .style(style::fill(|colors| colors.rail))
+        .into()
+}
+
+fn chats_button(app: &App) -> Element<'_, Message> {
+    let chats = button(icon(Icon::Chats, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::rail_button)
+        .on_press(Message::ShowAllChats);
+
+    let unread = app.chats.iter().filter(|chat| chat.unread > 0).count();
+
+    if unread == 0 {
+        return chats.into();
+    }
+
+    // sticks out over the corner of the button
+    let badge = container(unread_badge(unread))
+        .width(BUTTON_SIZE + 6.0)
+        .align_right(BUTTON_SIZE + 6.0);
+    let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
+
+    stack![button, badge].into()
+}
+
+pub fn unread_badge(count: usize) -> Element<'static, Message> {
+    let count = text(count.to_string()).size(12).font(style::MEDIUM);
+
+    container(container(count).center_x(iced::Shrink).padding([2, 7]))
+        .style(style::badge)
+        .into()
+}

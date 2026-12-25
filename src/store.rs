@@ -2,9 +2,11 @@ mod chats;
 mod contacts;
 mod messages;
 mod migrate;
+mod settings;
 
 pub use chats::Chat;
 pub use messages::{Kind, Media, Message, NewMessage, Status};
+pub use settings::THEME;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -69,6 +71,7 @@ impl Store {
     }
 
     pub fn clear(&self) -> Result<()> {
+        // how the app looks has nothing to do with the account
         self.lock().execute_batch(
             "DELETE FROM messages;
              DELETE FROM chats;
@@ -76,7 +79,6 @@ impl Store {
              DELETE FROM id_links;
              DELETE FROM avatars;
              DELETE FROM reactions;
-             -- how the app looks has nothing to do with the account
              DELETE FROM settings WHERE name <> 'theme';",
         )
     }
@@ -140,6 +142,30 @@ mod tests {
         assert_eq!(chats[0].unread, 1);
         assert_eq!(chats[0].last_text, "text of C");
         assert_eq!(store.messages("1@s.whatsapp.net", 50).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn chat_list_shows_the_last_message() {
+        let store = open_empty();
+        let group = "5@g.us";
+        let mut first = message(group, "A", 10);
+        first.sender = "9@lid".into();
+        store.add_message(&first).unwrap();
+
+        // two in the same second, the one that came later counts
+        let mut second = message(group, "B", 10);
+        second.sender = "9@lid".into();
+        store.add_message(&second).unwrap();
+
+        store.link_ids("9@lid", "1@s.whatsapp.net").unwrap();
+        store.set_full_name("1@s.whatsapp.net", "Budi").unwrap();
+        store.set_muted_until(group, i64::MAX).unwrap();
+
+        let chat = &store.chats().unwrap()[0];
+        assert_eq!(chat.last_text, "text of B");
+        assert_eq!(chat.last_sender, "Budi");
+        assert_eq!(chat.last_status, Status::Sent);
+        assert_eq!(chat.muted_until, i64::MAX);
     }
 
     #[test]
