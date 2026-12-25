@@ -1,6 +1,8 @@
+mod animation;
 mod conversation;
 mod login;
 mod sidebar;
+mod sticker;
 pub mod style;
 
 use iced::widget::{button, column, container, row, text};

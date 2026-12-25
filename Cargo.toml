@@ -10,7 +10,7 @@ description = "Unofficial native WhatsApp client drawn with iced"
 whatsapp-rust = "0.9.0"
 
 # ui
-iced = { version = "0.14", features = ["tokio", "image", "qr_code", "advanced-shaping"] }
+iced = { version = "0.14", features = ["tokio", "image", "qr_code", "advanced-shaping", "advanced", "svg"] }
 
 # local copy of chats, must match the sqlite version whatsapp-rust links
 rusqlite = "0.43"

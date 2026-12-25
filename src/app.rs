@@ -1,3 +1,7 @@
+mod stickers;
+
+pub use stickers::Sticker;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,6 +35,8 @@ pub struct App {
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, text_editor::Content>,
+    /// by message id, only for the open chat
+    pub stickers: HashMap<String, Sticker>,
 
     window_is_focused: bool,
 }
@@ -75,6 +81,10 @@ pub enum Message {
     PickImage,
     ImagePicked(Option<PathBuf>),
     LoadImage(String),
+    ShowSticker(String),
+    HideSticker(String),
+    RetrySticker(String),
+    StickerLoaded(String, Sticker),
     OpenImage(PathBuf),
     Copy(String),
 
@@ -99,6 +109,7 @@ impl App {
             search: String::new(),
             open_chat: None,
             drafts: HashMap::new(),
+            stickers: HashMap::new(),
             window_is_focused: true,
         };
 
@@ -155,6 +166,7 @@ impl App {
                 self.screen = Screen::Waiting;
                 self.open_chat = None;
                 self.drafts.clear();
+                self.stickers.clear();
                 self.command(Command::LinkAgain);
             }
             Message::DismissNotice => self.notice = None,
@@ -171,6 +183,10 @@ impl App {
             Message::ImagePicked(Some(path)) => return self.send_picture(path),
             Message::ImagePicked(None) => {}
             Message::LoadImage(id) => return self.load_image(id),
+            Message::ShowSticker(id) => return self.show_sticker(id),
+            Message::HideSticker(id) => self.hide_sticker(&id),
+            Message::RetrySticker(id) => return self.retry_sticker(id),
+            Message::StickerLoaded(id, sticker) => self.finish_sticker(id, sticker),
             Message::OpenImage(path) => {
                 if let Err(error) = open::that_detached(path) {
                     self.notice = Some(format!("Could not open the photo: {error}"));
@@ -283,6 +299,12 @@ impl App {
             return Task::none();
         };
 
+        // the stickers on screen would not ask for their pictures a second time
+        if self.open_chat.as_ref().is_some_and(|open| open.id == id) {
+            return operation::focus(COMPOSER);
+        }
+
+        self.stickers.clear();
         self.open_chat = Some(OpenChat {
             id: id.clone(),
             name: chat.name.clone(),

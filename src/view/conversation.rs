@@ -8,7 +8,7 @@ use iced::widget::{
 use iced::{Center, Element, Fill};
 
 use super::sidebar::local_time;
-use super::style;
+use super::{sticker, style};
 use crate::app::{App, COMPOSER, MESSAGE_LIST, Message, OpenChat};
 use crate::store::{self, Kind, Status};
 
@@ -25,10 +25,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .style(style::sidebar);
 
-    column![header, message_list(chat), composer(app)].into()
+    column![header, message_list(app, chat), composer(app)].into()
 }
 
-fn message_list(chat: &OpenChat) -> Element<'_, Message> {
+fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let mut list = Column::new().spacing(6).padding(16).width(Fill);
 
     if chat.has_older {
@@ -52,7 +52,7 @@ fn message_list(chat: &OpenChat) -> Element<'_, Message> {
             last_day = day;
         }
 
-        list = list.push(message_row(message, chat.is_group));
+        list = list.push(message_row(app, message, chat.is_group));
     }
 
     scrollable(list)
@@ -63,7 +63,11 @@ fn message_list(chat: &OpenChat) -> Element<'_, Message> {
         .into()
 }
 
-fn message_row(message: &store::Message, is_group: bool) -> Element<'_, Message> {
+fn message_row<'a>(
+    app: &'a App,
+    message: &'a store::Message,
+    is_group: bool,
+) -> Element<'a, Message> {
     let mut content = Column::new().spacing(4);
 
     if is_group && !message.from_me {
@@ -75,7 +79,7 @@ fn message_row(message: &store::Message, is_group: bool) -> Element<'_, Message>
     }
 
     if matches!(message.kind, Kind::Sticker | Kind::LottieSticker) {
-        content = content.push(text("Sticker").size(15));
+        content = content.push(sticker::view(app, message));
     } else if !message.text.is_empty() {
         content = content.push(text(&message.text).size(15));
     }

@@ -1,6 +1,7 @@
 mod app;
 mod notification;
 mod paths;
+mod picture;
 mod store;
 mod view;
 mod whatsapp;

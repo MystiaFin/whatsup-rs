@@ -1,0 +1,73 @@
+use iced::widget::{Space, button, center, column, container, sensor, text};
+use iced::{Center, Element};
+
+use super::animation::animation;
+use super::style;
+use crate::app::{App, Message, Sticker};
+use crate::picture::Frame;
+use crate::store::{self, Kind};
+
+const SIDE: f32 = 190.0;
+
+pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message> {
+    let is_lost = message.kind == Kind::Sticker && !message.has_media && message.media_path.is_none();
+
+    // older versions of the app did not save what is needed to download it
+    if is_lost {
+        return tile("Sticker not stored");
+    }
+
+    let content: Element<'_, Message> = match app.stickers.get(&message.id) {
+        None | Some(Sticker::Loading(None)) => Space::new().width(SIDE).height(SIDE).into(),
+        Some(Sticker::Loading(Some(frame)) | Sticker::Paused(frame)) => still(frame),
+        Some(Sticker::Ready(frames)) => animation(frames, SIDE).into(),
+        Some(Sticker::Lottie {
+            picture: Some(frame),
+            ..
+        }) => still(frame),
+        Some(Sticker::Lottie {
+            picture: None,
+            emoji,
+        }) => lottie_tile(emoji.as_deref()),
+        Some(Sticker::Failed) => button(tile("Sticker not loaded, click to try again"))
+            .padding(0)
+            .style(style::bare_button)
+            .on_press_with(|| Message::RetrySticker(message.id.clone()))
+            .into(),
+    };
+
+    sensor(content)
+        .key(message.id.clone())
+        .on_show(|_size| Message::ShowSticker(message.id.clone()))
+        .on_hide(Message::HideSticker(message.id.clone()))
+        .into()
+}
+
+fn still(frame: &Frame) -> Element<'_, Message> {
+    animation(std::slice::from_ref(frame), SIDE).into()
+}
+
+fn lottie_tile(emoji: Option<&str>) -> Element<'_, Message> {
+    let hint = text("Animated sticker, open it on your phone")
+        .size(13)
+        .align_x(Center);
+    let content = column![text(emoji.unwrap_or_default()).size(56), hint]
+        .spacing(8)
+        .align_x(Center);
+
+    container(center(content).padding(16))
+        .width(SIDE)
+        .height(SIDE)
+        .style(style::raised)
+        .into()
+}
+
+fn tile(label: &str) -> Element<'_, Message> {
+    let label = text(label).size(13).align_x(Center);
+
+    container(center(label).padding(16))
+        .width(SIDE)
+        .height(SIDE)
+        .style(style::raised)
+        .into()
+}
