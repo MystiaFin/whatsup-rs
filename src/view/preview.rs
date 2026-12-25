@@ -79,8 +79,8 @@ fn add(store: &Store, id: &str, line: Line<'_>) {
             text: line.text.into(),
             sent_at: chrono::Utc::now().timestamp() - line.age * 60,
             status: line.status,
+            kind: line.kind,
             media: has_file.then(|| Media {
-                kind: line.kind,
                 proto: (id != "lost").then(|| vec![1]),
                 width: Some(1200),
                 height: Some(800),

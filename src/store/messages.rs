@@ -8,10 +8,11 @@ use rusqlite::{OptionalExtension, Result, params};
 use super::Store;
 use super::contacts::choose_name;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Status {
     Failed,
     Sending,
+    #[default]
     Sent,
     Delivered,
     Read,
@@ -43,8 +44,9 @@ impl Status {
 pub const DELETED: &str = "This message was deleted";
 
 /// What a message is made of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
+    #[default]
     Text,
     Photo,
     Sticker,
@@ -76,7 +78,6 @@ impl Kind {
 /// A file that belongs to a message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Media {
-    pub kind: Kind,
     /// protobuf with the keys needed to download the file, None for one sent from here
     pub proto: Option<Vec<u8>>,
     pub width: Option<u32>,
@@ -84,7 +85,7 @@ pub struct Media {
 }
 
 /// A message on its way into the store.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct NewMessage {
     pub chat: String,
     pub id: String,
@@ -93,6 +94,7 @@ pub struct NewMessage {
     pub text: String,
     pub sent_at: i64,
     pub status: Status,
+    pub kind: Kind,
     pub media: Option<Media>,
 }
 

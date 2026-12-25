@@ -116,8 +116,7 @@ mod tests {
             from_me: false,
             text: format!("text of {id}"),
             sent_at,
-            status: Status::Sent,
-            media: None,
+            ..NewMessage::default()
         }
     }
 
@@ -233,8 +232,8 @@ mod tests {
         let store = open_empty();
         let mut sticker = message("1@s.whatsapp.net", "A", 10);
         sticker.text = "[sticker]".into();
+        sticker.kind = Kind::Sticker;
         sticker.media = Some(Media {
-            kind: Kind::Sticker,
             proto: None,
             width: None,
             height: None,
@@ -242,8 +241,8 @@ mod tests {
         store.add_message(&sticker).unwrap();
 
         sticker.text = String::new();
+        sticker.kind = Kind::Sticker;
         sticker.media = Some(Media {
-            kind: Kind::Sticker,
             proto: Some(vec![1, 2]),
             width: Some(512),
             height: Some(512),
@@ -264,8 +263,8 @@ mod tests {
         let store = open_empty();
         let mut old = message("5@g.us", "A", 10);
         old.sender = "1@s.whatsapp.net".into();
+        old.kind = Kind::Sticker;
         old.media = Some(Media {
-            kind: Kind::Sticker,
             proto: None,
             width: None,
             height: None,
@@ -274,8 +273,8 @@ mod tests {
 
         let mut fake = old.clone();
         fake.sender = "2@s.whatsapp.net".into();
+        fake.kind = Kind::Sticker;
         fake.media = Some(Media {
-            kind: Kind::Sticker,
             proto: Some(vec![1, 2]),
             width: None,
             height: None,

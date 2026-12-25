@@ -24,6 +24,7 @@ fn add_pending(
     store: &Store,
     chat: &str,
     text: &str,
+    kind: Kind,
     media: Option<Media>,
 ) -> Result<String, Problem> {
     let now = chrono::Utc::now();
@@ -38,6 +39,7 @@ fn add_pending(
         text: text.to_string(),
         sent_at: now.timestamp(),
         status: Status::Sending,
+        kind,
         media,
     })?;
 
@@ -65,7 +67,7 @@ pub async fn send_text(
     chat: String,
     text: String,
 ) -> Result<(), String> {
-    let local_id = add_pending(&store, &chat, &text, None).map_err(|error| error.to_string())?;
+    let local_id = add_pending(&store, &chat, &text, Kind::Text, None).map_err(|error| error.to_string())?;
     let message = wa::Message::text(text);
     let result = deliver(&client, &store, &chat, &local_id, message).await;
 
@@ -84,14 +86,14 @@ pub async fn send_image(
         .map_err(|error| error.to_string())??;
 
     let media = Media {
-        kind: Kind::Photo,
         proto: None,
         width: Some(prepared.width),
         height: Some(prepared.height),
     };
 
     let saving = store.hold_account(account).await?;
-    let local_id = add_pending(&store, &chat, "", Some(media)).map_err(|error| error.to_string())?;
+    let local_id = add_pending(&store, &chat, "", Kind::Photo, Some(media))
+        .map_err(|error| error.to_string())?;
     let saved = save_photo(&store, &chat, &local_id, &prepared).await;
     drop(saving);
 

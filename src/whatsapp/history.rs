@@ -105,7 +105,7 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
     };
 
     // history already holds the final text, so edits and deletes add nothing
-    let Content::Show { text, media } = content::read(message) else {
+    let Content::Show(shown) = content::read(message) else {
         return Ok(());
     };
 
@@ -128,10 +128,11 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         id: id.clone(),
         sender: sender.to_string(),
         from_me,
-        text,
+        text: shown.text,
         sent_at: i64::try_from(sent_at).unwrap_or(0),
         status: read_status(info),
-        media,
+        kind: shown.kind,
+        media: shown.media,
     })?;
 
     Ok(())

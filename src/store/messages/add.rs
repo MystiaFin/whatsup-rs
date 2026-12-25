@@ -11,7 +11,7 @@ impl Store {
         let chat = resolve_id(&connection, &message.chat)?;
 
         let media = message.media.as_ref();
-        let kind = media.map_or(Kind::Text, |media| media.kind);
+        let kind = message.kind;
         let proto = media.and_then(|media| media.proto.as_ref());
         let width = media.and_then(|media| media.width);
         let height = media.and_then(|media| media.height);

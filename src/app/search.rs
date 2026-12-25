@@ -356,7 +356,7 @@ mod tests {
                     text: format!("message {number}"),
                     sent_at: number,
                     status: Status::Sent,
-                    media: None,
+                    ..NewMessage::default()
                 })
                 .unwrap();
         }

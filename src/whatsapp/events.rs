@@ -186,8 +186,8 @@ async fn receive(
         store.set_push_name(&sender, &inbound.info.push_name)?;
     }
 
-    let (text, media) = match content::read(&inbound.message) {
-        Content::Show { text, media } => (text, media),
+    let shown = match content::read(&inbound.message) {
+        Content::Show(shown) => shown,
         Content::Edit { id, text } => {
             store.edit_message(&chat, &id, &sender, from_me, &text)?;
 
@@ -201,16 +201,17 @@ async fn receive(
         Content::Nothing => return Ok(None),
     };
 
-    let kind = media.as_ref().map_or(Kind::Text, |media| media.kind);
+    let kind = shown.kind;
     let message = NewMessage {
         chat: chat.clone(),
         id: inbound.info.id.to_string(),
         sender: sender.clone(),
         from_me,
-        text,
+        text: shown.text,
         sent_at: inbound.info.timestamp.as_secs(),
         status: Status::Sent,
-        media,
+        kind,
+        media: shown.media,
     };
 
     if !store.add_message(&message)? {

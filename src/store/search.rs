@@ -79,7 +79,7 @@ fn pattern(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Kind, Media, NewMessage, Status};
+    use crate::store::{Kind, NewMessage, Status};
     use std::path::Path;
 
     const GROUP: &str = "5@g.us";
@@ -95,12 +95,8 @@ mod tests {
                 text: text.into(),
                 sent_at,
                 status: Status::Sent,
-                media: (kind != Kind::Text).then_some(Media {
-                    kind,
-                    proto: None,
-                    width: None,
-                    height: None,
-                }),
+                kind,
+                media: None,
             })
             .unwrap();
     }

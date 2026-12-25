@@ -5,10 +5,7 @@ use crate::store::{Kind, Media};
 /// What a WhatsApp message means for the chat view.
 #[derive(Debug, PartialEq)]
 pub enum Content {
-    Show {
-        text: String,
-        media: Option<Media>,
-    },
+    Show(Shown),
     Edit {
         id: String,
         text: String,
@@ -18,6 +15,14 @@ pub enum Content {
     },
     /// reactions, key exchanges and other things without a bubble
     Nothing,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Shown {
+    pub text: String,
+    pub kind: Kind,
+    // none when there is no file
+    pub media: Option<Media>,
 }
 
 pub fn read(message: &wa::Message) -> Content {
@@ -32,15 +37,15 @@ pub fn read(message: &wa::Message) -> Content {
     }
 
     if let Some(image) = base.image_message.as_option() {
-        return Content::Show {
+        return Content::Show(Shown {
             text: image.caption.clone().unwrap_or_default(),
+            kind: Kind::Photo,
             media: Some(Media {
-                kind: Kind::Photo,
                 proto: Some(image.encode_to_vec()),
                 width: image.width,
                 height: image.height,
             }),
-        };
+        });
     }
 
     if let Some(sticker) = base.sticker_message.as_option() {
@@ -52,15 +57,15 @@ pub fn read(message: &wa::Message) -> Content {
             Kind::Sticker
         };
 
-        return Content::Show {
+        return Content::Show(Shown {
             text: String::new(),
+            kind,
             media: Some(Media {
-                kind,
                 proto: Some(sticker.encode_to_vec()),
                 width: sticker.width,
                 height: sticker.height,
             }),
-        };
+        });
     }
 
     match describe(base) {
@@ -70,10 +75,10 @@ pub fn read(message: &wa::Message) -> Content {
 }
 
 fn show(text: &str) -> Content {
-    Content::Show {
+    Content::Show(Shown {
         text: text.to_string(),
-        media: None,
-    }
+        ..Shown::default()
+    })
 }
 
 fn read_protocol(protocol: &wa::message::ProtocolMessage) -> Content {
@@ -193,11 +198,11 @@ mod tests {
         let mut message = wa::Message::default();
         message.image_message = MessageField::some(image);
 
-        let Content::Show { text, media } = read(&message) else {
+        let Content::Show(shown) = read(&message) else {
             panic!("expected an image");
         };
-        assert_eq!(text, "cat");
-        assert_eq!(media.unwrap().kind, Kind::Photo);
+        assert_eq!(shown.text, "cat");
+        assert_eq!(shown.kind, Kind::Photo);
     }
 
     #[test]
@@ -214,13 +219,13 @@ mod tests {
         lottie.lottie_sticker_message = MessageField::some(wrapper);
 
         for (message, expected) in [(normal, Kind::Sticker), (lottie, Kind::LottieSticker)] {
-            let Content::Show { text, media } = read(&message) else {
+            let Content::Show(shown) = read(&message) else {
                 panic!("expected a sticker");
             };
-            let media = media.unwrap();
+            let media = shown.media.unwrap();
 
-            assert_eq!(text, "");
-            assert_eq!(media.kind, expected);
+            assert_eq!(shown.text, "");
+            assert_eq!(shown.kind, expected);
             assert!(media.proto.is_some());
             assert_eq!((media.width, media.height), (Some(512), Some(512)));
         }
