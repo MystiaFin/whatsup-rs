@@ -115,6 +115,12 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         items.push((i64::MAX, container(load_newer).center_x(Fill).into()));
     }
 
+    // when the list changes, iced can hand the state of one item to another without
+    // looking whether it fits, and panics. a column has none itself and checks what is in it
+    let items = items
+        .into_iter()
+        .map(|(key, item)| (key, column![item].width(Fill).into()));
+
     // the key keeps the state of a message with it when older ones load above
     let list = keyed_column(items)
         .width(Fill)

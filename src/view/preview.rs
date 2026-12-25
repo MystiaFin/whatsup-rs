@@ -17,6 +17,7 @@ use super::style;
 use crate::app::{App, Avatar, Message, Screen, ScrollToFound, Sticker};
 use crate::picture;
 use crate::store::{Kind, Media, NewMessage, Status, Store};
+use crate::whatsapp::Update;
 
 const SCALE: f32 = 1.25;
 
@@ -169,6 +170,12 @@ fn made_up_store(folder: &Path) -> Arc<Store> {
     store
 }
 
+fn new_renderer() -> Renderer {
+    let renderer = Renderer::new(style::FONT, Pixels(16.0), None);
+
+    iced::futures::executor::block_on(renderer).expect("no way to draw here")
+}
+
 impl Preview {
     fn new(folder: PathBuf) -> Self {
         // the task would connect to whatsapp, it only runs when iced polls it
@@ -222,13 +229,20 @@ impl Preview {
         drop(self.app.update(message));
     }
 
+    /// What iced does when something changed: the old state meets the new view.
+    fn lay_out(&self, tree: &mut Tree, renderer: &Renderer) {
+        let mut element = super::view(&self.app);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(1510.0, 800.0));
+
+        tree.diff(&element);
+        element.as_widget_mut().layout(tree, renderer, &limits);
+    }
+
     fn save(&mut self, name: &str, size: Size) {
         self.send(Message::Window(window::Event::Resized(size)));
 
         let theme = self.app.theme();
-        let new_renderer = Renderer::new(style::FONT, Pixels(16.0), None);
-        let mut renderer =
-            iced::futures::executor::block_on(new_renderer).expect("no way to draw here");
+        let mut renderer = new_renderer();
 
         let mut element = super::view(&self.app);
         let mut tree = Tree::new(&element);
@@ -283,6 +297,54 @@ impl Preview {
             .save(self.folder.join(format!("{name}.png")))
             .unwrap();
     }
+}
+
+/// iced keeps the state of what was drawn before, and panics when it does not fit.
+#[test]
+fn messages_can_change_their_shape() {
+    let folder = std::env::temp_dir().join(format!("wa-iced-shapes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut preview = Preview::new(folder.clone());
+    preview.open("100@g.us");
+
+    let renderer = new_renderer();
+    let mut tree = Tree::empty();
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.app.stickers.clear();
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.app.stickers.insert("round".into(), Sticker::Failed);
+    preview.lay_out(&mut tree, &renderer);
+
+    let frame = picture::decode_first(round_sticker()).unwrap();
+    preview.app.stickers.insert("round".into(), Sticker::Paused(frame));
+    preview.lay_out(&mut tree, &renderer);
+
+    for id in ["g01", "photo", "captioned", "round", "g07"] {
+        let sender = if id == "g01" || id == "g07" { "1@s.whatsapp.net" } else { "me" };
+        preview.store.delete_message("100@g.us", id, sender, false).unwrap();
+        preview.send(Message::OpenChat("100@g.us".into()));
+        preview.lay_out(&mut tree, &renderer);
+    }
+
+    // the list moves up by one, and with two days in it a day lands on a message
+    let line = Line {
+        chat: "100@g.us",
+        sender: "1@s.whatsapp.net",
+        text: "I am at the station",
+        age: 0,
+        status: Status::Sent,
+        kind: Kind::Text,
+    };
+    add(&preview.store, "new", line);
+    preview.send(Message::WhatsApp(Update::ChatsChanged));
+    preview.lay_out(&mut tree, &renderer);
+
+    preview.open("1@s.whatsapp.net");
+    preview.lay_out(&mut tree, &renderer);
+
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
