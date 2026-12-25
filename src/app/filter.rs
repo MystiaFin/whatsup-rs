@@ -1,3 +1,4 @@
+use super::{App, Search};
 use crate::store::Chat;
 
 // which chats the list shows
@@ -19,6 +20,22 @@ impl Filter {
             Filter::Unread => chat.is_unread(),
             Filter::Groups => chat.is_group(),
         }
+    }
+}
+
+impl App {
+    pub(super) fn choose_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+
+        // the archive is a page without a search field
+        if filter == Filter::Archived {
+            self.search = Search::default();
+        }
+    }
+
+    pub(super) fn show_all_chats(&mut self) {
+        self.filter = Filter::All;
+        self.search = Search::default();
     }
 }
 

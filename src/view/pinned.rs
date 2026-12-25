@@ -4,7 +4,7 @@ use iced::{Center, Element, Fill};
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{Message, OpenChat};
+use crate::app::{ChatMessage, Message, OpenChat};
 use crate::whatsapp;
 
 const HEIGHT: f32 = 44.0;
@@ -30,7 +30,7 @@ pub fn bar(chat: &OpenChat) -> Option<Element<'_, Message>> {
         .height(HEIGHT)
         .padding([0, 20])
         .style(style::pinned_bar)
-        .on_press(Message::ShowPinned);
+        .on_press(Message::Chat(ChatMessage::ShowPinned));
 
     Some(bar.into())
 }

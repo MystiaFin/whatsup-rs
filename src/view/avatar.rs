@@ -3,7 +3,7 @@ use iced::widget::{container, image, sensor, text};
 
 use super::icon::Icon;
 use super::style;
-use crate::app::{App, Avatar, Message};
+use crate::app::{App, Avatar, AvatarMessage, Message};
 
 /// A round profile picture, asked for when it is seen for the first time.
 pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Message> {
@@ -16,7 +16,7 @@ pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Mes
 
     sensor(picture)
         .key(id.clone())
-        .on_show(move |_size| Message::ShowAvatar(id.clone()))
+        .on_show(move |_size| Message::Avatar(id.clone(), AvatarMessage::Show))
         .into()
 }
 

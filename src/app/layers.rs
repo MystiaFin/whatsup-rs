@@ -71,6 +71,7 @@ pub fn open_menu(menu: Menu) -> impl Fn(Point) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::{ChatMessage, SearchMessage};
     use crate::app::{DeletionMessage, MessageAction, Panel, SelectionMessage};
     use crate::store::{NewMessage, Status, Store};
     use iced::keyboard::Modifiers;
@@ -97,7 +98,7 @@ mod tests {
         }
 
         let mut app = App::new(Arc::new(store)).0;
-        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        let _ = app.update(Message::Chat(ChatMessage::Open(FRIEND.into())));
 
         app
     }
@@ -109,7 +110,7 @@ mod tests {
     #[test]
     fn escape_closes_what_lies_on_top_first() {
         let mut app = app_with_open_chat();
-        let _ = app.update(Message::ShowChatSearch);
+        let _ = app.update(Message::Search(SearchMessage::ShowInChat));
         act(&mut app, "m1", MessageAction::Reply);
         act(&mut app, "m1", MessageAction::Select);
         act(&mut app, "m1", MessageAction::Delete);
@@ -136,7 +137,7 @@ mod tests {
         let _ = app.update(Message::OpenMenu(Menu::Message("m1".into()), Point::ORIGIN));
         assert!(app.layer.is_some());
 
-        let _ = app.update(Message::OpenChat("2@s.whatsapp.net".into()));
+        let _ = app.update(Message::Chat(ChatMessage::Open("2@s.whatsapp.net".into())));
         assert!(app.layer.is_none());
     }
 

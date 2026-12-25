@@ -7,7 +7,7 @@ use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
 use super::style;
-use crate::app::{App, Message, Sticker};
+use crate::app::{App, Message, Sticker, StickerMessage};
 use crate::picture::Frame;
 use crate::store;
 
@@ -39,7 +39,7 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
         Some(Sticker::Failed) => button(tile(retry_sign()))
             .padding(0)
             .style(style::bare_button)
-            .on_press_with(|| Message::RetrySticker(message.id.clone()))
+            .on_press_with(|| sticker_message(message, StickerMessage::Retry))
             .into(),
     };
 
@@ -51,15 +51,21 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
 
     let visibility = presence(move |distance| match distance {
         Distance::Visible if is_covered && is_active => {
-            Some(Message::HideSticker(message.id.clone()))
+            Some(sticker_message(message, StickerMessage::Hide))
         }
         _ if is_covered => None,
-        Distance::Visible if is_stopped => Some(Message::ShowSticker(message.id.clone())),
-        Distance::Close | Distance::Far if is_active => Some(Message::HideSticker(message.id.clone())),
+        Distance::Visible if is_stopped => Some(sticker_message(message, StickerMessage::Show)),
+        Distance::Close | Distance::Far if is_active => {
+            Some(sticker_message(message, StickerMessage::Hide))
+        }
         _ => None,
     });
 
     over(content, visibility).into()
+}
+
+fn sticker_message(message: &store::Message, action: StickerMessage) -> Message {
+    Message::Sticker(message.id.clone(), action)
 }
 
 fn still(frame: &Frame) -> Element<'_, Message> {

@@ -27,8 +27,27 @@ pub enum Sticker {
     Failed,
 }
 
+#[derive(Debug, Clone)]
+pub enum StickerMessage {
+    Show,
+    Hide,
+    Retry,
+    Loaded(Result<Sticker, MediaProblem>),
+}
+
 impl App {
-    pub(super) fn show_sticker(&mut self, id: String) -> Task<Message> {
+    pub(super) fn update_sticker(&mut self, id: String, message: StickerMessage) -> Task<Message> {
+        match message {
+            StickerMessage::Show => return self.show_sticker(id),
+            StickerMessage::Hide => self.hide_sticker(&id),
+            StickerMessage::Retry => return self.load_sticker(id, None, true),
+            StickerMessage::Loaded(result) => self.finish_sticker(id, result),
+        }
+
+        Task::none()
+    }
+
+    fn show_sticker(&mut self, id: String) -> Task<Message> {
         let still = match self.stickers.get(&id) {
             None => None,
             Some(Sticker::Paused(frame)) => Some(frame.clone()),
@@ -36,11 +55,6 @@ impl App {
         };
 
         self.load_sticker(id, still, false)
-    }
-
-    // after a click on one that failed
-    pub(super) fn retry_sticker(&mut self, id: String) -> Task<Message> {
-        self.load_sticker(id, None, true)
     }
 
     fn load_sticker(&mut self, id: String, still: Option<Frame>, is_wanted: bool) -> Task<Message> {
@@ -51,7 +65,7 @@ impl App {
         let key = id.clone();
 
         let (task, handle) = Task::perform(load(request), move |result| {
-            Message::StickerLoaded(id.clone(), result)
+            Message::Sticker(id.clone(), StickerMessage::Loaded(result))
         })
         .abortable();
 
@@ -62,7 +76,7 @@ impl App {
     }
 
     /// Only visible stickers are decoded, the others keep the picture they stopped at.
-    pub(super) fn hide_sticker(&mut self, id: &str) {
+    fn hide_sticker(&mut self, id: &str) {
         let still = match self.stickers.get(id) {
             Some(Sticker::Playing(player)) => Some(still_of(player)),
             Some(Sticker::Loading(still, _)) => still.clone(),
@@ -75,7 +89,7 @@ impl App {
         };
     }
 
-    pub(super) fn finish_sticker(&mut self, id: String, result: Result<Sticker, MediaProblem>) {
+    fn finish_sticker(&mut self, id: String, result: Result<Sticker, MediaProblem>) {
         // it was hidden or the chat was closed in the meantime
         if !matches!(self.stickers.get(&id), Some(Sticker::Loading(..))) {
             return;

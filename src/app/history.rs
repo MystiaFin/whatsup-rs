@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use iced::Task;
 
-use super::{App, Message, OpenChat, PAGE_SIZE};
+use super::{App, Message, OpenChat};
+use super::chat::PAGE_SIZE;
 use crate::store::HistoryAnchor;
 use crate::whatsapp;
 
@@ -167,6 +168,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::ChatMessage;
     use crate::app::Connection;
     use crate::store::{NewMessage, Store};
     use std::path::Path;
@@ -204,7 +206,7 @@ mod tests {
         add(&app, "B", 10);
 
         app.connection = Connection::Online;
-        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        let _ = app.update(Message::Chat(ChatMessage::Open(FRIEND.into())));
         assert_eq!(older(&app), OlderMessages::OnPhone);
 
         ask(&mut app);

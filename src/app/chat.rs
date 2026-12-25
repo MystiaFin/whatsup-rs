@@ -1,0 +1,203 @@
+use iced::Task;
+use iced::widget::{operation, scrollable};
+
+use super::{App, COMPOSER, MESSAGE_LIST, Message, Selection};
+use crate::store::{self, PinnedMessage};
+use crate::whatsapp::{self, Group};
+
+pub(super) const PAGE_SIZE: u32 = 100;
+/// this close to the end the newest message is on screen
+const NEAR_END: f32 = 20.0;
+
+#[derive(Debug, Clone)]
+pub enum ChatMessage {
+    Open(String),
+    LoadOlder,
+    LoadNewer,
+    ShowNewest,
+    // how far the message list is from its end
+    Scrolled(f32),
+    Jumped(f32),
+    ShowPinned,
+}
+
+pub struct OpenChat {
+    pub id: String,
+    pub name: String,
+    pub is_group: bool,
+    pub messages: Vec<store::Message>,
+    pub has_older: bool,
+    pub(super) limit: u32,
+    /// row of the last message shown, None shows everything up to the newest
+    pub until: Option<i64>,
+    /// false while the newest message is out of sight, then nothing counts as read
+    pub sees_newest: bool,
+    // newest pin first
+    pub pinned: Vec<PinnedMessage>,
+    // counts the clicks on the bar of pinned messages
+    pub shown_pin: usize,
+    // none when no marks can be set
+    pub selection: Option<Selection>,
+    // none for one person, and until the server answered
+    pub group: Option<Group>,
+    /// the list has not moved to the found message yet, its position means nothing
+    pub(super) is_jumping: bool,
+}
+
+impl App {
+    pub(super) fn update_chat(&mut self, message: ChatMessage) -> Task<Message> {
+        match message {
+            ChatMessage::Open(id) => self.open(id),
+            ChatMessage::LoadOlder => self.load_older(),
+            ChatMessage::LoadNewer => self.load_newer(),
+            ChatMessage::ShowNewest => self.show_newest(),
+            ChatMessage::Scrolled(from_end) => self.notice_scroll(from_end),
+            ChatMessage::Jumped(from_end) => self.finish_jump(from_end),
+            ChatMessage::ShowPinned => self.show_pinned(),
+        }
+    }
+
+    pub(super) fn open(&mut self, id: String) -> Task<Message> {
+        if !self.switch_chat(&id) {
+            return operation::focus(COMPOSER);
+        }
+
+        Task::batch([
+            self.show_newest(),
+            self.load_open_group(),
+            operation::focus(COMPOSER),
+        ])
+    }
+
+    pub(super) fn show_newest(&mut self) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        // older messages are only worth keeping when nothing is missing after them
+        if chat.until.take().is_some() {
+            chat.limit = PAGE_SIZE;
+        }
+
+        chat.sees_newest = true;
+        chat.is_jumping = false;
+        self.reload();
+
+        // the list is anchored to the bottom, so its start is the newest message
+        let scroll_down = operation::snap_to(MESSAGE_LIST, scrollable::RelativeOffset::START);
+
+        Task::batch([scroll_down, self.mark_open_chat_read()])
+    }
+
+    pub(super) fn notice_scroll(&mut self, from_end: f32) -> Task<Message> {
+        let Some(chat) = &mut self.open_chat else {
+            return Task::none();
+        };
+
+        if chat.is_jumping {
+            return Task::none();
+        }
+
+        let saw_newest = chat.sees_newest;
+        chat.sees_newest = chat.until.is_none() && from_end < NEAR_END;
+
+        if saw_newest || !chat.sees_newest {
+            return Task::none();
+        }
+
+        self.mark_open_chat_read()
+    }
+
+    /// Returns false when nothing changed. The messages are there after a reload.
+    pub(super) fn switch_chat(&mut self, id: &str) -> bool {
+        // the stickers on screen would not ask for their pictures a second time
+        if self.open_chat.as_ref().is_some_and(|open| open.id == id) {
+            return false;
+        }
+
+        // the name follows with the messages, someone from a group can have no chat yet
+        self.open_chat = Some(OpenChat {
+            id: String::from(id),
+            name: String::new(),
+            is_group: id.ends_with("@g.us"),
+            messages: Vec::new(),
+            has_older: false,
+            limit: PAGE_SIZE,
+            until: None,
+            sees_newest: true,
+            pinned: Vec::new(),
+            shown_pin: 0,
+            selection: None,
+            group: None,
+            is_jumping: false,
+        });
+        self.layer = None;
+        self.viewer = None;
+        self.stickers.clear();
+        self.photos.clear();
+        self.panel = None;
+        self.found = None;
+        self.drafts.entry(id.to_string()).or_default();
+
+        true
+    }
+
+    pub(super) fn mark_open_chat_read(&self) -> Task<Message> {
+        let Some(chat) = &self.open_chat else {
+            return Task::none();
+        };
+
+        let Some(client) = &self.client else {
+            return Task::none();
+        };
+
+        let has_unread = self
+            .chats
+            .iter()
+            .any(|entry| entry.id == chat.id && entry.is_unread());
+
+        if !has_unread || !chat.sees_newest || !self.window_is_focused || !self.is_online() {
+            return Task::none();
+        }
+
+        let mark = whatsapp::mark_read(client.clone(), self.store.clone(), chat.id.clone());
+
+        Task::perform(mark, Message::Finished)
+    }
+
+    pub(super) fn reload_open_chat(&mut self) -> rusqlite::Result<()> {
+        let Some(open) = &mut self.open_chat else {
+            return Ok(());
+        };
+
+        // the chat moves to a new id once its phone number is known
+        let current_id = self.store.resolve(&open.id)?;
+
+        if current_id != open.id {
+            if let Some(draft) = self.drafts.remove(&open.id) {
+                self.drafts.insert(current_id.clone(), draft);
+            }
+
+            open.id = current_id;
+        }
+
+        open.name = self.store.chat_name(&open.id)?;
+        open.messages = self.store.messages(&open.id, open.limit, open.until)?;
+        open.has_older = open.messages.len() == open.limit as usize;
+
+        open.pinned = self.store.pinned_messages(&open.id)?;
+
+        if let Some(deletion) = &self.pending_deletion {
+            open.messages.retain(|message| !deletion.hides(&open.id, &message.id));
+        }
+
+        // nothing on screen can stop a sticker whose message is no longer in the list
+        let messages = &open.messages;
+        self.stickers
+            .retain(|id, _| messages.iter().any(|message| message.id == *id));
+        self.photos
+            .retain(|id, _| messages.iter().any(|message| message.id == *id));
+
+        Ok(())
+    }
+}

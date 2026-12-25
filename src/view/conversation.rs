@@ -14,8 +14,8 @@ use super::quote::quote;
 use super::selection::{self, selectable};
 use super::{bubble, pinned, style, time};
 use crate::app::{
-    App, COMPOSER, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction, OlderMessages, OpenChat, Purpose,
-    can_be_answered, is_chat_search,
+    App, COMPOSER, ChatMessage, DraftMessage, FOUND_MESSAGE, MESSAGE_LIST, Message, MessageAction,
+    OlderMessages, OpenChat, Purpose, SearchMessage, can_be_answered, is_chat_search,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -40,7 +40,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         messages = messages.push(newest_button());
     }
 
-    let background: Element<'_, Message> = match &app.wallpaper {
+    let background: Element<'_, Message> = match &app.appearance.wallpaper {
         Some(pattern) => wallpaper(pattern).into(),
         None => container(Space::new().width(Fill).height(Fill))
             .style(style::fill(|colors| colors.chat))
@@ -68,7 +68,7 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let search = button(icon(Icon::Search, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press(Message::ShowChatSearch);
+        .on_press(Message::Search(SearchMessage::ShowInChat));
 
     let line = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), names.spacing(1), search]
         .spacing(14)
@@ -114,7 +114,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     if let Some(label) = older_label {
         let load_older = button(text(label).size(13))
             .style(style::plain_button)
-            .on_press(Message::LoadOlder);
+            .on_press(Message::Chat(ChatMessage::LoadOlder));
 
         items.push((i64::MIN, container(load_older).center_x(Fill).into()));
     }
@@ -169,7 +169,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     if chat.until.is_some() {
         let load_newer = button(text("Load newer messages").size(13))
             .style(style::plain_button)
-            .on_press(Message::LoadNewer);
+            .on_press(Message::Chat(ChatMessage::LoadNewer));
 
         items.push((i64::MAX, container(load_newer).center_x(Fill).into()));
     }
@@ -189,7 +189,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .id(MESSAGE_LIST)
         .direction(style::scrollbar_of(2.0))
         .anchor_bottom()
-        .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
+        .on_scroll(|viewport| Message::Chat(ChatMessage::Scrolled(viewport.absolute_offset().y)))
         .width(Fill)
         .style(style::scrollbar)
         .into()
@@ -212,7 +212,7 @@ fn newest_button() -> Element<'static, Message> {
     let button = button(icon(Icon::Down, 24.0, |colors| colors.secondary))
         .padding(8)
         .style(style::floating_button)
-        .on_press(Message::ShowNewest);
+        .on_press(Message::Chat(ChatMessage::ShowNewest));
 
     container(button)
         .align_right(Fill)
@@ -243,12 +243,12 @@ fn composer(app: &App) -> Element<'_, Message> {
     let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press_maybe(online.then_some(Message::PickImage));
+        .on_press_maybe(online.then_some(Message::Draft(DraftMessage::PickImage)));
 
     let input = text_editor(&draft.content)
         .id(COMPOSER)
         .placeholder("Type a message")
-        .on_action(Message::Edit)
+        .on_action(|action| Message::Draft(DraftMessage::Change(action)))
         .key_binding(send_on_enter)
         .padding([10, 4])
         .size(15)
@@ -262,7 +262,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
             .padding(8)
             .style(style::accent_button)
-            .on_press_maybe(online.then_some(Message::Send));
+            .on_press_maybe(online.then_some(Message::Draft(DraftMessage::Send)));
 
         line = line.push(container(send).padding([2, 0]));
     }
@@ -299,7 +299,7 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
     let stop = button(icon(Icon::Close, 20.0, |colors| colors.secondary))
         .padding(8)
         .style(style::round_button)
-        .on_press(Message::StopAnswering);
+        .on_press(Message::Draft(DraftMessage::Stop));
 
     let line = row![container(content).width(Fill), stop]
         .spacing(8)
@@ -314,7 +314,7 @@ fn send_on_enter(press: KeyPress) -> Option<Binding<Message>> {
     let is_enter = press.key == Key::Named(key::Named::Enter);
 
     if is_focused && is_enter && !press.modifiers.shift() {
-        return Some(Binding::Custom(Message::Send));
+        return Some(Binding::Custom(Message::Draft(DraftMessage::Send)));
     }
 
     // not a letter for the message

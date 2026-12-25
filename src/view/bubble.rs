@@ -19,7 +19,7 @@ use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
 use super::{photo, sticker, time};
-use crate::app::{App, Message, OpenChat};
+use crate::app::{App, Message, OpenChat, SearchMessage};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
 
@@ -212,7 +212,7 @@ fn quote_button<'a>(chat: &OpenChat, shown_quote: &'a ShownQuote) -> Element<'a,
     button(content)
         .padding(padding::bottom(4))
         .style(style::bare_button)
-        .on_press(Message::OpenHit(chat.id.clone(), shown_quote.id.clone()))
+        .on_press(Message::Search(SearchMessage::OpenHit(chat.id.clone(), shown_quote.id.clone())))
         .into()
 }
 

@@ -4,7 +4,7 @@ use iced::{Center, Element, Fill};
 use super::avatar::avatar;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{App, Filter, Message};
+use crate::app::{App, AppearanceMessage, Filter, Message};
 
 pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
@@ -14,7 +14,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let switch_theme = button(icon(theme_icon, 24.0, |colors| colors.secondary))
         .padding(8)
         .style(style::round_button)
-        .on_press(Message::SwitchTheme);
+        .on_press(Message::Appearance(AppearanceMessage::Switch));
 
     let own_picture = app
         .own_id

@@ -68,7 +68,7 @@ impl App {
 
         let place = PhotoPlace::Bubble {
             size: message.media_size,
-            scale: self.scale,
+            scale: self.appearance.scale,
             // the time lies on the photo when there are no words below it
             is_shaded: message.text.is_empty(),
         };
@@ -191,6 +191,7 @@ async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::ChatMessage;
     use crate::store::{Kind, Media, NewMessage, Store};
     use crate::whatsapp::Update;
     use std::path::Path;
@@ -215,7 +216,7 @@ mod tests {
         store.add_message(&photo).expect("failed to add");
 
         let mut app = App::new(Arc::new(store)).0;
-        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        let _ = app.update(Message::Chat(ChatMessage::Open(FRIEND.into())));
         let _ = app.update(Message::Photo("photo".into(), PhotoMessage::Show));
 
         app

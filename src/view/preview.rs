@@ -1,7 +1,9 @@
 //! Draws the app without a window, with made-up chats. To look at the result:
 //! `WA_ICED_SHOTS=/some/folder cargo test preview -- --ignored`
 
-use std::path::{Path, PathBuf};
+mod made_up;
+
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::advanced::renderer::{Headless, Style};
@@ -10,16 +12,18 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Renderer as _, layout, mouse};
 use iced::theme::Mode;
 use iced::{Pixels, Point, Rectangle, Renderer, Size, window};
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 
+use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, Avatar, Connection, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage,
-    PhotoState, Screen, ScrollToFound, SelectionMessage, Sticker, ViewerMessage, Zoom,
+    App, AppearanceMessage, Avatar, ChatMessage, Connection, Dialog, DraftMessage, Filter,
+    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
+    ScrollToFound, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom,
 };
 use crate::picture::{self, PhotoPlace};
-use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
+use crate::store::{Kind, Status, Store};
 use crate::whatsapp::{Group, Member, StopReason, Update};
 
 const SCALE: f32 = 1.25;
@@ -29,232 +33,6 @@ struct Preview {
     folder: PathBuf,
     store: Arc<Store>,
     app: App,
-}
-
-fn draw_picture(path: &Path, width: u32, height: u32) {
-    let picture = RgbaImage::from_fn(width, height, |x, y| {
-        let red = (x * 255 / width) as u8;
-        let blue = (y * 255 / height) as u8;
-
-        Rgba([red, 140, blue, 255])
-    });
-
-    picture.save(path).unwrap();
-}
-
-fn round_sticker() -> Vec<u8> {
-    let picture = RgbaImage::from_fn(512, 512, |x, y| {
-        let distance = (x as f32 - 256.0).hypot(y as f32 - 256.0);
-
-        if distance < 230.0 {
-            Rgba([255, 200, 60, 255])
-        } else {
-            Rgba([0, 0, 0, 0])
-        }
-    });
-
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    picture
-        .write_to(&mut bytes, image::ImageFormat::WebP)
-        .unwrap();
-
-    bytes.into_inner()
-}
-
-struct Line<'a> {
-    chat: &'a str,
-    sender: &'a str,
-    text: &'a str,
-    /// minutes before now
-    age: i64,
-    status: Status,
-    kind: Kind,
-}
-
-fn add(store: &Store, id: &str, line: Line<'_>) {
-    let has_file = matches!(
-        line.kind,
-        Kind::Photo | Kind::Sticker | Kind::LottieSticker
-    );
-
-    store
-        .add_message(&NewMessage {
-            chat: line.chat.into(),
-            id: id.into(),
-            sender: line.sender.into(),
-            from_me: line.sender == "me",
-            text: line.text.into(),
-            sent_at: chrono::Utc::now().timestamp() - line.age * 60,
-            status: line.status,
-            kind: line.kind,
-            media: has_file.then(|| Media {
-                proto: (!id.starts_with("lost")).then(|| vec![1]),
-                width: Some(1200),
-                height: Some(800),
-            }),
-            ..NewMessage::default()
-        })
-        .unwrap();
-}
-
-fn seen(read_at: Option<i64>) -> Seen {
-    Seen {
-        delivered_at: Some(1_700_000_000),
-        read_at,
-        played_at: None,
-    }
-}
-
-// a short one with a long quote, and the other way round
-fn add_answers(store: &Store, chat: &str, sender: &str) {
-    let answers = [
-        ("a1", ME, "Yes", "g04", "A longer message that wraps over more than one line, so the time has to find its place\nsecond line\nthird\nfourth"),
-        ("a2", sender, "This is a longer answer to a short message, it wraps too when the bubble is full", "g03", "Me"),
-    ];
-
-    for (id, sender, text, quote_id, quote_text) in answers {
-        store
-            .add_message(&NewMessage {
-                chat: chat.into(),
-                id: id.into(),
-                sender: sender.into(),
-                from_me: sender == ME,
-                text: text.into(),
-                sent_at: chrono::Utc::now().timestamp() - 40,
-                quote: Some(Quote {
-                    id: quote_id.into(),
-                    sender: "2@s.whatsapp.net".into(),
-                    text: quote_text.into(),
-                }),
-                ..NewMessage::default()
-            })
-            .unwrap();
-    }
-}
-
-fn made_up_store(folder: &Path) -> Arc<Store> {
-    use Kind::{LottieSticker, Photo, Sticker, Text, Unsupported, ViewOnce, Waiting};
-    use Status::{Delivered, Failed, Read, Sending, Sent};
-
-    const GROUP: &str = "100@g.us";
-    const ANA: &str = "1@s.whatsapp.net";
-    const BIMA: &str = "2@s.whatsapp.net";
-    const DAY: i64 = 24 * 60;
-
-    let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
-
-    store.set_chat_name(GROUP, "Weekend climbing trip planning group with a very long name").unwrap();
-    store.set_chat_name("101@g.us", "Book club").unwrap();
-    store.set_full_name(ANA, "Ana Example").unwrap();
-    store.set_push_name(BIMA, "Bima").unwrap();
-    store.set_full_name("3@s.whatsapp.net", "Citra Sample").unwrap();
-    store.set_full_name("4@s.whatsapp.net", "Dewi Placeholder").unwrap();
-    store.set_full_name("5@s.whatsapp.net", "مثال طويل لاسم شخص لا يتسع له المكان هنا أبدا").unwrap();
-    store.set_unread(GROUP, 3).unwrap();
-    store.set_unread("3@s.whatsapp.net", 128).unwrap();
-
-    let long = "A longer message that wraps over more than one line, so the time has to find its \
-                place at the end of the last line and never on top of a word.";
-    let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
-
-    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 37] = [
-        ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
-        ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
-        ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
-        ("g04", GROUP, BIMA, long, DAY + 40, Sent, Text),
-        ("g05", GROUP, BIMA, link, DAY + 39, Sent, Text),
-        ("photo", GROUP, "me", "", DAY + 20, Read, Photo),
-        ("captioned", GROUP, ANA, "The wall from last time, it has a caption that is wider than the photo above it", DAY + 10, Sent, Photo),
-        ("g06", GROUP, "me", "One\nTwo\nThree", 90, Delivered, Text),
-        ("round", GROUP, "me", "", 80, Read, Sticker),
-        ("lottie", GROUP, BIMA, "", 70, Sent, LottieSticker),
-        ("lost", GROUP, BIMA, "", 60, Sent, Sticker),
-        ("g07", GROUP, ANA, "ok", 50, Sent, Text),
-        ("g08", GROUP, ANA, "مرحبا، هل أنت قادم يوم السبت معنا إلى الجبل؟", 49, Sent, Text),
-        ("g09", GROUP, "me", "ok", 30, Read, Text),
-        ("g10", GROUP, "me", "See you there 👋", 29, Delivered, Text),
-        ("g11", GROUP, "me", "On my way", 28, Sent, Text),
-        ("g12", GROUP, "me", "Just now", 1, Sending, Text),
-        ("g13", GROUP, "me", "This one did not arrive", 1, Failed, Text),
-        ("once", GROUP, ANA, "", 27, Sent, ViewOnce),
-        ("unsupported", GROUP, ANA, "", 26, Sent, Unsupported),
-        ("waiting", GROUP, BIMA, "", 25, Sent, Waiting),
-        ("gone", GROUP, ANA, "x", 1, Sent, Text),
-        ("p1", ANA, ANA, "I packed the blue tent", DAY, Sent, Text),
-        ("p2", BIMA, "me", "Bring two ropes please", DAY + 5, Read, Text),
-        ("lost-photo", BIMA, BIMA, "", DAY + 10, Sent, Photo),
-        ("loading", BIMA, BIMA, "", DAY + 9, Sent, Photo),
-        ("too-big", BIMA, "me", "", DAY + 8, Read, Photo),
-        ("failed", BIMA, BIMA, "With words", DAY + 7, Sent, Photo),
-        ("failed-sticker", BIMA, BIMA, "", DAY + 6, Sent, Sticker),
-        ("p3", "3@s.whatsapp.net", "3@s.whatsapp.net", long, 2, Sent, Text),
-        ("p4", "4@s.whatsapp.net", "4@s.whatsapp.net", "", 2 * DAY, Sent, Sticker),
-        ("p5", "5@s.whatsapp.net", "me", "", 3 * DAY, Delivered, Photo),
-        ("p6", "101@g.us", BIMA, "Chapter 4", 4 * DAY, Sent, Text),
-        ("p7", "6@s.whatsapp.net", "6@s.whatsapp.net", "x", 9 * DAY, Sent, Text),
-        ("p8", "7@s.whatsapp.net", "me", "hello", 20 * DAY, Sent, Text),
-        ("p9", "102@g.us", BIMA, "Old plans", 40 * DAY, Sent, Text),
-        ("p10", "8@s.whatsapp.net", "8@s.whatsapp.net", "", 5 * DAY, Sent, ViewOnce),
-    ];
-
-    for (id, chat, sender, text, age, status, kind) in lines {
-        let line = Line {
-            chat,
-            sender,
-            text,
-            age,
-            status,
-            kind,
-        };
-
-        add(&store, id, line);
-    }
-
-    store.delete_message(GROUP, "gone", ANA, false).unwrap();
-    store
-        .delete_message("6@s.whatsapp.net", "p7", "6@s.whatsapp.net", false)
-        .unwrap();
-
-    draw_picture(&folder.join("made-up-photo.png"), 1200, 800);
-
-    // deleting a message removes its file, so each has its own
-    for id in ["photo", "captioned"] {
-        let photo = folder.join(format!("{id}.png"));
-
-        draw_picture(&photo, 1200, 800);
-        store.set_media_path(GROUP, id, &photo).unwrap();
-    }
-
-    for (message, sender, emoji) in [
-        ("g04", ANA, "👍"),
-        ("g06", ANA, "🎉"),
-        ("g06", BIMA, "🎉"),
-        ("g06", "me", "👋"),
-        ("photo", ANA, "👍"),
-        ("round", BIMA, "🎉"),
-    ] {
-        store.set_reaction(GROUP, message, sender, emoji).unwrap();
-    }
-
-    store.edit_message(GROUP, "g09", "me", true, "ok, see you").unwrap();
-    store.edit_message(GROUP, "g07", ANA, false, "ok then").unwrap();
-    store.set_starred(GROUP, "g07", true).unwrap();
-    store.set_starred(GROUP, "g09", true).unwrap();
-
-    store.set_pinned_until(GROUP, "g04", i64::MAX).unwrap();
-    store.set_pinned_until(GROUP, "g09", i64::MAX - 1).unwrap();
-    store.add_receipt(GROUP, "g10", ANA, seen(Some(1_700_000_000))).unwrap();
-    store.add_receipt(GROUP, "g10", BIMA, seen(None)).unwrap();
-    add_answers(&store, GROUP, ANA);
-
-    store.set_chat_name("102@g.us", "Last year").unwrap();
-    store.set_archived("102@g.us", true).unwrap();
-    store.set_marked_unread("102@g.us", true).unwrap();
-    store.set_pinned(ANA, 1).unwrap();
-    store.set_marked_unread(BIMA, true).unwrap();
-    store.set_mentions(GROUP, 1).unwrap();
-
-    store
 }
 
 fn new_renderer() -> Renderer {
@@ -269,7 +47,7 @@ impl Preview {
         drop(task);
 
         let mut preview = Self { folder, store, app };
-        preview.send(Message::Rescaled(SCALE));
+        preview.send(Message::Appearance(AppearanceMessage::Rescaled(SCALE)));
 
         preview
     }
@@ -277,7 +55,7 @@ impl Preview {
     /// Follows the theme and the open chat, the app does this on other threads.
     fn load_pictures(&mut self) {
         let pattern = Pattern::draw(self.app.is_dark(), SCALE);
-        self.send(Message::WallpaperDrawn(pattern));
+        self.send(Message::Appearance(AppearanceMessage::Drawn(pattern)));
 
         for id in ["photo", "captioned"] {
             let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
@@ -326,7 +104,7 @@ impl Preview {
     }
 
     fn open(&mut self, chat: &str) {
-        self.send(Message::OpenChat(chat.into()));
+        self.send(Message::Chat(ChatMessage::Open(chat.into())));
 
         let photo = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
         let picture = picture::decode_avatar(&photo).unwrap();
@@ -421,7 +199,7 @@ impl Preview {
         self.save(&format!("{name}-reply"), WIDE);
         self.act("g11", MessageAction::Edit);
         self.save(&format!("{name}-edit"), WIDE);
-        self.send(Message::StopAnswering);
+        self.send(Message::Draft(DraftMessage::Stop));
 
         self.act("g10", MessageAction::Info);
         self.save(&format!("{name}-info"), WIDE);
@@ -438,16 +216,16 @@ impl Preview {
     fn search(&mut self, chat: Option<&str>, text: &str) {
         let hits = self.store.search(text, chat, 50).unwrap();
         let typed = match chat {
-            Some(_) => Message::SearchChat(text.into()),
-            None => Message::Search(text.into()),
+            Some(_) => Message::Search(SearchMessage::InChat(text.into())),
+            None => Message::Search(SearchMessage::All(text.into())),
         };
 
         self.send(typed);
-        self.send(Message::SearchDone(
+        self.send(Message::Search(SearchMessage::Done(
             chat.map(str::to_string),
             text.into(),
             Ok(hits),
-        ));
+        )));
     }
 
     fn send(&mut self, message: Message) {
@@ -578,7 +356,7 @@ fn messages_can_change_their_shape() {
     for id in ["g01", "photo", "captioned", "round", "g07"] {
         let sender = if id == "g01" || id == "g07" { "1@s.whatsapp.net" } else { "me" };
         preview.store.delete_message("100@g.us", id, sender, false).unwrap();
-        preview.send(Message::OpenChat("100@g.us".into()));
+        preview.send(Message::Chat(ChatMessage::Open("100@g.us".into())));
         preview.lay_out(&mut tree, &renderer);
     }
 
@@ -596,7 +374,7 @@ fn messages_can_change_their_shape() {
         Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN),
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),
-        Message::StopAnswering,
+        Message::Draft(DraftMessage::Stop),
         Message::Act("g10".into(), MessageAction::Info),
         Message::HidePanel,
         Message::Viewer(ViewerMessage::Open("photo".into())),
@@ -650,7 +428,7 @@ fn preview() {
     let mut preview = Preview::new(folder);
 
     for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
-        preview.send(Message::SystemTheme(mode));
+        preview.send(Message::Appearance(AppearanceMessage::System(mode)));
         preview.app.open_chat = None;
         preview.save(&format!("{name}-empty"), WIDE);
 
@@ -671,17 +449,17 @@ fn preview() {
         preview.send(Message::ShowAllChats);
 
         preview.search(None, "ok");
-        preview.send(Message::ShowChatSearch);
+        preview.send(Message::Search(SearchMessage::ShowInChat));
         preview.save(&format!("{name}-search"), WIDE);
         preview.search(Some("100@g.us"), "the");
-        preview.send(Message::OpenHit("100@g.us".into(), "g04".into()));
+        preview.send(Message::Search(SearchMessage::OpenHit("100@g.us".into(), "g04".into())));
         preview.save(&format!("{name}-found"), WIDE);
         preview.save(&format!("{name}-narrow"), Size::new(860.0, 700.0));
         preview.search(None, "zzz");
         preview.save(&format!("{name}-nothing"), WIDE);
         preview.send(Message::Escape);
         preview.send(Message::Escape);
-        preview.send(Message::HideTint("g04".into()));
+        preview.send(Message::Search(SearchMessage::HideTint("g04".into())));
 
         preview.send(Message::Finished(Err("Not sent: no connection".into())));
         preview.save(&format!("{name}-toast"), WIDE);

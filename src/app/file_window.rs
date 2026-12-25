@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use rfd::{AsyncFileDialog, FileHandle};
 
-use super::Message;
+use super::{DraftMessage, Message};
 
 // nobody closes a window that fast, so it never opened
 const FASTEST_PERSON: Duration = Duration::from_millis(250);
@@ -16,7 +16,7 @@ pub fn pick_image() -> Task<Message> {
 
     Task::future(async {
         match wait_for_choice(window).await {
-            Ok(Some(path)) => Message::ImagePicked(path),
+            Ok(Some(path)) => Message::Draft(DraftMessage::ImagePicked(path)),
             Ok(None) => Message::Nothing,
             Err(problem) => Message::Toast(problem),
         }

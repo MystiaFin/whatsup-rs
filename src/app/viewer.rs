@@ -270,7 +270,7 @@ impl App {
             return Task::none();
         }
 
-        let side = (THUMBNAIL_SIDE * self.scale).round() as u32;
+        let side = (THUMBNAIL_SIDE * self.appearance.scale).round() as u32;
         let decode = async move {
             tokio::task::spawn_blocking(move || decode_thumbnails(requests, side)).await
         };
@@ -310,6 +310,7 @@ fn read_file(request: &MediaRequest) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::ChatMessage;
     use crate::store::{Kind, Media, NewMessage, Store};
     use std::path::Path;
     use std::sync::Arc;
@@ -339,7 +340,7 @@ mod tests {
         }
 
         let mut app = App::new(Arc::new(store)).0;
-        let _ = app.update(Message::OpenChat(FRIEND.into()));
+        let _ = app.update(Message::Chat(ChatMessage::Open(FRIEND.into())));
 
         app
     }

@@ -7,7 +7,7 @@ use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::{search, style, time};
-use crate::app::{App, Connection, Filter, Message, SEARCH};
+use crate::app::{App, ChatMessage, Connection, Filter, Message, SEARCH, SearchMessage};
 use crate::store::{Chat, Kind, LastMessage};
 use crate::whatsapp;
 
@@ -30,7 +30,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         SEARCH,
         &app.search.text,
         Message::Focus(SEARCH),
-        Message::Search,
+        |text| Message::Search(SearchMessage::All(text)),
     );
     let field = container(field).padding([0, 20]);
     let content = if app.filter == Filter::Archived {
@@ -275,7 +275,7 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         .spacing(16)
         .align_y(Center);
 
-    list_row(content, is_open, Message::OpenChat(chat.id.clone()))
+    list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())))
 }
 
 pub fn list_row<'a>(

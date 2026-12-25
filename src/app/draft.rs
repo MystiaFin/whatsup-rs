@@ -1,8 +1,20 @@
+use std::path::PathBuf;
+
 use iced::Task;
 use iced::widget::{operation, text_editor};
 
-use super::{App, COMPOSER, Message};
+use super::{App, COMPOSER, Message, file_window};
 use crate::whatsapp::{self, MessagePlace, TextToSend};
+
+#[derive(Debug, Clone)]
+pub enum DraftMessage {
+    Change(text_editor::Action),
+    // no answer and no edit any more
+    Stop,
+    Send,
+    PickImage,
+    ImagePicked(PathBuf),
+}
 
 // what is being written in one chat
 #[derive(Default)]
@@ -42,6 +54,20 @@ impl Draft {
 }
 
 impl App {
+    pub(super) fn update_draft(&mut self, message: DraftMessage) -> Task<Message> {
+        match message {
+            DraftMessage::Change(action) => self.change_draft(action),
+            DraftMessage::Stop => {
+                self.stop_answering();
+            }
+            DraftMessage::Send => return self.send_draft(),
+            DraftMessage::PickImage => return file_window::pick_image(),
+            DraftMessage::ImagePicked(path) => return self.send_picture(path),
+        }
+
+        Task::none()
+    }
+
     pub fn draft(&self) -> Option<&Draft> {
         let chat = self.open_chat.as_ref()?;
 
@@ -54,7 +80,7 @@ impl App {
         self.drafts.get_mut(&chat.id)
     }
 
-    pub(super) fn change_draft(&mut self, action: text_editor::Action) {
+    fn change_draft(&mut self, action: text_editor::Action) {
         if let Some(draft) = self.draft_mut() {
             draft.content.perform(action);
         }
@@ -100,7 +126,7 @@ impl App {
         true
     }
 
-    pub(super) fn send_draft(&mut self) -> Task<Message> {
+    fn send_draft(&mut self) -> Task<Message> {
         if !self.is_online() {
             self.show_toast("You are offline, the message was not sent.");
 
@@ -144,5 +170,40 @@ impl App {
         let send = whatsapp::send_text(client, self.store.clone(), outgoing);
 
         self.start_send(send)
+    }
+
+    fn send_picture(&mut self, path: PathBuf) -> Task<Message> {
+        let (Some(chat), Some(client)) = (&self.open_chat, &self.client) else {
+            return Task::none();
+        };
+
+        let send = whatsapp::send_image(
+            client.clone(),
+            self.store.clone(),
+            chat.id.clone(),
+            path,
+        );
+
+        self.start_send(send)
+    }
+
+    fn start_send(
+        &mut self,
+        send: impl Future<Output = Result<(), String>> + Send + 'static,
+    ) -> Task<Message> {
+        let show_pending = async {
+            // the send stores its bubble first, give it a moment before reloading
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+
+            Ok(())
+        };
+
+        Task::batch([
+            self.show_newest(),
+            Task::perform(send, |result| {
+                Message::Finished(result.map_err(|error| format!("Not sent: {error}")))
+            }),
+            Task::perform(show_pending, Message::Finished),
+        ])
     }
 }

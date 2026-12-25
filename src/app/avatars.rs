@@ -17,9 +17,26 @@ pub enum Avatar {
     Ready(Handle),
 }
 
+#[derive(Debug, Clone)]
+pub enum AvatarMessage {
+    Show,
+    Loaded(CachedAvatar),
+    Fetched(Result<FetchedAvatar, String>),
+    Retry,
+}
+
 impl App {
+    pub(super) fn update_avatar(&mut self, id: String, message: AvatarMessage) -> Task<Message> {
+        match message {
+            AvatarMessage::Show => self.show_avatar(id),
+            AvatarMessage::Loaded(cached) => self.finish_avatar_load(id, cached),
+            AvatarMessage::Fetched(result) => self.finish_avatar_fetch(id, result),
+            AvatarMessage::Retry => self.retry_avatar(id),
+        }
+    }
+
     /// Asked once per person, when the picture scrolls into view.
-    pub(super) fn show_avatar(&mut self, id: String) -> Task<Message> {
+    fn show_avatar(&mut self, id: String) -> Task<Message> {
         if self.avatars.contains_key(&id) {
             return Task::none();
         }
@@ -28,10 +45,12 @@ impl App {
 
         let load = whatsapp::load_avatar(self.store.clone(), id.clone());
 
-        Task::perform(load, move |cached| Message::AvatarLoaded(id.clone(), cached))
+        Task::perform(load, move |cached| {
+            Message::Avatar(id.clone(), AvatarMessage::Loaded(cached))
+        })
     }
 
-    pub(super) fn finish_avatar_load(&mut self, id: String, cached: CachedAvatar) -> Task<Message> {
+    fn finish_avatar_load(&mut self, id: String, cached: CachedAvatar) -> Task<Message> {
         if !self.avatars.contains_key(&id) {
             return Task::none();
         }
@@ -66,11 +85,11 @@ impl App {
         let fetch = whatsapp::fetch_avatar(client.clone(), self.store.clone(), id.clone());
 
         Task::perform(fetch, move |result| {
-            Message::AvatarFetched(id.clone(), result)
+            Message::Avatar(id.clone(), AvatarMessage::Fetched(result))
         })
     }
 
-    pub(super) fn finish_avatar_fetch(
+    fn finish_avatar_fetch(
         &mut self,
         id: String,
         result: Result<FetchedAvatar, String>,
@@ -94,7 +113,7 @@ impl App {
 
                 let pause = async { tokio::time::sleep(RETRY_PAUSE).await };
 
-                return Task::perform(pause, move |()| Message::RetryAvatar(id.clone()));
+                return Task::perform(pause, move |()| Message::Avatar(id.clone(), AvatarMessage::Retry));
             }
         }
 
@@ -102,7 +121,7 @@ impl App {
     }
 
     /// Does nothing when a new connection was faster.
-    pub(super) fn retry_avatar(&mut self, id: String) -> Task<Message> {
+    fn retry_avatar(&mut self, id: String) -> Task<Message> {
         if !self.waiting_avatars.remove(&id) {
             return Task::none();
         }
@@ -163,11 +182,11 @@ mod tests {
         assert_eq!(store.avatar(&id).unwrap(), None);
 
         // still offline, so the next try waits for the connection again
-        let _ = app.update(Message::RetryAvatar(id.clone()));
+        let _ = app.update(Message::Avatar(id.clone(), AvatarMessage::Retry));
         assert!(app.waiting_avatars.contains(&id));
 
         app.waiting_avatars.clear();
-        let _ = app.update(Message::RetryAvatar(id.clone()));
+        let _ = app.update(Message::Avatar(id.clone(), AvatarMessage::Retry));
         assert!(app.waiting_avatars.is_empty());
 
         // the answer for an account that is gone

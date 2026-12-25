@@ -6,7 +6,7 @@ use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::sidebar::list_row;
 use super::{style, time};
-use crate::app::{App, CHAT_SEARCH, Message, OpenChat, Search};
+use crate::app::{App, CHAT_SEARCH, Message, OpenChat, Search, SearchMessage};
 use crate::store::Hit;
 
 const HEADER_HEIGHT: f32 = 64.0;
@@ -68,8 +68,8 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
     let field = field(
         CHAT_SEARCH,
         &search.text,
-        Message::ShowChatSearch,
-        Message::SearchChat,
+        Message::Search(SearchMessage::ShowInChat),
+        |text| Message::Search(SearchMessage::InChat(text)),
     );
     let field = container(field).padding([0, 20]);
 
@@ -141,7 +141,7 @@ pub fn hit_row<'a>(app: &'a App, hit: &'a Hit, wanted: &str) -> Element<'a, Mess
 }
 
 fn open(hit: &Hit) -> Message {
-    Message::OpenHit(hit.chat.clone(), hit.id.clone())
+    Message::Search(SearchMessage::OpenHit(hit.chat.clone(), hit.id.clone()))
 }
 
 fn summary(hit: &Hit, wanted: &str, is_group: bool) -> String {

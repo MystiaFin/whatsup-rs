@@ -1,6 +1,16 @@
+mod buttons;
+mod fields;
 mod layers;
 mod quote;
 
+pub use buttons::{
+    accent_button, bare_button, chat_row, chip, floating_button, photo_button, plain_button,
+    rail_button, round_button,
+};
+pub use fields::{
+    composer, composer_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
+    search_input,
+};
 pub use layers::{
     check_mark, danger_button, dimmed, emoji_button, menu_entry, outlined_button, pill_button,
     pinned_bar, popup, thumbnail, toast, toast_button,
@@ -10,8 +20,8 @@ pub use quote::{quote_bar, quote_box};
 use iced::border::{self, Radius};
 use iced::font::{Font, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, qr_code, scrollable, svg, text, text_editor, text_input};
-use iced::{Background, Border, Color, Shadow, Theme, Vector, color};
+use iced::widget::{container, qr_code, svg, text};
+use iced::{Border, Color, Theme, color};
 
 /// what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
 pub const FONT: Font = Font::with_name("Roboto");
@@ -361,239 +371,6 @@ pub fn photo_box(theme: &Theme) -> container::Style {
         .border(border::rounded(6))
 }
 
-// lies on a photo, so it is the same in both themes
-pub fn photo_button(_theme: &Theme, status: button::Status) -> button::Style {
-    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let strength = if is_lit { 0.75 } else { 0.6 };
-
-    button::Style {
-        background: Some(Background::Color(Color::BLACK.scale_alpha(strength))),
-        text_color: PHOTO_TEXT,
-        border: border::rounded(ROUND),
-        ..button::Style::default()
-    }
-}
-
 pub fn photo_text(_colors: &Colors) -> Color {
     PHOTO_TEXT
-}
-
-pub fn chat_row(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |theme, status| {
-        let colors = colors(theme);
-
-        let background = match status {
-            _ if is_open => Some(colors.row_open),
-            button::Status::Hovered | button::Status::Pressed => Some(colors.row_hover),
-            _ => None,
-        };
-
-        button::Style {
-            background: background.map(Background::Color),
-            text_color: colors.text,
-            border: border::rounded(12),
-            ..button::Style::default()
-        }
-    }
-}
-
-pub fn chip(is_active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |theme, status| {
-        let colors = colors(theme);
-        let shape = border::rounded(ROUND);
-
-        if is_active {
-            return button::Style {
-                background: Some(Background::Color(colors.chip_active)),
-                text_color: colors.chip_active_text,
-                border: shape,
-                ..button::Style::default()
-            };
-        }
-
-        let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
-
-        button::Style {
-            background: is_lit.then_some(Background::Color(colors.row_hover)),
-            text_color: colors.secondary,
-            border: shape.color(colors.chip_line).width(1),
-            ..button::Style::default()
-        }
-    }
-}
-
-/// The part of the app that is open.
-pub fn rail_button(theme: &Theme, _status: button::Status) -> button::Style {
-    button::Style {
-        background: Some(Background::Color(colors(theme).rail_active)),
-        border: border::rounded(ROUND),
-        ..button::Style::default()
-    }
-}
-
-/// A word that can be clicked.
-pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
-    let colors = colors(theme);
-
-    let text_color = match status {
-        button::Status::Hovered | button::Status::Pressed => colors.text,
-        button::Status::Active => colors.accent,
-        button::Status::Disabled => colors.secondary.scale_alpha(0.6),
-    };
-
-    button::Style {
-        text_color,
-        ..button::Style::default()
-    }
-}
-
-/// Used around photos, where any background would show as a frame.
-pub fn bare_button(theme: &Theme, _status: button::Status) -> button::Style {
-    button::Style {
-        text_color: colors(theme).text,
-        ..button::Style::default()
-    }
-}
-
-/// An icon that lights up in a circle.
-pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
-    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let light = colors(theme).text.scale_alpha(0.1);
-
-    button::Style {
-        background: is_lit.then_some(Background::Color(light)),
-        border: border::rounded(ROUND),
-        ..button::Style::default()
-    }
-}
-
-pub fn floating_button(theme: &Theme, status: button::Status) -> button::Style {
-    let colors = colors(theme);
-
-    let background = match status {
-        button::Status::Hovered | button::Status::Pressed => colors.row_hover,
-        _ => colors.composer,
-    };
-
-    button::Style {
-        background: Some(Background::Color(background)),
-        border: border::rounded(ROUND),
-        shadow: Shadow {
-            color: colors.shadow,
-            offset: Vector::new(0.0, 1.0),
-            blur_radius: 2.0,
-        },
-        ..button::Style::default()
-    }
-}
-
-pub fn accent_button(theme: &Theme, status: button::Status) -> button::Style {
-    let colors = colors(theme);
-
-    let strength = match status {
-        button::Status::Active => 1.0,
-        button::Status::Hovered | button::Status::Pressed => 0.85,
-        button::Status::Disabled => 0.35,
-    };
-
-    button::Style {
-        background: Some(Background::Color(colors.accent.scale_alpha(strength))),
-        text_color: colors.on_accent,
-        border: border::rounded(ROUND),
-        ..button::Style::default()
-    }
-}
-
-pub fn search_field(theme: &Theme) -> container::Style {
-    container::Style::default()
-        .background(colors(theme).field)
-        .border(border::rounded(ROUND))
-}
-
-/// Has the colour of the field around it, a see-through one is slower to draw.
-pub fn search_input(theme: &Theme, _status: text_input::Status) -> text_input::Style {
-    let colors = colors(theme);
-
-    text_input::Style {
-        background: Background::Color(colors.field),
-        border: Border::default(),
-        icon: colors.secondary,
-        placeholder: colors.secondary,
-        value: colors.text,
-        selection: colors.accent.scale_alpha(0.4),
-    }
-}
-
-pub fn composer(theme: &Theme) -> container::Style {
-    container::Style::default()
-        .background(colors(theme).composer)
-        .border(border::rounded(26))
-}
-
-pub fn composer_input(theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
-    let colors = colors(theme);
-
-    text_editor::Style {
-        background: Background::Color(colors.composer),
-        border: Border::default(),
-        placeholder: colors.secondary,
-        value: colors.text,
-        selection: colors.accent.scale_alpha(0.4),
-    }
-}
-
-/// The margin makes a thin one easier to grab.
-pub fn scrollbar_of(width: f32) -> scrollable::Direction {
-    let bar = scrollable::Scrollbar::new()
-        .width(width)
-        .scroller_width(width)
-        .margin(1);
-
-    scrollable::Direction::Vertical(bar)
-}
-
-pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
-    let colors = colors(theme);
-
-    let is_used = matches!(
-        status,
-        scrollable::Status::Hovered {
-            is_vertical_scrollbar_hovered: true,
-            ..
-        } | scrollable::Status::Dragged { .. }
-    );
-
-    let thumb = if is_used {
-        colors.secondary
-    } else {
-        colors.scrollbar
-    };
-
-    scrollbar_in(thumb, theme, status)
-}
-
-/// Out of the way until the mouse is over the list.
-pub fn hidden_scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
-    if matches!(status, scrollable::Status::Active { .. }) {
-        return scrollbar_in(Color::TRANSPARENT, theme, status);
-    }
-
-    scrollbar(theme, status)
-}
-
-fn scrollbar_in(thumb: Color, theme: &Theme, status: scrollable::Status) -> scrollable::Style {
-    let rail = scrollable::Rail {
-        background: None,
-        border: Border::default(),
-        scroller: scrollable::Scroller {
-            background: Background::Color(thumb),
-            border: border::rounded(3),
-        },
-    };
-
-    scrollable::Style {
-        vertical_rail: rail,
-        horizontal_rail: rail,
-        ..scrollable::default(theme, status)
-    }
 }
