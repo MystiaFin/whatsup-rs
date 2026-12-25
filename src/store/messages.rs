@@ -1,9 +1,12 @@
-use std::path::{Path, PathBuf};
+mod add;
+mod change;
+
+use std::path::PathBuf;
 
 use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
-use super::contacts::{choose_name, resolve_id};
+use super::contacts::choose_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -135,68 +138,6 @@ pub struct MediaSource {
 }
 
 impl Store {
-    /// Returns false when the message was already stored.
-    pub fn add_message(&self, message: &NewMessage) -> Result<bool> {
-        let connection = self.lock();
-        let chat = resolve_id(&connection, &message.chat)?;
-
-        let media = message.media.as_ref();
-        let kind = media.map_or(Kind::Text, |media| media.kind);
-        let proto = media.and_then(|media| media.proto.as_ref());
-        let width = media.and_then(|media| media.width);
-        let height = media.and_then(|media| media.height);
-
-        // the image columns are older than the other kinds, they hold the file of any kind
-        let added = connection.execute(
-            "INSERT OR IGNORE INTO messages
-                 (chat, id, address, sender, from_me, text, sent_at, status,
-                  image, kind, media_width, media_height)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-            params![
-                chat,
-                message.id,
-                message.chat,
-                message.sender,
-                message.from_me,
-                message.text,
-                message.sent_at,
-                message.status.to_number(),
-                proto,
-                kind.to_number(),
-                width,
-                height,
-            ],
-        )?;
-
-        let is_sticker = matches!(kind, Kind::Sticker | Kind::LottieSticker);
-
-        if added == 0 && is_sticker && proto.is_some() {
-            let sender = resolve_id(&connection, &message.sender)?;
-
-            // earlier versions threw the sticker keys away, history can bring them back
-            connection.execute(
-                "UPDATE messages
-                 SET kind = ?5, image = ?6, media_width = ?7, media_height = ?8, text = ?9
-                 WHERE chat = ?1 AND id = ?2 AND from_me = ?4 AND kind = 2 AND image IS NULL
-                   AND (from_me = 1 OR ?3 = COALESCE(
-                       (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
-                params![
-                    chat,
-                    message.id,
-                    sender,
-                    message.from_me,
-                    kind.to_number(),
-                    proto,
-                    width,
-                    height,
-                    message.text,
-                ],
-            )?;
-        }
-
-        Ok(added > 0)
-    }
-
     /// The newest `limit` messages, oldest first. With a row they end there instead.
     pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
         let connection = self.lock();
@@ -296,113 +237,5 @@ impl Store {
         })?;
 
         rows.collect()
-    }
-
-    pub fn raise_status(&self, chat: &str, id: &str, status: Status) -> Result<()> {
-        let connection = self.lock();
-        let chat = resolve_id(&connection, chat)?;
-
-        connection.execute(
-            "UPDATE messages SET status = MAX(status, ?3)
-             WHERE chat = ?1 AND id = ?2 AND from_me = 1",
-            params![chat, id, status.to_number()],
-        )?;
-
-        Ok(())
-    }
-
-    /// Swaps the temporary id for the one WhatsApp knows.
-    pub fn finish_send(&self, chat: &str, local_id: &str, id: &str) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET id = ?3, status = ?4 WHERE chat = ?1 AND id = ?2",
-            params![chat, local_id, id, Status::Sent.to_number()],
-        )?;
-
-        Ok(())
-    }
-
-    pub fn fail_send(&self, chat: &str, local_id: &str) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2",
-            params![chat, local_id, Status::Failed.to_number()],
-        )?;
-
-        Ok(())
-    }
-
-    /// Nothing is being sent right after a start, so leftovers never arrived.
-    pub fn fail_unfinished_sends(&self) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET status = ?1 WHERE status = ?2",
-            params![Status::Failed.to_number(), Status::Sending.to_number()],
-        )?;
-
-        Ok(())
-    }
-
-    /// Does nothing unless the change comes from the author of the message.
-    pub fn edit_message(
-        &self,
-        chat: &str,
-        id: &str,
-        sender: &str,
-        from_me: bool,
-        text: &str,
-    ) -> Result<()> {
-        let connection = self.lock();
-        let chat = resolve_id(&connection, chat)?;
-        let sender = resolve_id(&connection, sender)?;
-
-        connection.execute(
-            "UPDATE messages SET text = ?5
-             WHERE chat = ?1 AND id = ?2 AND from_me = ?4
-               AND (from_me = 1 OR ?3 = COALESCE(
-                   (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
-            params![chat, id, sender, from_me, text],
-        )?;
-
-        Ok(())
-    }
-
-    /// Same author rule as edit_message, also drops the file.
-    pub fn delete_message(&self, chat: &str, id: &str, sender: &str, from_me: bool) -> Result<()> {
-        let connection = self.lock();
-        let chat = resolve_id(&connection, chat)?;
-        let sender = resolve_id(&connection, sender)?;
-
-        connection.execute(
-            "UPDATE messages
-             SET text = ?5, kind = 0, image = NULL, image_path = NULL,
-                 media_width = NULL, media_height = NULL
-             WHERE chat = ?1 AND id = ?2 AND from_me = ?4
-               AND (from_me = 1 OR ?3 = COALESCE(
-                   (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))",
-            params![chat, id, sender, from_me, DELETED],
-        )?;
-
-        Ok(())
-    }
-
-    pub fn media_source(&self, chat: &str, id: &str) -> Result<MediaSource> {
-        self.lock().query_row(
-            "SELECT kind, image, image_path FROM messages WHERE chat = ?1 AND id = ?2",
-            [chat, id],
-            |row| {
-                Ok(MediaSource {
-                    kind: Kind::from_number(row.get(0)?),
-                    proto: row.get(1)?,
-                    path: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
-                })
-            },
-        )
-    }
-
-    pub fn set_media_path(&self, chat: &str, id: &str, path: &Path) -> Result<()> {
-        self.lock().execute(
-            "UPDATE messages SET image_path = ?3 WHERE chat = ?1 AND id = ?2",
-            params![chat, id, path.to_string_lossy()],
-        )?;
-
-        Ok(())
     }
 }
