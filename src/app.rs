@@ -304,7 +304,7 @@ impl App {
 
     fn reload(&mut self) {
         if let Err(error) = self.reload_from_store() {
-            self.show_toast(format!("Could not read the chats: {error}"));
+            self.show_failure("Could not read the chats", error);
         }
     }
 

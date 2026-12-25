@@ -23,6 +23,13 @@ impl App {
         });
     }
 
+    // plain words for the user, the reason goes into the log
+    pub(super) fn show_failure(&mut self, words: &str, error: impl std::fmt::Display) {
+        log::error!("{words}: {error}");
+
+        self.show_toast(words);
+    }
+
     pub(super) fn show_undo_toast(&mut self, text: String, shown_for: Duration) {
         self.toast = Some(Toast {
             text,

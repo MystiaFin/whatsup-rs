@@ -72,8 +72,7 @@ impl App {
         };
 
         if let Err(error) = self.store.hide_messages(&chat, &ids) {
-            log::error!("failed to hide a deleted message: {error}");
-            self.show_toast(FAILED);
+            self.show_failure(FAILED, error);
 
             return earlier;
         }
@@ -173,15 +172,15 @@ impl App {
             return self.reload();
         };
 
-        log::warn!("failed to delete a message: {problem}");
-
         // the next connection tries again
         if !self.is_online() {
+            log::warn!("failed to delete a message: {problem}");
+
             return;
         }
 
         self.show_again(&place.chat, &[place.id]);
-        self.show_toast(FAILED);
+        self.show_failure(FAILED, problem);
     }
 
     fn show_again(&mut self, chat: &str, ids: &[String]) {

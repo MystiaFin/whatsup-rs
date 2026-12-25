@@ -41,7 +41,11 @@ pub fn save_copy(source: PathBuf) -> Task<Message> {
 
         Message::Toast(match tokio::fs::copy(source, target).await {
             Ok(_) => String::from("Photo saved"),
-            Err(error) => format!("Could not save the photo: {error}"),
+            Err(error) => {
+                log::warn!("failed to save a copy of a photo: {error}");
+
+                String::from("Could not save the photo")
+            }
         })
     })
 }

@@ -461,7 +461,7 @@ fn preview() {
         preview.send(Message::Escape);
         preview.send(Message::Search(SearchMessage::HideTint("g04".into())));
 
-        preview.send(Message::Finished(Err("Not sent: no connection".into())));
+        preview.send(Message::Finished(Err("Could not send the reaction".into())));
         preview.save(&format!("{name}-toast"), WIDE);
         preview.app.toast = None;
 

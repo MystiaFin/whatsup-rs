@@ -151,7 +151,7 @@ impl App {
                 search.hits = hits;
                 search.is_done = true;
             }
-            Err(error) => self.show_toast(format!("Could not search: {error}")),
+            Err(error) => self.show_failure("Could not search", error),
         }
     }
 
@@ -166,7 +166,7 @@ impl App {
                 return Task::none();
             }
             Err(error) => {
-                self.show_toast(format!("Could not find the message: {error}"));
+                self.show_failure("Could not find the message", error);
 
                 return Task::none();
             }
@@ -222,7 +222,7 @@ impl App {
         match self.store.later_row(&open.id, until, SHOWN_AROUND) {
             Ok(until) => open.until = until,
             Err(error) => {
-                self.show_toast(format!("Could not read the chat: {error}"));
+                self.show_failure("Could not read the chat", error);
 
                 return Task::none();
             }

@@ -183,8 +183,7 @@ impl App {
 
         // the field keeps the text until it is stored
         if let Err(error) = whatsapp::write_text(&self.store, outgoing) {
-            log::error!("failed to write a message: {error}");
-            self.show_toast("The message could not be sent");
+            self.show_failure("The message could not be sent", error);
 
             return Task::none();
         }

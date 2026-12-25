@@ -234,7 +234,7 @@ impl App {
 
         match self.store.reactors(&chat.id, &id) {
             Ok(reactors) => self.open_menu(Menu::Reactors { id, reactors }, at),
-            Err(error) => self.show_toast(format!("Could not read the reactions: {error}")),
+            Err(error) => self.show_failure("Could not read the reactions", error),
         }
     }
 
@@ -294,7 +294,7 @@ impl App {
 
         Task::perform(change.report(), |result| match result {
             Ok(()) => Message::Toast(String::from("The message was reported")),
-            Err(error) => Message::Toast(format!("Could not report the message: {error}")),
+            Err(error) => report("Could not report the message", Err(error)),
         })
     }
 
@@ -354,8 +354,13 @@ fn answer_to(message: &store::Message, chat: &str) -> Answer {
     }
 }
 
+// plain words for the user, the reason goes into the log
 pub fn report(failure: &str, result: Result<(), impl std::fmt::Display>) -> Message {
-    Message::Finished(result.map_err(|error| format!("{failure}: {error}")))
+    Message::Finished(result.map_err(|error| {
+        log::warn!("{failure}: {error}");
+
+        String::from(failure)
+    }))
 }
 
 #[cfg(test)]

@@ -109,8 +109,7 @@ impl App {
         };
 
         if let Err(error) = self.store.send_again(&chat, id) {
-            log::error!("failed to queue a message again: {error}");
-            self.show_toast("The message could not be sent again");
+            self.show_failure("The message could not be sent again", error);
 
             return Task::none();
         }

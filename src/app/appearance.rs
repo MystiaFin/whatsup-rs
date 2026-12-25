@@ -111,7 +111,7 @@ impl App {
         self.appearance.chosen = Some(mode);
 
         if let Err(error) = self.store.set_setting(THEME, name) {
-            self.show_toast(format!("Could not save the theme: {error}"));
+            self.show_failure("Could not save the theme", error);
         }
     }
 
