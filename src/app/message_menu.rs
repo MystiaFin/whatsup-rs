@@ -107,10 +107,12 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
 }
 
 impl App {
+    // of the open chat, the viewer can show an older one than those that are loaded
     pub fn message(&self, id: &str) -> Option<&store::Message> {
         let chat = self.open_chat.as_ref()?;
+        let viewed = self.viewer.as_ref().map(|viewer| &viewer.message);
 
-        chat.messages.iter().find(|message| message.id == id)
+        chat.messages.iter().chain(viewed).find(|message| message.id == id)
     }
 
     pub(super) fn act_on_message(&mut self, id: String, action: MessageAction) -> Task<Message> {
@@ -190,6 +192,7 @@ impl App {
         };
 
         let answer = answer_to(message, &chat.id);
+        self.viewer = None;
 
         self.start_answer(answer)
     }

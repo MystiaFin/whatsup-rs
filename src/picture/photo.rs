@@ -6,6 +6,8 @@ use super::{decode_still, round_corners, to_handle};
 
 /// twelve megapixels is what a phone takes
 const LONGEST_PHOTO_SIDE: u32 = 6000;
+// enough to look closer, three of them are in memory
+const LONGEST_VIEWED_SIDE: u32 = 2560;
 // it comes from the sender and should have about a hundred
 const LONGEST_THUMBNAIL_SIDE: u32 = 512;
 // in pixels of the thumbnail, hides its blocks
@@ -31,15 +33,19 @@ pub fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
     )
 }
 
-// how a photo stands in its bubble
+// what a photo is decoded for
 #[derive(Debug, Clone, Copy)]
-pub struct BubblePlace {
-    // as the message says, none in those from older versions
-    pub size: Option<(u32, u32)>,
-    // pixels of the screen per logical one
-    pub scale: f32,
-    // white text at the lower edge can be read
-    pub is_shaded: bool,
+pub enum PhotoPlace {
+    Bubble {
+        // as the message says, none in those from older versions
+        size: Option<(u32, u32)>,
+        // pixels of the screen per logical one
+        scale: f32,
+        // white text at the lower edge can be read
+        is_shaded: bool,
+    },
+    // all of it, the renderer makes it fit
+    Viewer,
 }
 
 // ready to be drawn. the size is logical
@@ -50,18 +56,19 @@ pub struct ShownPhoto {
     pub height: f32,
 }
 
-// has the pixels it needs on screen and round corners, the renderer can do neither well
-pub fn decode_photo(file: &[u8], place: BubblePlace) -> Result<ShownPhoto, String> {
+// in a bubble it has the pixels it needs on screen and round corners, the renderer can do
+// neither well
+pub fn decode_photo(file: &[u8], place: PhotoPlace) -> Result<ShownPhoto, String> {
     let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
 
-    Ok(fill_place(&picture, place))
+    Ok(fill_place(picture, place))
 }
 
 // stands in until the photo is here
-pub fn decode_thumbnail(thumbnail: &[u8], place: BubblePlace) -> Result<ShownPhoto, String> {
+pub fn decode_thumbnail(thumbnail: &[u8], place: PhotoPlace) -> Result<ShownPhoto, String> {
     let picture = blur_thumbnail(thumbnail)?;
 
-    Ok(fill_place(&picture, place))
+    Ok(fill_place(picture, place))
 }
 
 fn blur_thumbnail(thumbnail: &[u8]) -> Result<DynamicImage, String> {
@@ -70,26 +77,57 @@ fn blur_thumbnail(thumbnail: &[u8]) -> Result<DynamicImage, String> {
     Ok(picture.fast_blur(THUMBNAIL_BLUR))
 }
 
-fn fill_place(picture: &DynamicImage, place: BubblePlace) -> ShownPhoto {
-    let size = place.size.unwrap_or((picture.width(), picture.height()));
-    let (width, height) = fit_photo(size);
-    let pixel_width = (width * place.scale).round().max(1.0) as u32;
-    let pixel_height = (height * place.scale).round().max(1.0) as u32;
+fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
+    let own_size = (picture.width(), picture.height());
+
+    let PhotoPlace::Bubble {
+        size,
+        scale,
+        is_shaded,
+    } = place
+    else {
+        let is_too_big = own_size.0.max(own_size.1) > LONGEST_VIEWED_SIDE;
+
+        let viewed = if is_too_big {
+            picture.resize(LONGEST_VIEWED_SIDE, LONGEST_VIEWED_SIDE, FilterType::Triangle)
+        } else {
+            picture
+        };
+
+        return ShownPhoto {
+            handle: to_handle(viewed.into_rgba8()),
+            width: own_size.0 as f32,
+            height: own_size.1 as f32,
+        };
+    };
+
+    let (width, height) = fit_photo(size.unwrap_or(own_size));
+    let pixel_width = (width * scale).round().max(1.0) as u32;
+    let pixel_height = (height * scale).round().max(1.0) as u32;
 
     let filled = picture.resize_to_fill(pixel_width, pixel_height, FilterType::Triangle);
     let mut photo = filled.into_rgba8();
 
-    if place.is_shaded {
-        shade_end(&mut photo, SHADE_HEIGHT * place.scale);
+    if is_shaded {
+        shade_end(&mut photo, SHADE_HEIGHT * scale);
     }
 
-    round_corners(&mut photo, PHOTO_RADIUS * place.scale);
+    round_corners(&mut photo, PHOTO_RADIUS * scale);
 
     ShownPhoto {
         handle: to_handle(photo),
         width,
         height,
     }
+}
+
+// for the strip below the viewer
+pub fn decode_square(file: &[u8], side: u32) -> Result<Handle, String> {
+    let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
+    let side = side.max(1);
+    let filled = picture.resize_to_fill(side, side, FilterType::Triangle);
+
+    Ok(to_handle(filled.into_rgba8()))
 }
 
 fn shade_end(picture: &mut RgbaImage, reach: f32) {

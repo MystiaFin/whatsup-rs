@@ -5,7 +5,7 @@ use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
 use super::style;
-use crate::app::{Message, Photo, PhotoMessage, PhotoState};
+use crate::app::{Message, Photo, PhotoMessage, PhotoState, ViewerMessage};
 use crate::picture::fit_photo;
 use crate::store;
 
@@ -51,8 +51,16 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     };
 
     let picture: Element<'_, Message> = match offer {
-        Some(label) => stack![picture, center(load_button(message, label))].into(),
-        None => picture,
+        Some(label) => {
+            let load = Message::Photo(message.id.clone(), PhotoMessage::Load);
+
+            stack![picture, center(load_button(label, load))].into()
+        }
+        None => button(picture)
+            .padding(0)
+            .style(style::bare_button)
+            .on_press_with(|| Message::Viewer(ViewerMessage::Open(message.id.clone())))
+            .into(),
     };
 
     let is_known = photo.is_some();
@@ -75,7 +83,8 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     over(picture, visibility).into()
 }
 
-fn load_button(message: &store::Message, label: String) -> Element<'_, Message> {
+// after a failure, or for one that is too big to come by itself
+pub fn load_button<'a>(label: String, load: Message) -> Element<'a, Message> {
     let label = text(label).size(13).font(style::MEDIUM);
     let content = row![icon(Icon::Save, 20.0, style::photo_text), label]
         .spacing(6)
@@ -84,7 +93,7 @@ fn load_button(message: &store::Message, label: String) -> Element<'_, Message> 
     button(content)
         .padding([8, 14])
         .style(style::photo_button)
-        .on_press_with(|| Message::Photo(message.id.clone(), PhotoMessage::Load))
+        .on_press(load)
         .into()
 }
 

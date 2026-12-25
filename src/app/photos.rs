@@ -4,7 +4,7 @@ use iced::{Task, stream, task};
 use tokio::sync::Semaphore;
 
 use super::{App, Message};
-use crate::picture::{self, BubblePlace, ShownPhoto};
+use crate::picture::{self, PhotoPlace, ShownPhoto};
 use crate::whatsapp::{MediaProblem, MediaRequest};
 
 // a big photo needs a lot of memory for a moment
@@ -50,15 +50,11 @@ impl App {
 
                 Task::none()
             }
-            PhotoMessage::Blurred(blurred) => {
+            step => {
+                // it was scrolled away or the chat was closed in the meantime
                 if let Some(photo) = self.photos.get_mut(&id) {
-                    photo.picture = Some(blurred);
+                    photo.follow(step);
                 }
-
-                Task::none()
-            }
-            PhotoMessage::Loaded(result) => {
-                self.finish_photo(&id, result);
 
                 Task::none()
             }
@@ -70,7 +66,7 @@ impl App {
             return Task::none();
         };
 
-        let place = BubblePlace {
+        let place = PhotoPlace::Bubble {
             size: message.media_size,
             scale: self.scale,
             // the time lies on the photo when there are no words below it
@@ -81,42 +77,10 @@ impl App {
             return Task::none();
         };
 
-        let steps = stream::channel(1, async move |steps| load(request, place, steps).await);
-        let key = id.clone();
+        let (task, photo) = start_load(request, place, self.photos.remove(&id));
+        self.photos.insert(id.clone(), photo);
 
-        let (task, handle) = Task::stream(steps)
-            .map(move |step| Message::Photo(id.clone(), step))
-            .abortable();
-
-        let photo = Photo {
-            // a second try keeps what is already there
-            picture: self.photos.remove(&key).and_then(|photo| photo.picture),
-            state: PhotoState::Loading(handle.abort_on_drop()),
-        };
-        self.photos.insert(key, photo);
-
-        task
-    }
-
-    fn finish_photo(&mut self, id: &str, result: Result<ShownPhoto, MediaProblem>) {
-        // it was scrolled away or the chat was closed in the meantime
-        let Some(photo) = self.photos.get_mut(id) else {
-            return;
-        };
-
-        match result {
-            Ok(picture) => {
-                photo.picture = Some(picture);
-                photo.state = PhotoState::Ready;
-            }
-            // goes on with the next connection
-            Err(MediaProblem::Offline) => {}
-            Err(MediaProblem::TooBig(size)) => photo.state = PhotoState::TooBig(size),
-            Err(MediaProblem::Failed(reason)) => {
-                log::warn!("failed to load a photo: {reason}");
-                photo.state = PhotoState::Failed;
-            }
-        }
+        task.map(move |step| Message::Photo(id.clone(), step))
     }
 
     // none when no chat is open
@@ -133,14 +97,60 @@ impl App {
     }
 
     // what did not arrive is asked for again as soon as it is on screen
-    pub(super) fn restart_media(&mut self) {
+    pub(super) fn restart_media(&mut self) -> Task<Message> {
         self.photos
             .retain(|_, photo| matches!(photo.state, PhotoState::Ready | PhotoState::TooBig(_)));
         self.restart_stickers();
+
+        if let Some(viewer) = &mut self.viewer {
+            viewer.forget_unfinished();
+        }
+
+        self.load_viewed()
     }
 }
 
-async fn load(request: MediaRequest, place: BubblePlace, mut steps: Sender<PhotoMessage>) {
+impl Photo {
+    // what a load tells on its way
+    pub(super) fn follow(&mut self, step: PhotoMessage) {
+        match step {
+            PhotoMessage::Blurred(blurred) => self.picture = Some(blurred),
+            PhotoMessage::Loaded(Ok(picture)) => {
+                self.picture = Some(picture);
+                self.state = PhotoState::Ready;
+            }
+            // goes on with the next connection
+            PhotoMessage::Loaded(Err(MediaProblem::Offline)) => {}
+            PhotoMessage::Loaded(Err(MediaProblem::TooBig(size))) => {
+                self.state = PhotoState::TooBig(size);
+            }
+            PhotoMessage::Loaded(Err(MediaProblem::Failed(reason))) => {
+                log::warn!("failed to load a photo: {reason}");
+                self.state = PhotoState::Failed;
+            }
+            PhotoMessage::Show | PhotoMessage::Hide | PhotoMessage::Load => {}
+        }
+    }
+}
+
+// a second try keeps what is already there
+pub(super) fn start_load(
+    request: MediaRequest,
+    place: PhotoPlace,
+    old: Option<Photo>,
+) -> (Task<PhotoMessage>, Photo) {
+    let steps = stream::channel(1, async move |steps| load(request, place, steps).await);
+    let (task, handle) = Task::stream(steps).abortable();
+
+    let photo = Photo {
+        picture: old.and_then(|photo| photo.picture),
+        state: PhotoState::Loading(handle.abort_on_drop()),
+    };
+
+    (task, photo)
+}
+
+async fn load(request: MediaRequest, place: PhotoPlace, mut steps: Sender<PhotoMessage>) {
     if let Some(blurred) = blur(&request, place).await {
         let _ = steps.send(PhotoMessage::Blurred(blurred)).await;
     }
@@ -150,7 +160,7 @@ async fn load(request: MediaRequest, place: BubblePlace, mut steps: Sender<Photo
     let _ = steps.send(PhotoMessage::Loaded(result)).await;
 }
 
-async fn blur(request: &MediaRequest, place: BubblePlace) -> Option<ShownPhoto> {
+async fn blur(request: &MediaRequest, place: PhotoPlace) -> Option<ShownPhoto> {
     let thumbnail = request.thumbnail()?;
     let decode = move || picture::decode_thumbnail(&thumbnail, place);
 
@@ -158,7 +168,7 @@ async fn blur(request: &MediaRequest, place: BubblePlace) -> Option<ShownPhoto> 
     tokio::task::spawn_blocking(decode).await.ok()?.ok()
 }
 
-async fn decode(request: &MediaRequest, place: BubblePlace) -> Result<ShownPhoto, MediaProblem> {
+async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto, MediaProblem> {
     let path = request.load_file().await?;
 
     let Ok(_permit) = DECODERS.acquire().await else {

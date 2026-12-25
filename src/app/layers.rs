@@ -1,4 +1,4 @@
-use iced::Point;
+use iced::{Point, Task};
 
 use super::{App, Filter, ForwardDialog, Message, Search};
 use crate::store::Reactor;
@@ -38,33 +38,29 @@ impl App {
     }
 
     // one thing at a time, the one on top first
-    pub(super) fn step_back(&mut self) {
+    pub(super) fn step_back(&mut self) -> Task<Message> {
         if self.layer.take().is_some() {
-            return;
+            return Task::none();
         }
 
-        if self.stop_selecting() || self.stop_answering() {
-            return;
+        if self.viewer.is_some() {
+            return self.close_viewer();
         }
 
-        if self.panel.take().is_some() {
-            return;
+        if self.stop_selecting() || self.stop_answering() || self.panel.take().is_some() {
+            return Task::none();
         }
 
         if !self.search.text.is_empty() {
             self.search = Search::default();
-
-            return;
-        }
-
-        if self.open_chat.take().is_some() {
+        } else if self.open_chat.take().is_some() {
             self.stickers.clear();
             self.photos.clear();
-
-            return;
+        } else {
+            self.filter = Filter::All;
         }
 
-        self.filter = Filter::All;
+        Task::none()
     }
 }
 

@@ -15,10 +15,10 @@ use image::{Rgba, RgbaImage};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoState,
-    Screen, ScrollToFound, SelectionMessage, Sticker,
+    App, Avatar, Dialog, Filter, ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage,
+    PhotoState, Screen, ScrollToFound, SelectionMessage, Sticker, ViewerMessage, Zoom,
 };
-use crate::picture::{self, BubblePlace};
+use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
 use crate::whatsapp::{Group, Member, Update};
 
@@ -281,7 +281,7 @@ impl Preview {
 
         for id in ["photo", "captioned"] {
             let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
-            let place = BubblePlace {
+            let place = PhotoPlace::Bubble {
                 size: Some((1200, 800)),
                 scale: SCALE,
                 is_shaded: id == "photo",
@@ -308,7 +308,7 @@ impl Preview {
             ("too-big", PhotoState::TooBig(25_000_000)),
             ("failed", PhotoState::Failed),
         ] {
-            let place = BubblePlace {
+            let place = PhotoPlace::Bubble {
                 size: Some((1200, 800)),
                 scale: SCALE,
                 is_shaded: id != "failed",
@@ -350,6 +350,34 @@ impl Preview {
 
     fn act(&mut self, id: &str, action: MessageAction) {
         self.send(Message::Act(id.into(), action));
+    }
+
+    fn save_viewer(&mut self, name: &str) {
+        for id in ["photo", "captioned"] {
+            self.send(Message::Viewer(ViewerMessage::Open(id.into())));
+
+            let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
+            let photo = picture::decode_photo(&file, PhotoPlace::Viewer).unwrap();
+            let loaded = ViewerMessage::Photo(id.into(), PhotoMessage::Loaded(Ok(photo)));
+            self.send(Message::Viewer(loaded));
+
+            let thumbnail = picture::decode_square(&file, 65).unwrap();
+            self.send(Message::Viewer(ViewerMessage::ThumbnailsLoaded(vec![
+                ("photo".into(), Some(thumbnail)),
+                ("captioned".into(), None),
+            ])));
+
+            self.save(&format!("{name}-viewer-{id}"), WIDE);
+        }
+
+        let zoom = Zoom::default().toggled(iced::Vector::new(100.0, 50.0));
+        self.send(Message::Viewer(ViewerMessage::Zoom(zoom)));
+        self.save(&format!("{name}-viewer-close"), WIDE);
+        self.act("captioned", MessageAction::Forward);
+        self.save(&format!("{name}-viewer-forward"), WIDE);
+        self.send(Message::Escape);
+        self.send(Message::Escape);
+        assert!(self.app.viewer.is_none());
     }
 
     // everything that opens from a message
@@ -555,6 +583,9 @@ fn messages_can_change_their_shape() {
         Message::StopAnswering,
         Message::Act("g10".into(), MessageAction::Info),
         Message::HidePanel,
+        Message::Viewer(ViewerMessage::Open("photo".into())),
+        Message::Viewer(ViewerMessage::Next),
+        Message::Viewer(ViewerMessage::Close),
     ] {
         preview.send(message);
         preview.lay_out(&mut tree, &renderer);
@@ -612,6 +643,7 @@ fn preview() {
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
 
         preview.save_message_layers(name);
+        preview.save_viewer(name);
 
         preview.open("2@s.whatsapp.net");
         preview.load_unfinished_photos();

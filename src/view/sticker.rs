@@ -46,7 +46,14 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
     let is_stopped = matches!(sticker, None | Some(Sticker::Paused(_)));
     let is_active = matches!(sticker, Some(Sticker::Loading(..) | Sticker::Playing(_)));
 
+    // nobody sees it play behind the viewer
+    let is_covered = app.viewer.is_some();
+
     let visibility = presence(move |distance| match distance {
+        Distance::Visible if is_covered && is_active => {
+            Some(Message::HideSticker(message.id.clone()))
+        }
+        _ if is_covered => None,
         Distance::Visible if is_stopped => Some(Message::ShowSticker(message.id.clone())),
         Distance::Close | Distance::Far if is_active => Some(Message::HideSticker(message.id.clone())),
         _ => None,

@@ -3,7 +3,7 @@ mod quote;
 
 pub use layers::{
     check_mark, danger_button, dimmed, emoji_button, menu_entry, outlined_button, pill_button,
-    pinned_bar, popup, toast, toast_button,
+    pinned_bar, popup, thumbnail, toast, toast_button,
 };
 pub use quote::{quote_bar, quote_box};
 

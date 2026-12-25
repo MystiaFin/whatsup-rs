@@ -1,0 +1,391 @@
+mod zoom;
+
+pub use zoom::Zoom;
+
+use std::collections::{HashMap, HashSet};
+
+use iced::Task;
+use iced::widget::image::Handle;
+use iced::widget::operation;
+
+use super::photos::start_load;
+use super::{App, COMPOSER, Message, Photo, PhotoMessage, PhotoState};
+use crate::picture::{self, PhotoPlace};
+use crate::store;
+use crate::whatsapp::MediaRequest;
+
+// to each side of the open photo
+pub const MOST_THUMBNAILS: usize = 10;
+pub const THUMBNAIL_SIDE: f32 = 52.0;
+
+// shows the photos of the open chat over the whole window
+pub struct Viewer {
+    // ids of all photos in the chat, the oldest first
+    ids: Vec<String>,
+    // which of them is open
+    pub place: usize,
+    // the open one, it can be older than the messages that are loaded
+    pub message: store::Message,
+    // the open one and its neighbours by message id, no others are kept in memory
+    photos: HashMap<String, Photo>,
+    // by message id, none when a message came without one
+    thumbnails: HashMap<String, Option<Handle>>,
+    pub zoom: Zoom,
+}
+
+#[derive(Debug, Clone)]
+pub enum ViewerMessage {
+    // id of a message
+    Open(String),
+    Next,
+    Previous,
+    Close,
+    Zoom(Zoom),
+    Photo(String, PhotoMessage),
+    ThumbnailsLoaded(Vec<(String, Option<Handle>)>),
+}
+
+impl Viewer {
+    pub fn photo(&self) -> Option<&Photo> {
+        self.photos.get(&self.message.id)
+    }
+
+    pub fn has_next(&self) -> bool {
+        self.place + 1 < self.ids.len()
+    }
+
+    pub fn has_previous(&self) -> bool {
+        self.place > 0
+    }
+
+    // the strip below, as many to each side as there is room for
+    pub fn strip(&self, to_each_side: usize) -> impl Iterator<Item = (&str, Option<&Handle>)> {
+        let start = self.place.saturating_sub(to_each_side);
+        let end = usize::min(self.place + to_each_side + 1, self.ids.len());
+
+        self.ids[start..end].iter().map(|id| {
+            let thumbnail = self.thumbnails.get(id).and_then(Option::as_ref);
+
+            (id.as_str(), thumbnail)
+        })
+    }
+
+    // they are asked for once more
+    pub(super) fn forget_unfinished(&mut self) {
+        self.photos
+            .retain(|_, photo| matches!(photo.state, PhotoState::Ready));
+    }
+
+    fn neighbours(&self) -> HashSet<String> {
+        let start = self.place.saturating_sub(1);
+        let end = usize::min(self.place + 2, self.ids.len());
+
+        self.ids[start..end].iter().cloned().collect()
+    }
+}
+
+impl App {
+    pub(super) fn update_viewer(&mut self, message: ViewerMessage) -> Task<Message> {
+        match message {
+            ViewerMessage::Open(id) => self.open_viewer(&id),
+            ViewerMessage::Next => self.step_viewer(1),
+            ViewerMessage::Previous => self.step_viewer(-1),
+            ViewerMessage::Close => self.close_viewer(),
+            ViewerMessage::Zoom(zoom) => {
+                if let Some(viewer) = &mut self.viewer {
+                    viewer.zoom = zoom;
+                }
+
+                Task::none()
+            }
+            ViewerMessage::Photo(id, PhotoMessage::Load) => self.load_viewed_photo(&id, true),
+            ViewerMessage::Photo(id, step) => {
+                let photo = self
+                    .viewer
+                    .as_mut()
+                    .and_then(|viewer| viewer.photos.get_mut(&id));
+
+                if let Some(photo) = photo {
+                    photo.follow(step);
+                }
+
+                Task::none()
+            }
+            ViewerMessage::ThumbnailsLoaded(thumbnails) => {
+                if let Some(viewer) = &mut self.viewer {
+                    viewer.thumbnails.extend(thumbnails);
+                }
+
+                Task::none()
+            }
+        }
+    }
+
+    pub(super) fn close_viewer(&mut self) -> Task<Message> {
+        self.viewer = None;
+
+        operation::focus(COMPOSER)
+    }
+
+    fn step_viewer(&mut self, step: isize) -> Task<Message> {
+        let Some(viewer) = &self.viewer else {
+            return Task::none();
+        };
+
+        let next = viewer.place.checked_add_signed(step);
+        let Some(id) = next.and_then(|place| viewer.ids.get(place)).cloned() else {
+            return Task::none();
+        };
+
+        self.open_viewer(&id)
+    }
+
+    fn open_viewer(&mut self, id: &str) -> Task<Message> {
+        let is_new = self.viewer.is_none();
+
+        match self.read_viewed(id) {
+            Ok(true) => {}
+            Ok(false) => return Task::none(),
+            Err(error) => {
+                log::error!("failed to read a photo: {error}");
+                self.show_toast("Could not open the photo");
+
+                return Task::none();
+            }
+        }
+
+        let load = self.load_viewed();
+
+        if !is_new {
+            return load;
+        }
+
+        // what is typed now must not end up in the field below. no field has this name
+        Task::batch([load, operation::focus("viewer")])
+    }
+
+    // returns false when the photo is gone
+    fn read_viewed(&mut self, id: &str) -> rusqlite::Result<bool> {
+        let Some(chat) = &self.open_chat else {
+            return Ok(false);
+        };
+
+        let ids = self.store.photo_ids(&chat.id)?;
+        let message = self.store.message(&chat.id, id)?;
+
+        let (Some(message), Some(place)) = (message, ids.iter().position(|other| other == id))
+        else {
+            return Ok(false);
+        };
+
+        let (photos, thumbnails, zoom) = match self.viewer.take() {
+            Some(old) if old.message.id == id => (old.photos, old.thumbnails, old.zoom),
+            Some(old) => (old.photos, old.thumbnails, Zoom::default()),
+            None => Default::default(),
+        };
+
+        let mut viewer = Viewer {
+            ids,
+            place,
+            message,
+            photos,
+            thumbnails,
+            zoom,
+        };
+        let neighbours = viewer.neighbours();
+
+        viewer.photos.retain(|id, _| neighbours.contains(id));
+        self.viewer = Some(viewer);
+
+        Ok(true)
+    }
+
+    // a new photo, a star or a deletion
+    pub(super) fn reload_viewer(&mut self) -> rusqlite::Result<()> {
+        let Some(id) = self.viewer.as_ref().map(|viewer| viewer.message.id.clone()) else {
+            return Ok(());
+        };
+
+        if !self.read_viewed(&id)? {
+            self.viewer = None;
+        }
+
+        Ok(())
+    }
+
+    // everything the viewer shows now that is not here yet
+    pub(super) fn load_viewed(&mut self) -> Task<Message> {
+        let Some(viewer) = &self.viewer else {
+            return Task::none();
+        };
+
+        let open_id = viewer.message.id.clone();
+        let mut missing = Vec::new();
+
+        for id in viewer.neighbours() {
+            if !viewer.photos.contains_key(&id) {
+                missing.push(id);
+            }
+        }
+
+        let mut tasks = vec![self.load_thumbnails()];
+
+        for id in missing {
+            tasks.push(self.load_viewed_photo(&id, id == open_id));
+        }
+
+        Task::batch(tasks)
+    }
+
+    fn load_viewed_photo(&mut self, id: &str, is_wanted: bool) -> Task<Message> {
+        let Some(request) = self.media_request(id, is_wanted) else {
+            return Task::none();
+        };
+
+        let Some(viewer) = &mut self.viewer else {
+            return Task::none();
+        };
+
+        let (task, photo) = start_load(request, PhotoPlace::Viewer, viewer.photos.remove(id));
+        let id = String::from(id);
+        viewer.photos.insert(id.clone(), photo);
+
+        task.map(move |step| Message::Viewer(ViewerMessage::Photo(id.clone(), step)))
+    }
+
+    fn load_thumbnails(&self) -> Task<Message> {
+        let Some(viewer) = &self.viewer else {
+            return Task::none();
+        };
+
+        let mut requests = Vec::new();
+
+        for (id, _) in viewer.strip(MOST_THUMBNAILS) {
+            if !viewer.thumbnails.contains_key(id) {
+                requests.extend(self.media_request(id, false));
+            }
+        }
+
+        if requests.is_empty() {
+            return Task::none();
+        }
+
+        let side = (THUMBNAIL_SIDE * self.scale).round() as u32;
+        let decode = async move {
+            tokio::task::spawn_blocking(move || decode_thumbnails(requests, side)).await
+        };
+
+        Task::perform(decode, |result| {
+            let thumbnails = result.unwrap_or_else(|error| {
+                log::error!("failed to decode small photos: {error}");
+
+                Vec::new()
+            });
+
+            Message::Viewer(ViewerMessage::ThumbnailsLoaded(thumbnails))
+        })
+    }
+}
+
+fn decode_thumbnails(requests: Vec<MediaRequest>, side: u32) -> Vec<(String, Option<Handle>)> {
+    let mut thumbnails = Vec::new();
+
+    for request in requests {
+        let thumbnail = request.thumbnail().or_else(|| read_file(&request));
+        let handle = thumbnail.and_then(|bytes| picture::decode_square(&bytes, side).ok());
+
+        thumbnails.push((request.id, handle));
+    }
+
+    thumbnails
+}
+
+// a photo that was sent from here has no thumbnail, but its file is here
+fn read_file(request: &MediaRequest) -> Option<Vec<u8>> {
+    let path = request.source().ok()?.path?;
+
+    std::fs::read(path).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{Kind, Media, NewMessage, Store};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    const FRIEND: &str = "1@s.whatsapp.net";
+
+    fn app_with_photos() -> App {
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+
+        // more than a chat loads at once
+        for number in 0..150 {
+            let photo = NewMessage {
+                chat: FRIEND.into(),
+                id: format!("p{number}"),
+                sender: FRIEND.into(),
+                sent_at: number,
+                kind: Kind::Photo,
+                media: Some(Media {
+                    proto: Some(Vec::new()),
+                    width: Some(40),
+                    height: Some(30),
+                }),
+                ..NewMessage::default()
+            };
+
+            store.add_message(&photo).expect("failed to add");
+        }
+
+        let mut app = App::new(Arc::new(store)).0;
+        let _ = app.update(Message::OpenChat(FRIEND.into()));
+
+        app
+    }
+
+    fn send(app: &mut App, message: ViewerMessage) {
+        let _ = app.update(Message::Viewer(message));
+    }
+
+    fn open_id(app: &App) -> &str {
+        &app.viewer.as_ref().expect("a photo is open").message.id
+    }
+
+    #[test]
+    fn only_the_open_photo_and_its_neighbours_are_kept() {
+        let mut app = app_with_photos();
+        send(&mut app, ViewerMessage::Open("p149".into()));
+        assert_eq!(app.viewer.as_ref().expect("it is open").photos.len(), 2);
+
+        // there is none after the last one
+        send(&mut app, ViewerMessage::Next);
+        assert_eq!(open_id(&app), "p149");
+
+        // further than the messages that are loaded
+        for _ in 0..120 {
+            send(&mut app, ViewerMessage::Previous);
+        }
+
+        assert_eq!(open_id(&app), "p29");
+        assert_eq!(app.viewer.as_ref().expect("it is open").photos.len(), 3);
+
+        let _ = app.update(Message::Escape);
+        assert!(app.viewer.is_none());
+        assert!(app.open_chat.is_some());
+    }
+
+    #[test]
+    fn the_viewer_closes_when_its_photo_is_deleted() {
+        let mut app = app_with_photos();
+        send(&mut app, ViewerMessage::Open("p100".into()));
+
+        app.store.remove_message(FRIEND, "p101").expect("failed to remove");
+        app.reload();
+        assert_eq!(open_id(&app), "p100");
+
+        app.store.remove_message(FRIEND, "p100").expect("failed to remove");
+        app.reload();
+        assert!(app.viewer.is_none());
+    }
+}

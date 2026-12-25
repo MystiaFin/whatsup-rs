@@ -133,3 +133,24 @@ pub fn pinned_bar(theme: &Theme, status: button::Status) -> button::Style {
         ..button::Style::default()
     }
 }
+
+// in the strip below the viewer
+pub fn thumbnail(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let colors = colors(theme);
+        let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+
+        let line = if is_open {
+            colors.accent
+        } else if is_lit {
+            colors.chip_line
+        } else {
+            Color::TRANSPARENT
+        };
+
+        button::Style {
+            border: border::rounded(4).width(3).color(line),
+            ..button::Style::default()
+        }
+    }
+}

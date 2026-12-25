@@ -293,6 +293,29 @@ impl Store {
             .optional()
     }
 
+    pub fn message(&self, chat: &str, id: &str) -> Result<Option<Message>> {
+        let Some(row) = self.message_row(chat, id)? else {
+            return Ok(None);
+        };
+
+        Ok(self.messages(chat, 1, Some(row))?.pop())
+    }
+
+    // the oldest first, only those that can be shown
+    pub fn photo_ids(&self, chat: &str) -> Result<Vec<String>> {
+        let connection = self.lock();
+
+        let mut statement = connection.prepare_cached(
+            "SELECT id FROM messages
+             WHERE chat = ?1 AND kind = ?2 AND (image IS NOT NULL OR image_path IS NOT NULL)
+             ORDER BY sent_at, rowid",
+        )?;
+
+        let ids = statement.query_map(params![chat, Kind::Photo.to_number()], |row| row.get(0))?;
+
+        ids.collect()
+    }
+
     /// The row that many messages later, None when the newest message is not further away.
     pub fn later_row(&self, chat: &str, row: i64, count: u32) -> Result<Option<i64>> {
         let connection = self.lock();

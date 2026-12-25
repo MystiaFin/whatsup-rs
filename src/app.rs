@@ -15,6 +15,7 @@ mod search;
 mod selection;
 mod stickers;
 mod toast;
+mod viewer;
 
 pub use avatars::Avatar;
 pub use deletion::DeletionMessage;
@@ -33,6 +34,7 @@ pub use search::ScrollToFound;
 pub use selection::{Selection, SelectionMessage};
 pub use stickers::Sticker;
 pub use toast::Toast;
+pub use viewer::{MOST_THUMBNAILS, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -75,6 +77,8 @@ pub struct App {
     pub connection: Connection,
     pub toast: Option<Toast>,
     pub layer: Option<Layer>,
+    // below a dialog that was opened from it
+    pub viewer: Option<Viewer>,
     pending_deletion: Option<PendingDeletion>,
     // the keys that are held down
     modifiers: Modifiers,
@@ -211,6 +215,7 @@ pub enum Message {
 
     // the id of a message in the open chat
     Photo(String, PhotoMessage),
+    Viewer(ViewerMessage),
 
     ShowAvatar(String),
     AvatarLoaded(String, CachedAvatar),
@@ -235,6 +240,7 @@ impl App {
             connection: Connection::Connecting,
             toast: None,
             layer: None,
+            viewer: None,
             pending_deletion: None,
             modifiers: Modifiers::default(),
             chats: Vec::new(),
@@ -378,7 +384,7 @@ impl App {
             }
             Message::ShowPinned => return self.show_pinned(),
             Message::HideTint(id) => self.hide_tint(&id),
-            Message::Escape => self.step_back(),
+            Message::Escape => return self.step_back(),
             Message::Filter(filter) => {
                 self.filter = filter;
 
@@ -415,6 +421,7 @@ impl App {
                 self.search = Search::default();
                 self.panel = None;
                 self.layer = None;
+                self.viewer = None;
                 self.pending_deletion = None;
                 self.drafts.clear();
                 self.stickers.clear();
@@ -457,6 +464,7 @@ impl App {
             Message::RetrySticker(id) => return self.retry_sticker(id),
             Message::StickerLoaded(id, result) => self.finish_sticker(id, result),
             Message::Photo(id, message) => return self.update_photo(id, message),
+            Message::Viewer(message) => return self.update_viewer(message),
             Message::ShowAvatar(id) => return self.show_avatar(id),
             Message::AvatarLoaded(id, cached) => return self.finish_avatar_load(id, cached),
             Message::AvatarFetched(id, result) => return self.finish_avatar_fetch(id, result),
@@ -500,9 +508,9 @@ impl App {
 
                 // an answer from before does not come any more
                 self.history_requests = HistoryRequests::default();
-                self.restart_media();
 
                 return Task::batch([
+                    self.restart_media(),
                     self.mark_open_chat_read(),
                     self.load_open_group(),
                     self.fetch_waiting_avatars(),
@@ -681,6 +689,7 @@ impl App {
             is_jumping: false,
         });
         self.layer = None;
+        self.viewer = None;
         self.stickers.clear();
         self.photos.clear();
         self.panel = None;
@@ -700,6 +709,7 @@ impl App {
         self.chats = self.store.chats()?;
 
         self.reload_panel()?;
+        self.reload_viewer()?;
 
         let Some(open) = &mut self.open_chat else {
             return Ok(());

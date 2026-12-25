@@ -36,9 +36,11 @@ pub enum Icon {
     Info,
     Moon,
     Muted,
+    Next,
     Photo,
     Pin,
     PinLine,
+    Previous,
     Reply,
     Report,
     Save,
@@ -112,6 +114,10 @@ impl Icon {
                 "<path d='M7 15.5H4.5l2-3V10a5.5 5.5 0 0 1 1-3.2M10 4.8A5.5 5.5 0 0 1 17.5 10v2.5l.8 1.3
                  M11 15.5h2M10 18.8q2 1.7 4 0M4.5 4l15 16'/>"
             ),
+            Icon::Next => outline!("0 0 24 24", "<path d='M9.5 5.5l6.5 6.5-6.5 6.500'/>"),
+            Icon::Previous => {
+                outline!("0 0 24 24", "<path d='M14.5 5.5L8 12l6.5 6.500'/>")
+            }
             Icon::Photo => outline!(
                 "0 0 24 24",
                 "<rect x='4' y='4' width='16' height='16' rx='2'/>

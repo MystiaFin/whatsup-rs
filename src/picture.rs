@@ -3,7 +3,7 @@ mod photo;
 mod player;
 mod source;
 
-pub use photo::{BubblePlace, ShownPhoto, decode_photo, decode_thumbnail, fit_photo};
+pub use photo::{PhotoPlace, ShownPhoto, decode_photo, decode_square, decode_thumbnail, fit_photo};
 pub use player::Player;
 
 use std::io::{BufReader, Cursor};
@@ -348,7 +348,7 @@ pub mod tests {
         let file = encode(wide, ImageFormat::Png);
 
         for size in [None, Some((1000, 500))] {
-            let place = BubblePlace {
+            let place = PhotoPlace::Bubble {
                 size,
                 scale: 2.0,
                 is_shaded: true,

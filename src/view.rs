@@ -31,6 +31,7 @@ mod stretched;
 pub mod style;
 mod time;
 mod toast;
+mod viewer;
 pub mod wallpaper;
 
 use iced::widget::{Space, container, row, stack};
@@ -54,6 +55,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
 
     let mut layers = stack![screen];
+
+    if let Some(viewer) = &app.viewer {
+        layers = layers.push(viewer::view(app, viewer));
+    }
 
     if let Some(layer) = &app.layer {
         layers = layers.push(layer::view(app, layer));
