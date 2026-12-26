@@ -1,3 +1,4 @@
+use std::ffi::c_void;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::ptr::NonNull;
@@ -6,20 +7,26 @@ use std::time::Duration;
 
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
-use iced::window::raw_window_handle::RawDisplayHandle;
+use iced::window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use iced::{Task, stream, task, window};
 use tokio::io::AsyncReadExt;
 use tokio::io::unix::AsyncFd;
 use tokio::net::unix::pipe::Receiver as PipeReader;
 use tokio::sync::mpsc;
-use wayland_backend::client::Backend;
+use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_data_device::{self, WlDataDevice};
 use wayland_client::protocol::wl_data_device_manager::{DndAction, WlDataDeviceManager};
 use wayland_client::protocol::wl_data_offer::{self, WlDataOffer};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
+use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, event_created_child};
+
+use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{
+    self, XdgActivationTokenV1,
+};
+use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
 use super::{Arrival, links};
 
@@ -32,16 +39,29 @@ const READ_LIMIT: Duration = Duration::from_secs(20);
 const LARGEST: u64 = 64 * 1024 * 1024;
 const WAITING: usize = 16;
 
-pub struct Clipboard {
-    requests: mpsc::Sender<()>,
+enum Request {
+    Paste,
+    // with the permission of the desktop, none when it gave none
+    Raise(Option<String>),
+}
+
+pub struct Desktop {
+    requests: mpsc::Sender<Request>,
     // the window has to outlive what looks at its connection
     _watcher: task::Handle,
 }
 
-impl Clipboard {
+impl Desktop {
     // nothing for text, the field takes that itself
     pub fn paste(&self) -> Task<Arrival> {
-        let _ = self.requests.try_send(());
+        let _ = self.requests.try_send(Request::Paste);
+
+        Task::none()
+    }
+
+    // to the front, winit cannot do that on wayland
+    pub fn raise(&self, token: Option<String>) -> Task<Arrival> {
+        let _ = self.requests.try_send(Request::Raise(token));
 
         Task::none()
     }
@@ -52,50 +72,63 @@ impl Clipboard {
  * only offered to the program whose window is in front, so this joins the connection of the
  * window instead of opening one of its own
  */
-pub fn watch(window: window::Id) -> (Clipboard, Task<Arrival>) {
+pub fn watch(window: window::Id) -> (Desktop, Task<Arrival>) {
     let (requests, inbox) = mpsc::channel(WAITING);
     // a task can only be started once, the lock hands it over
     let inbox = Mutex::new(Some(inbox));
 
     let connect = window::run(window, |window| {
-        let handle = window.display_handle().ok()?;
+        let display = window.display_handle().ok()?;
+        let surface = window.window_handle().ok()?;
 
-        let RawDisplayHandle::Wayland(display) = handle.as_raw() else {
+        let RawDisplayHandle::Wayland(display) = display.as_raw() else {
             return None;
         };
 
-        Some(join(display.display))
+        let RawWindowHandle::Wayland(surface) = surface.as_raw() else {
+            return None;
+        };
+
+        join(display.display, surface.surface)
     });
 
-    let watch = connect.then(move |connection| {
+    let watch = connect.then(move |place| {
         let inbox = inbox.lock().unwrap_or_else(PoisonError::into_inner).take();
 
-        let (Some(connection), Some(inbox)) = (connection, inbox) else {
+        let (Some(place), Some(inbox)) = (place, inbox) else {
             return Task::none();
         };
 
         Task::stream(stream::channel(WAITING, async move |arrivals| {
-            if let Err(error) = listen(connection, inbox, arrivals).await {
+            if let Err(error) = listen(place, inbox, arrivals).await {
                 log::warn!("nothing can be dropped or pasted but text: {error}");
             }
         }))
     });
     let (watch, handle) = watch.abortable();
 
-    let clipboard = Clipboard {
+    let desktop = Desktop {
         requests,
         _watcher: handle.abort_on_drop(),
     };
 
-    (clipboard, watch)
+    (desktop, watch)
 }
 
-fn join(display: NonNull<std::ffi::c_void>) -> Connection {
-    // safety: the display belongs to the window, and the app drops its Clipboard, which stops
+type Place = (Connection, WlSurface);
+
+fn join(display: NonNull<c_void>, surface: NonNull<c_void>) -> Option<Place> {
+    // safety: the display belongs to the window, and the app drops its Desktop, which stops
     // the watcher, before the window closes
     let backend = unsafe { Backend::from_foreign_display(display.as_ptr().cast()) };
 
-    Connection::from_backend(backend)
+    let connection = Connection::from_backend(backend);
+
+    // safety: the window owns this surface, and closes after the watcher stopped
+    let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.as_ptr().cast()) }.ok()?;
+    let surface = WlSurface::from_id(&connection, id).ok()?;
+
+    Some((connection, surface))
 }
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
@@ -108,14 +141,16 @@ struct Offers {
     // set for one round, right after something was dropped
     dropped: Option<WlDataOffer>,
     has_hover_changed: bool,
+    // the permission to come to the front, used up right away
+    token: Option<String>,
 }
 
 // the kinds of data one offer has
 type Kinds = Mutex<Vec<String>>;
 
 async fn listen(
-    connection: Connection,
-    mut requests: mpsc::Receiver<()>,
+    (connection, surface): Place,
+    mut requests: mpsc::Receiver<Request>,
     mut arrivals: Sender<Arrival>,
 ) -> Result<(), Problem> {
     // its answer comes through the same socket that the window reads
@@ -129,6 +164,9 @@ async fn listen(
     let manager: WlDataDeviceManager = globals.bind(&handle, 3..=3, ())?;
     let seat: WlSeat = globals.bind(&handle, 1..=1, ())?;
     let _device = manager.get_data_device(&seat, &handle, ());
+
+    // none when the desktop does not let programs raise themselves
+    let activation: Option<XdgActivationV1> = globals.bind(&handle, 1..=1, ()).ok();
 
     connection.flush()?;
 
@@ -146,6 +184,11 @@ async fn listen(
             let _ = arrivals.send(Arrival::Hovered(is_hovered)).await;
         }
 
+        if let (Some(activation), Some(token)) = (&activation, offers.token.take()) {
+            activation.activate(token, &surface);
+            connection.flush()?;
+        }
+
         if let Some(offer) = offers.dropped.take() {
             let files = read_files(&connection, &offer).await;
 
@@ -161,18 +204,37 @@ async fn listen(
                 read_events(&queue)?;
             }
             request = requests.recv() => {
-                if request.is_none() {
-                    return Ok(());
-                }
+                match request {
+                    None => return Ok(()),
+                    Some(Request::Paste) => {
+                        if let Some(offer) = &offers.copied {
+                            let pasted = read_copied(&connection, offer).await;
 
-                if let Some(offer) = &offers.copied {
-                    let pasted = read_copied(&connection, offer).await;
-
-                    tell(&mut arrivals, pasted).await;
+                            tell(&mut arrivals, pasted).await;
+                        }
+                    }
+                    Some(Request::Raise(Some(token))) => offers.token = Some(token),
+                    Some(Request::Raise(None)) => {
+                        if let Some(activation) = &activation {
+                            ask_for_token(activation, &surface, &handle);
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+// a desktop that does not trust it at least marks the window
+fn ask_for_token(
+    activation: &XdgActivationV1,
+    surface: &WlSurface,
+    handle: &QueueHandle<Offers>,
+) {
+    let token = activation.get_activation_token(handle, ());
+
+    token.set_surface(surface);
+    token.commit();
 }
 
 // the window can have read everything already, then the events wait in the queue
@@ -326,6 +388,22 @@ impl Dispatch<WlDataOffer, Kinds> for Offers {
     }
 }
 
+impl Dispatch<XdgActivationTokenV1, ()> for Offers {
+    fn event(
+        offers: &mut Self,
+        request: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            offers.token = Some(token);
+            request.destroy();
+        }
+    }
+}
+
 // these have nothing to say that matters here
 impl Dispatch<WlRegistry, GlobalListContents> for Offers {
     fn event(
@@ -352,3 +430,4 @@ impl Dispatch<WlSeat, ()> for Offers {
 }
 
 wayland_client::delegate_noop!(Offers: WlDataDeviceManager);
+wayland_client::delegate_noop!(Offers: XdgActivationV1);

@@ -5,9 +5,11 @@ use iced::{Task, window};
 
 use super::Arrival;
 
-pub struct Clipboard;
+pub struct Desktop {
+    window: window::Id,
+}
 
-impl Clipboard {
+impl Desktop {
     // nothing for text, the field takes that itself
     pub fn paste(&self) -> Task<Arrival> {
         let files: Vec<String> = get_clipboard(formats::FileList).unwrap_or_default();
@@ -33,9 +35,14 @@ impl Clipboard {
 
         Task::done(Arrival::Picture(picture))
     }
+
+    // to the front, windows asks for no permission
+    pub fn raise(&self, _token: Option<String>) -> Task<Arrival> {
+        window::gain_focus(self.window)
+    }
 }
 
 // dropped files come as events of the window here
-pub fn watch(_window: window::Id) -> (Clipboard, Task<Arrival>) {
-    (Clipboard, Task::none())
+pub fn watch(window: window::Id) -> (Desktop { window }, Task<Arrival>) {
+    (Desktop { window }, Task::none())
 }

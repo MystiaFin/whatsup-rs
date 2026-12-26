@@ -5,7 +5,6 @@ use iced::widget::qr_code;
 use whatsapp_rust::Client;
 
 use super::{App, HistoryRequests, Message, Search};
-use crate::notification;
 use crate::whatsapp::{Command, Incoming, StopReason, Update};
 
 pub enum Screen {
@@ -169,7 +168,7 @@ impl App {
 
         // whoever looks at the window sees the chat move to the top
         if !self.window_is_focused && !incoming.muted {
-            notification::show(incoming.title, incoming.body);
+            self.notify(incoming);
         }
 
         Task::none()

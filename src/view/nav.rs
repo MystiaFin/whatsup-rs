@@ -4,7 +4,7 @@ use iced::{Center, Element, Fill};
 use super::avatar::avatar;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{App, AppearanceMessage, Filter, Message};
+use crate::app::{App, AppearanceMessage, Message};
 
 pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
@@ -46,11 +46,7 @@ fn chats_button(app: &App) -> Element<'_, Message> {
 
     let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
 
-    let unread = app
-        .chats
-        .iter()
-        .filter(|chat| Filter::Unread.allows(chat))
-        .count();
+    let unread = app.unread_chats();
 
     if unread == 0 {
         return button.into();

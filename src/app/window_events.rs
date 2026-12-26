@@ -3,7 +3,7 @@ use iced::{Event, Task, window};
 
 use super::appearance::{AppearanceMessage, ask_for_theme};
 use super::{App, Message, SearchMessage};
-use crate::arrivals::Arrival;
+use crate::desktop::Arrival;
 use crate::whatsapp::Command;
 
 impl App {
@@ -40,7 +40,7 @@ impl App {
                     return self.exit();
                 }
             }
-            // wayland tells about these in arrivals.rs
+            // wayland tells about these in desktop.rs
             window::Event::FileHovered(_) => self.files_are_hovered = true,
             window::Event::FilesHoveredLeft => self.files_are_hovered = false,
             window::Event::FileDropped(path) => {

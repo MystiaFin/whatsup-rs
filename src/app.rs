@@ -1,10 +1,10 @@
 mod appearance;
-mod arrivals;
 mod avatars;
 mod blocking;
 mod chat;
 mod chat_menu;
 mod deletion;
+mod desktop;
 mod draft;
 mod expiry;
 mod file_window;
@@ -18,6 +18,7 @@ mod info;
 mod layers;
 mod links;
 mod message_menu;
+mod notifications;
 mod outbox;
 mod panel;
 mod photos;
@@ -81,7 +82,8 @@ use self::deletion::PendingDeletion;
 use self::first_load::FirstLoad;
 use self::history::HistoryRequests;
 use self::outbox::Outbox;
-use crate::arrivals::{Arrival, Clipboard};
+use crate::desktop::{Arrival, Desktop};
+use crate::notification::{Notifier, Press};
 use crate::store::{Chat, Store};
 use crate::whatsapp::{self, Command, Group, Update};
 
@@ -144,7 +146,10 @@ pub struct App {
     // something that can be sent lies over the window, held by the pointer
     pub files_are_hovered: bool,
     // none until the window is open
-    clipboard: Option<Clipboard>,
+    desktop: Option<Desktop>,
+    notifier: Notifier,
+    // each has a notification on screen, or had one that was closed there
+    notified_chats: HashSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +161,7 @@ pub enum Message {
     // pasted or dropped, but not text
     Arrived(Arrival),
     Paste,
+    NotificationPressed(Press),
     Appearance(AppearanceMessage),
     LinkAgain,
     Restart,
@@ -216,6 +222,7 @@ pub enum Message {
 
 impl App {
     pub fn new(store: Arc<Store>) -> (Self, Task<Message>) {
+        let (notifier, presses) = Notifier::start();
         let mut app = Self {
             store: store.clone(),
             client: None,
@@ -249,7 +256,9 @@ impl App {
             // the first event says so when it is
             window_is_focused: false,
             files_are_hovered: false,
-            clipboard: None,
+            desktop: None,
+            notifier,
+            notified_chats: HashSet::new(),
         };
 
         app.remove_expired();
@@ -267,6 +276,7 @@ impl App {
         let start = Task::batch([
             Task::run(updates, Message::WhatsApp),
             ask_for_theme(),
+            presses.map(Message::NotificationPressed),
         ]);
 
         (app, start)
@@ -295,6 +305,7 @@ impl App {
             Message::ModifiersChanged(modifiers) => self.modifiers = modifiers,
             Message::WindowOpened(id) => return self.watch_arrivals(id),
             Message::Arrived(arrival) => return self.receive_arrival(arrival),
+            Message::NotificationPressed(press) => return self.open_notified(press),
             Message::Paste => return self.paste(),
             Message::Appearance(message) => return self.update_appearance(message),
             Message::LinkAgain => self.start_over(Command::LinkAgain),
@@ -366,6 +377,7 @@ impl App {
 
     fn reload_from_store(&mut self) -> rusqlite::Result<()> {
         self.chats = self.store.chats()?;
+        self.close_read_notifications();
 
         self.reload_panel()?;
         self.reload_viewer()?;

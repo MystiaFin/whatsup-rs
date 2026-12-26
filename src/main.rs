@@ -1,5 +1,5 @@
 mod app;
-mod arrivals;
+mod desktop;
 mod notification;
 mod paths;
 mod picture;
@@ -36,7 +36,7 @@ fn main() -> iced::Result {
     };
 
     iced::application(move || App::new(store.clone()), App::update, view::view)
-        .title("wa-iced")
+        .title(App::title)
         .theme(App::theme)
         .default_font(view::style::FONT)
         .subscription(App::subscription)

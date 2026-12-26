@@ -25,20 +25,24 @@ dirs = "6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # reads animations in pieces, the version that image uses
 gif = "0.14"
-notify-rust = "4"
 open = "5"
 rfd = "0.17"
 log = "0.4"
 env_logger = "0.11"
 
-# pasted and dropped files, iced only knows text. both are part of iced's window already
+# pasted and dropped files, iced only knows text. all are part of iced's window already
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31"
+# brings the window to the front after a click on a notification
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
+# notifications, the version that iced uses to learn the theme
+zbus = { version = "5", default-features = false, features = ["async-io"] }
 tokio = { version = "1", features = ["net", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5"
+notify-rust = "4"
 # what the clipboard of windows holds
 image = { version = "0.25", default-features = false, features = ["bmp"] }
 

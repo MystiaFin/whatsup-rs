@@ -1,13 +1,13 @@
 #[cfg(target_os = "linux")]
 mod links;
 #[cfg(target_os = "linux")]
-#[path = "arrivals/wayland.rs"]
+#[path = "desktop/wayland.rs"]
 mod system;
 #[cfg(windows)]
-#[path = "arrivals/windows.rs"]
+#[path = "desktop/windows.rs"]
 mod system;
 
-pub use system::{Clipboard, watch};
+pub use system::{Desktop, watch};
 
 use std::path::PathBuf;
 

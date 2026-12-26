@@ -1,21 +1,28 @@
 use iced::{Task, window};
 
 use super::{App, Message};
-use crate::arrivals::{self, Arrival};
+use crate::desktop::{self, Arrival};
 use crate::whatsapp::PictureSource;
 
 impl App {
     pub(super) fn watch_arrivals(&mut self, window: window::Id) -> Task<Message> {
-        let (clipboard, arrivals) = arrivals::watch(window);
-        self.clipboard = Some(clipboard);
+        let (desktop, arrivals) = desktop::watch(window);
+        self.desktop = Some(desktop);
 
         arrivals.map(Message::Arrived)
     }
 
     // what is not text, the field has taken the text already
     pub(super) fn paste(&self) -> Task<Message> {
-        match &self.clipboard {
-            Some(clipboard) => clipboard.paste().map(Message::Arrived),
+        match &self.desktop {
+            Some(desktop) => desktop.paste().map(Message::Arrived),
+            None => Task::none(),
+        }
+    }
+
+    pub(super) fn raise_window(&self, token: Option<String>) -> Task<Message> {
+        match &self.desktop {
+            Some(desktop) => desktop.raise(token).map(Message::Arrived),
             None => Task::none(),
         }
     }
@@ -49,7 +56,7 @@ impl App {
 
     // the window is about to close, and nothing may look at its connection after that
     pub(super) fn exit(&mut self) -> Task<Message> {
-        self.clipboard = None;
+        self.desktop = None;
 
         iced::exit()
     }
