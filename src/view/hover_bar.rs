@@ -273,36 +273,48 @@ impl<Message> HoverArea<'_, Message> {
                 }
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
-                if self.has_moved(tree, layout, renderer) {
-                    shell.invalidate_layout();
-                }
-
-                let state = tree.state.downcast_ref::<State>();
-
-                // letting go asks for the next look
-                let Some(check) = state.next_check.filter(|_| !state.is_pressed) else {
-                    return;
-                };
-
-                // a frame that comes earlier takes the place of the one asked for
-                if check > *now {
-                    shell.request_redraw_at(check);
-
-                    return;
-                }
-
-                let target = self.target(tree, layout, cursor, renderer);
-                let state = tree.state.downcast_mut::<State>();
-
-                if state.look(target.clone(), *now) {
-                    shell.publish((self.on_change)(target));
-                }
-
-                if let Some(next_check) = state.next_check {
-                    shell.request_redraw_at(next_check);
-                }
+                self.look_again(tree, *now, layout, cursor, renderer, shell);
             }
             _ => {}
+        }
+    }
+
+    fn look_again(
+        &mut self,
+        tree: &mut Tree,
+        now: Instant,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        if self.has_moved(tree, layout, renderer) {
+            shell.invalidate_layout();
+        }
+
+        let state = tree.state.downcast_ref::<State>();
+
+        // letting go asks for the next look
+        let Some(check) = state.next_check.filter(|_| !state.is_pressed) else {
+            return;
+        };
+
+        // a frame that comes earlier takes the place of the one asked for
+        if check > now {
+            shell.request_redraw_at(check);
+
+            return;
+        }
+
+        let target = self.target(tree, layout, cursor, renderer);
+        let state = tree.state.downcast_mut::<State>();
+
+        if state.look(target.clone(), now) {
+            shell.publish((self.on_change)(target));
+        }
+
+        if let Some(next_check) = state.next_check {
+            shell.request_redraw_at(next_check);
         }
     }
 }

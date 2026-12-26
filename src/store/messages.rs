@@ -10,7 +10,7 @@ pub use unsent::Sent;
 
 use std::path::PathBuf;
 
-use rusqlite::{OptionalExtension, Result, params};
+use rusqlite::{OptionalExtension, Result, Row, params};
 
 use super::Store;
 use super::contacts::choose_name;
@@ -251,6 +251,57 @@ pub struct MediaSource {
 const SAME_AUTHOR: &str = "(from_me = 1 OR ?3 = COALESCE(
     (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))";
 
+// the columns are those of the question in `messages`
+fn read_message(row: &Row<'_>) -> Result<Message> {
+    let sender: String = row.get(1)?;
+    let media_path: Option<String> = row.get(9)?;
+    let width: Option<u32> = row.get(12)?;
+    let height: Option<u32> = row.get(13)?;
+
+    Ok(Message {
+        row: row.get(10)?,
+        id: row.get(0)?,
+        sender_name: choose_name(&sender, None, row.get(2)?, row.get(3)?),
+        sender,
+        from_me: row.get(4)?,
+        text: row.get(5)?,
+        sent_at: row.get(6)?,
+        status: Status::from_number(row.get(7)?),
+        kind: Kind::from_number(row.get(11)?),
+        has_media: row.get(8)?,
+        media_path: media_path.map(PathBuf::from),
+        media_size: width.zip(height),
+        facts: FileFacts {
+            name: row.get(23)?,
+            size: row.get(24)?,
+            seconds: row.get(25)?,
+            pages: row.get(26)?,
+            wave: row.get(27)?,
+        },
+        is_played: row.get(28)?,
+        is_starred: row.get(14)?,
+        is_edited: row.get(15)?,
+        is_pinned: row.get(16)?,
+        quote: read_quote(row)?,
+        reactions: Vec::new(),
+    })
+}
+
+fn read_quote(row: &Row<'_>) -> Result<Option<ShownQuote>> {
+    let Some(id) = row.get(17)? else {
+        return Ok(None);
+    };
+
+    let sender = row.get::<_, Option<String>>(18)?.unwrap_or_default();
+
+    Ok(Some(ShownQuote {
+        id,
+        from_me: row.get(22)?,
+        text: row.get::<_, Option<String>>(19)?.unwrap_or_default(),
+        sender_name: choose_name(&sender, None, row.get(20)?, row.get(21)?),
+    }))
+}
+
 impl Store {
     // The newest `limit` messages, oldest first. With a row they end there instead.
     pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
@@ -281,55 +332,7 @@ impl Store {
 
         let now = chrono::Utc::now().timestamp();
 
-        let rows = statement.query_map(params![chat, limit, until, now, ME], |row| {
-            let sender: String = row.get(1)?;
-            let media_path: Option<String> = row.get(9)?;
-            let width: Option<u32> = row.get(12)?;
-            let height: Option<u32> = row.get(13)?;
-            let quote_id: Option<String> = row.get(17)?;
-
-            let quote = match quote_id {
-                Some(id) => {
-                    let sender: String = row.get::<_, Option<String>>(18)?.unwrap_or_default();
-
-                    Some(ShownQuote {
-                        id,
-                        from_me: row.get(22)?,
-                        text: row.get::<_, Option<String>>(19)?.unwrap_or_default(),
-                        sender_name: choose_name(&sender, None, row.get(20)?, row.get(21)?),
-                    })
-                }
-                None => None,
-            };
-
-            Ok(Message {
-                row: row.get(10)?,
-                id: row.get(0)?,
-                sender_name: choose_name(&sender, None, row.get(2)?, row.get(3)?),
-                sender,
-                from_me: row.get(4)?,
-                text: row.get(5)?,
-                sent_at: row.get(6)?,
-                status: Status::from_number(row.get(7)?),
-                kind: Kind::from_number(row.get(11)?),
-                has_media: row.get(8)?,
-                media_path: media_path.map(PathBuf::from),
-                media_size: width.zip(height),
-                facts: FileFacts {
-                    name: row.get(23)?,
-                    size: row.get(24)?,
-                    seconds: row.get(25)?,
-                    pages: row.get(26)?,
-                    wave: row.get(27)?,
-                },
-                is_played: row.get(28)?,
-                is_starred: row.get(14)?,
-                is_edited: row.get(15)?,
-                is_pinned: row.get(16)?,
-                quote,
-                reactions: Vec::new(),
-            })
-        })?;
+        let rows = statement.query_map(params![chat, limit, until, now, ME], read_message)?;
 
         let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
         messages.reverse();

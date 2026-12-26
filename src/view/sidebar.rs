@@ -124,6 +124,20 @@ fn chip<'a>(app: &App, filter: Filter, label: &'a str, count: usize) -> Element<
         .into()
 }
 
+fn nothing_found(app: &App, wanted: &str) -> &'static str {
+    match app.filter {
+        _ if app.chats.is_empty() && app.first_load.is_some() => "Loading your chats",
+        _ if app.chats.is_empty() => "No chats yet",
+        // the messages are still being searched
+        _ if !wanted.is_empty() && !app.search.is_done => "",
+        _ if !wanted.is_empty() => "No chats or messages found",
+        Filter::Unread => "No unread chats",
+        Filter::Groups => "No groups",
+        Filter::Archived => "No archived chats",
+        Filter::All => "No chats yet",
+    }
+}
+
 fn chat_list(app: &App) -> Element<'_, Message> {
     let wanted = app.search.text.trim();
     let wanted_name = wanted.to_lowercase();
@@ -147,17 +161,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
     let shows_archive = has_archive && app.filter == Filter::All && wanted.is_empty();
 
     if rows.is_empty() && app.search.hits.is_empty() && !shows_archive {
-        return search::hint(match app.filter {
-            _ if app.chats.is_empty() && app.first_load.is_some() => "Loading your chats",
-            _ if app.chats.is_empty() => "No chats yet",
-            // the messages are still being searched
-            _ if !wanted.is_empty() && !app.search.is_done => "",
-            _ if !wanted.is_empty() => "No chats or messages found",
-            Filter::Unread => "No unread chats",
-            Filter::Groups => "No groups",
-            Filter::Archived => "No archived chats",
-            Filter::All => "No chats yet",
-        });
+        return search::hint(nothing_found(app, wanted));
     }
 
     let mut list = Column::new().spacing(4).padding([4, 10]);

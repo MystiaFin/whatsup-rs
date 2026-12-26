@@ -63,7 +63,15 @@ pub fn apply_account_change(event: &Event, store: &Store) -> Outcome {
             store.set_starred(&chat, &star.message_id, is_starred)?;
         }
 
-        // the first sync repeats old actions, what is stored here can be newer than those
+        _ => return apply_new_change(event, store),
+    }
+
+    Ok(Some(Update::ChatsChanged))
+}
+
+// the first sync repeats old actions, what is stored here can be newer than those
+fn apply_new_change(event: &Event, store: &Store) -> Outcome {
+    match event {
         Event::MarkChatAsReadUpdate(mark) if !mark.from_full_sync => {
             let chat = mark.jid.to_non_ad_string();
             let is_read = mark.action.read == Some(true);

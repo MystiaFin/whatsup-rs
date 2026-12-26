@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use iced::Element;
 use iced::widget::tooltip::{self, Position};
-use iced::widget::{button, container, row, text};
+use iced::widget::{Button, button, container, row, text};
 
 use super::icon::{Icon, icon};
 use super::style;
@@ -43,12 +43,14 @@ pub fn hinted_with<'a>(
 
 // the usual button without words
 pub fn icon_button<'a>(shape: Icon, label: &'a str, message: Message) -> Element<'a, Message> {
-    let button = button(icon(shape, 24.0, |colors| colors.text))
+    hinted(round_button(shape, message), label)
+}
+
+pub fn round_button<'a>(shape: Icon, message: Message) -> Button<'a, Message> {
+    button(icon(shape, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press(message);
-
-    hinted(button, label)
+        .on_press(message)
 }
 
 fn show<'a>(

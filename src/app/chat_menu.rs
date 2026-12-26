@@ -207,6 +207,11 @@ impl App {
             return Task::none();
         }
 
+        self.do_to_chat(id, action, layer)
+    }
+
+    // the layer is what was open when it was clicked
+    fn do_to_chat(&mut self, id: String, action: ChatAction, layer: Option<Layer>) -> Task<Message> {
         match action {
             ChatAction::ShowInfo => self.update_info(InfoMessage::Open(id)),
             ChatAction::Search => self.show_chat_search(),

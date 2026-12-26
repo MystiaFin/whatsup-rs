@@ -128,25 +128,8 @@ fn apply_group_change(change: &GroupUpdate, store: &Store) -> Outcome {
     Ok(None)
 }
 
-fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
-    let chat = receipt.source.chat.to_non_ad_string();
-
-    // read on the phone, so it is read here too
-    if receipt.r#type == ReceiptType::ReadSelf {
-        store.set_unread(&chat, 0)?;
-
-        return Ok(Some(Update::ChatsChanged));
-    }
-
-    // heard on the phone
-    if receipt.r#type == ReceiptType::PlayedSelf {
-        for id in &receipt.message_ids {
-            store.set_played(&chat, id.as_ref(), false)?;
-        }
-
-        return Ok(Some(Update::ChatsChanged));
-    }
-
+// how far the message came, and when. none for what is not shown
+fn read_receipt(receipt: &Receipt) -> Option<(Status, Seen)> {
     let received_at = Some(receipt.timestamp.as_secs());
     let mut seen = Seen::default();
 
@@ -166,7 +149,33 @@ fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
 
             Status::Read
         }
-        _ => return Ok(None),
+        _ => return None,
+    };
+
+    Some((status, seen))
+}
+
+fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
+    let chat = receipt.source.chat.to_non_ad_string();
+
+    // read on the phone, so it is read here too
+    if receipt.r#type == ReceiptType::ReadSelf {
+        store.set_unread(&chat, 0)?;
+
+        return Ok(Some(Update::ChatsChanged));
+    }
+
+    // heard on the phone
+    if receipt.r#type == ReceiptType::PlayedSelf {
+        for id in &receipt.message_ids {
+            store.set_played(&chat, id.as_ref(), false)?;
+        }
+
+        return Ok(Some(Update::ChatsChanged));
+    }
+
+    let Some((status, seen)) = read_receipt(receipt) else {
+        return Ok(None);
     };
 
     let reader = receipt.source.sender.to_non_ad_string();

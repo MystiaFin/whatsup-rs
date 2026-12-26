@@ -84,6 +84,10 @@ pub async fn receive(
         String::from(preview)
     };
 
+    announce(chat, body, store)
+}
+
+fn announce(chat: String, body: String, store: &Store) -> Outcome {
     Ok(Some(Update::NewMessage(Incoming {
         title: store.chat_name(&chat)?,
         muted: store.is_muted(&chat, chrono::Utc::now().timestamp())?,

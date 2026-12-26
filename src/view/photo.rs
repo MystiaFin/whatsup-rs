@@ -73,18 +73,7 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     let download = Download::of(message, photo);
 
     if matches!(download, Download::Gone) {
-        let shape = if message.kind.is_video() {
-            Icon::Video
-        } else {
-            Icon::Photo
-        };
-        let sign = icon(shape, 40.0, |colors| colors.secondary);
-
-        return container(center(sign))
-            .width(width)
-            .height(height)
-            .style(style::photo_box)
-            .into();
+        return lost_sign(message, width, height);
     }
 
     let motion = photo.and_then(|photo| photo.motion.as_ref());
@@ -112,21 +101,7 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
             .into(),
     };
 
-    // it goes away without a trace once the photo is there
-    let is_loading = matches!(
-        photo.map(|photo| &photo.state),
-        Some(PhotoState::Loading(_))
-    );
-    let is_playable = matches!(download, Download::Ready)
-        && matches!(message.kind, Kind::Video | Kind::VideoNote);
-    let sign: Element<'_, Message> = if is_loading {
-        center(spinner(32.0, style::photo_text)).into()
-    } else if is_playable {
-        center(play_sign()).into()
-    } else {
-        Space::new().into()
-    };
-
+    let sign = state_sign(message, photo, &download);
     let mark: Element<'_, Message> = match video_label(message) {
         Some(label) => container(video_mark(label))
             .height(height)
@@ -138,6 +113,44 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     let picture = stack![picture, sign, mark];
 
     over(picture, follow_scrolling(message, photo)).into()
+}
+
+fn lost_sign<'a>(message: &store::Message, width: f32, height: f32) -> Element<'a, Message> {
+    let shape = if message.kind.is_video() {
+        Icon::Video
+    } else {
+        Icon::Photo
+    };
+    let sign = icon(shape, 40.0, |colors| colors.secondary);
+
+    container(center(sign))
+        .width(width)
+        .height(height)
+        .style(style::photo_box)
+        .into()
+}
+
+// turning while it loads, a triangle on a video that can play
+fn state_sign<'a>(
+    message: &store::Message,
+    photo: Option<&Photo>,
+    download: &Download,
+) -> Element<'a, Message> {
+    // it goes away without a trace once the photo is there
+    let is_loading = matches!(
+        photo.map(|photo| &photo.state),
+        Some(PhotoState::Loading(_))
+    );
+    let is_playable = matches!(download, Download::Ready)
+        && matches!(message.kind, Kind::Video | Kind::VideoNote);
+
+    if is_loading {
+        center(spinner(32.0, style::photo_text)).into()
+    } else if is_playable {
+        center(play_sign()).into()
+    } else {
+        Space::new().into()
+    }
 }
 
 pub fn play_sign<'a>() -> Element<'a, Message> {

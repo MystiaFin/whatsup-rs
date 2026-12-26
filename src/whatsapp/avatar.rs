@@ -175,11 +175,7 @@ async fn look_up(
     match answer {
         ProfilePictureLookup::Found(found) => {
             let bytes = download(client, found.url).await?;
-            let file_bytes = bytes.clone();
-            let picture =
-                tokio::task::spawn_blocking(move || picture::decode_avatar(&file_bytes))
-                    .await
-                    .map_err(|error| error.to_string())??;
+            let picture = decode(bytes.clone(), picture::decode_avatar).await?;
 
             let path = paths::media_file(&format!("avatar{id}"), &found.id, "jpg");
             let _account = store.hold_account(account).await?;
@@ -226,10 +222,16 @@ pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option
 
     let bytes = download(&client, found.url).await?;
 
-    tokio::task::spawn_blocking(move || picture::decode_large_avatar(&bytes))
+    decode(bytes, picture::decode_large_avatar).await.map(Some)
+}
+
+async fn decode(
+    bytes: Vec<u8>,
+    decoder: fn(&[u8]) -> Result<Handle, String>,
+) -> Result<Handle, String> {
+    tokio::task::spawn_blocking(move || decoder(&bytes))
         .await
         .map_err(|error| error.to_string())?
-        .map(Some)
 }
 
 async fn ask(

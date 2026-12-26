@@ -284,8 +284,18 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         ..message
     })?;
 
+    import_responses(chat, &id, info, store)
+}
+
+// what others did with the message: reactions, receipts and a pin
+fn import_responses(
+    chat: &str,
+    id: &str,
+    info: &wa::WebMessageInfo,
+    store: &Store,
+) -> Result<(), Problem> {
     for reaction in &info.reactions {
-        import_reaction(chat, &id, reaction, store)?;
+        import_reaction(chat, id, reaction, store)?;
     }
 
     for receipt in &info.user_receipt {
@@ -295,11 +305,11 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
             played_at: receipt.played_timestamp.map(to_seconds),
         };
 
-        store.add_receipt(chat, &id, &receipt.user_jid, seen)?;
+        store.add_receipt(chat, id, &receipt.user_jid, seen)?;
     }
 
     if let Some(pin) = info.pin_in_chat.as_option() {
-        import_pin(chat, &id, pin, store)?;
+        import_pin(chat, id, pin, store)?;
     }
 
     Ok(())

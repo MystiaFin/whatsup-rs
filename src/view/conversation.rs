@@ -9,7 +9,7 @@ use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
 use super::avatar::avatar;
 use super::click::{on_press_above, on_press_right};
 use super::ellipsis::ellipsis;
-use super::hint::{hinted, hinted_above, hinted_with};
+use super::hint::{hinted, hinted_above, hinted_with, round_button};
 use super::hover_bar::{Bar, hover_area};
 use super::icon::{Icon, icon};
 use super::list_item::list_item;
@@ -23,7 +23,7 @@ use super::soft_shadow::lifted;
 use super::spinner::spinner;
 use super::{bubble, message_menu, pinned, recording, sound, style, time};
 use crate::app::{
-    Anchor, App, COMPOSER, ChatAction, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET,
+    Anchor, App, COMPOSER, ChatAction, ChatMessage, Draft, DraftMessage, InfoMessage, JUMP_TARGET,
     LIST_PADDING, Layer, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat,
     PicturesMessage, Purpose, RecordingMessage, SearchMessage, bubble_id, can_be_answered,
     Shortcut, open_menu_to,
@@ -325,6 +325,20 @@ fn date_chip(label: String) -> Element<'static, Message> {
         .into()
 }
 
+fn message_input(draft: &Draft) -> Element<'_, Message> {
+    text_editor(&draft.content)
+        .id(COMPOSER)
+        .placeholder("Type a message")
+        .on_action(|action| Message::Draft(DraftMessage::Change(action)))
+        .key_binding(|press| do_on_enter(press, Message::Draft(DraftMessage::Send)))
+        .padding([10, 4])
+        .size(15)
+        .min_height(20)
+        .max_height(160)
+        .style(style::composer_input)
+        .into()
+}
+
 fn composer(app: &App) -> Element<'_, Message> {
     let (Some(chat), Some(draft)) = (&app.open_chat, app.draft()) else {
         return column![].into();
@@ -336,36 +350,19 @@ fn composer(app: &App) -> Element<'_, Message> {
 
     let has_text = !draft.content.text().trim().is_empty();
 
-    let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::Pictures(PicturesMessage::Choose));
+    let attach = round_button(Icon::Clip, Message::Pictures(PicturesMessage::Choose));
     let attach = hinted_above(attach, "Attach");
 
     let smile = container(icon(Icon::Smile, 24.0, |colors| colors.text)).padding(8);
     let smile = over(smile, on_press_above(open_emojis));
     let smile = hinted_above(smile, "Emojis");
 
-    let input = text_editor(&draft.content)
-        .id(COMPOSER)
-        .placeholder("Type a message")
-        .on_action(|action| Message::Draft(DraftMessage::Change(action)))
-        .key_binding(|press| do_on_enter(press, Message::Draft(DraftMessage::Send)))
-        .padding([10, 4])
-        .size(15)
-        .min_height(20)
-        .max_height(160)
-        .style(style::composer_input);
-
     // an edited message stays a text
     let can_speak = !has_text && !matches!(draft.purpose, Purpose::Edit { .. });
-    let microphone = button(icon(Icon::Microphone, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::Recording(RecordingMessage::Start));
+    let microphone = round_button(Icon::Microphone, Message::Recording(RecordingMessage::Start));
     let microphone = hinted_above(microphone, "Voice message");
 
-    let mut line = row![attach, smile, input].spacing(4).align_y(Alignment::End);
+    let mut line = row![attach, smile, message_input(draft)].spacing(4).align_y(Alignment::End);
 
     if has_text {
         let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
