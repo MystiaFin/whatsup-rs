@@ -65,6 +65,8 @@ struct State {
     // under the pointer at the last look
     candidate: Option<Id>,
     next_check: Option<Instant>,
+    // something in the list is being dragged, like the place in a voice message
+    is_pressed: bool,
     // where the bubble with the bar was at the last layout
     bubble: Option<Rectangle>,
 }
@@ -151,7 +153,12 @@ fn place_bar(area: Size, bubble: Rectangle, bar: Size, is_right: bool) -> Point 
     } else {
         bubble.x
     };
-    let y = bubble.y - bar.height + OVERLAP;
+    let above = bubble.y - bar.height + OVERLAP;
+    let below = bubble.y + bubble.height - OVERLAP;
+
+    // at the upper edge it would hide all of a small bubble, with what can be pressed there
+    let is_small = bubble.height < bar.height * 2.0;
+    let y = if above < 0.0 && is_small { below } else { above };
 
     Point::new(
         x.min(area.width - bar.width).max(0.0),
@@ -238,8 +245,19 @@ impl<Message> HoverArea<'_, Message> {
         }
 
         match event {
-            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+                tree.state.downcast_mut::<State>().is_pressed = true;
+            }
+            Event::Mouse(
+                mouse::Event::CursorMoved { .. }
+                | mouse::Event::CursorLeft
+                | mouse::Event::ButtonReleased(_),
+            ) => {
                 let state = tree.state.downcast_mut::<State>();
+
+                if matches!(event, Event::Mouse(mouse::Event::ButtonReleased(_))) {
+                    state.is_pressed = false;
+                }
 
                 shell.request_redraw_at(state.check_soon(Instant::now()));
             }
@@ -259,7 +277,10 @@ impl<Message> HoverArea<'_, Message> {
                     shell.invalidate_layout();
                 }
 
-                let Some(check) = tree.state.downcast_ref::<State>().next_check else {
+                let state = tree.state.downcast_ref::<State>();
+
+                // letting go asks for the next look
+                let Some(check) = state.next_check.filter(|_| !state.is_pressed) else {
                     return;
                 };
 
@@ -531,7 +552,9 @@ mod tests {
         assert_eq!(place_bar(area, bubble(50.0, 200.0), bar, false), Point::new(50.0, 166.0));
 
         // at the edges, and in a chat that is too narrow
-        assert_eq!(place_bar(area, bubble(20.0, -10.0), bar, true), Point::new(0.0, 0.0));
+        assert_eq!(place_bar(area, bubble(20.0, 10.0), bar, true), Point::new(0.0, 37.0));
+        let tall = Rectangle::new(Point::new(20.0, 10.0), Size::new(100.0, 300.0));
+        assert_eq!(place_bar(area, tall, bar, true), Point::new(0.0, 0.0));
         assert_eq!(place_bar(area, bubble(500.0, 200.0), bar, false).x, 307.0);
         assert_eq!(place_bar(Size::new(200.0, 400.0), bubble(9.0, 90.0), bar, false).x, 0.0);
     }

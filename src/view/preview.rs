@@ -581,6 +581,7 @@ fn the_bar_belongs_to_the_bubble_under_the_pointer() {
     let messages = chat.feed(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
     assert!(messages.iter().any(|message| matches!(message, Message::OpenMenu(..))), "{messages:?}");
     assert_eq!(chat.hovered(), None);
+    chat.feed(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)));
     chat.preview.send(Message::CloseLayer);
 
     chat.point_at(Point::new(x, top));
@@ -595,6 +596,79 @@ fn the_bar_belongs_to_the_bubble_under_the_pointer() {
     chat.point_at(Point::new(x, top));
     chat.point_at(Point::new(200.0, top));
     assert_eq!(chat.hovered(), None);
+
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+// what can be pressed in these bubbles still works with the bar there
+#[test]
+fn the_bar_leaves_sounds_and_videos_alone() {
+    let folder = std::env::temp_dir().join(format!("wa-iced-sounds-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut preview = Preview::new(folder.clone());
+    preview.open("10@s.whatsapp.net");
+    preview.load_unfinished_photos();
+
+    let mut chat = Pointed {
+        preview,
+        tree: Tree::empty(),
+        renderer: new_renderer(),
+        now: Instant::now(),
+        pointer: Point::ORIGIN,
+    };
+    let is_for = |message: &Message, wanted: &str| match message {
+        Message::Sound(SoundMessage::Press(id) | SoundMessage::Seek(id, _)) => id == wanted,
+        Message::Viewer(ViewerMessage::Open(id)) => id == wanted,
+        _ => false,
+    };
+
+    // the play button and the wave of the voice message, and the middle of the video
+    for (wanted, x) in [("voice", 660.0), ("voice", 780.0), ("video", 700.0)] {
+        // the video is further up
+        if wanted == "video" {
+            chat.point_at(Point::new(x, 400.0));
+            chat.feed(Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: 50.0 },
+            }));
+        }
+
+        let mut has_worked = false;
+        let mut has_hovered = false;
+        let mut has_menu = false;
+
+        for y in (120..730).step_by(6) {
+            chat.point_at(Point::new(200.0, 400.0));
+            chat.point_at(Point::new(x, y as f32));
+
+            if chat.hovered() != Some(wanted) {
+                continue;
+            }
+
+            has_hovered = true;
+
+            let menu = chat.feed(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)));
+            has_menu |= menu.iter().any(|message| matches!(message, Message::OpenMenu(..)));
+            chat.feed(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)));
+            chat.preview.send(Message::CloseLayer);
+            chat.point_at(Point::new(x, y as f32));
+
+            let mut messages = Vec::new();
+
+            for event in [
+                mouse::Event::ButtonPressed(mouse::Button::Left),
+                mouse::Event::ButtonReleased(mouse::Button::Left),
+            ] {
+                messages.extend(chat.feed(Event::Mouse(event)));
+            }
+
+            has_worked |= messages.iter().any(|message| is_for(message, wanted));
+            chat.preview.send(Message::Viewer(ViewerMessage::Close));
+        }
+
+        assert!(has_hovered, "no bar for {wanted}");
+        assert!(has_menu, "no menu for {wanted}");
+        assert!(has_worked, "{wanted} does not react at {x}");
+    }
 
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -813,6 +887,12 @@ fn preview() {
         preview.open("10@s.whatsapp.net");
         preview.load_unfinished_photos();
         preview.save(&format!("{name}-files"), Size::new(1100.0, 1900.0));
+
+        for id in ["voice", "video"] {
+            preview.send(Message::Hover(Some(bubble_id(id))));
+            preview.save(&format!("{name}-hover-{id}"), WIDE);
+        }
+
         preview.send(Message::Sound(SoundMessage::Press("voice".into())));
         preview.save(&format!("{name}-playing"), Size::new(1100.0, 1900.0));
         preview.record();
