@@ -56,7 +56,7 @@ pub use outbox::OutboxMessage;
 pub use panel::Panel;
 pub use files::title;
 pub use photos::{Photo, PhotoMessage, PhotoState};
-pub use pictures::{CAPTION, NewPicture, PicturePage, PicturesMessage};
+pub use pictures::{CAPTION, NewPicture, PicturePage, PicturesMessage, ReadyPicture};
 #[cfg(test)]
 pub use pictures::prepare_now;
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};

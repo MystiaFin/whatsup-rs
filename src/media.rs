@@ -8,6 +8,6 @@ mod ogg;
 mod opus;
 pub mod playback;
 pub mod recording;
-mod sound;
+pub mod sound;
 mod speaker;
 mod stretch;

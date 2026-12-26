@@ -5,7 +5,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageDecoder, ImageReader, Rgb, RgbImage};
 
 const LONGEST_SIDE: u32 = 2048;
-const THUMBNAIL_SIDE: u32 = 72;
+pub(super) const THUMBNAIL_SIDE: u32 = 72;
 const AVATAR_SIDE: u32 = 640;
 const JPEG_QUALITY: u8 = 85;
 
@@ -77,7 +77,7 @@ fn read_upright(reader: ImageReader<impl BufRead + Seek>) -> image::ImageResult<
     Ok(picture)
 }
 
-fn encode_jpeg(picture: &DynamicImage) -> image::ImageResult<Vec<u8>> {
+pub(super) fn encode_jpeg(picture: &DynamicImage) -> image::ImageResult<Vec<u8>> {
     let flat = place_on_white(picture);
     let mut jpeg = Cursor::new(Vec::new());
 

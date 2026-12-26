@@ -28,7 +28,7 @@ pub fn view<'a>(message: &'a store::Message, file: Option<&'a Photo>) -> Element
     let details = if message.has_no_file() {
         String::from("Open it on your phone")
     } else {
-        details(&message.facts)
+        file_details(&message.facts)
     };
 
     let name = ellipsis(title(message), 14.2, |colors| colors.text);
@@ -59,7 +59,7 @@ pub fn view<'a>(message: &'a store::Message, file: Option<&'a Photo>) -> Element
 }
 
 // like "PDF · 12 pages · 1.2 MB"
-fn details(facts: &FileFacts) -> String {
+pub fn file_details(facts: &FileFacts) -> String {
     let mut parts = Vec::new();
 
     if let Some((_, ending)) = facts.name.as_deref().and_then(|name| name.rsplit_once('.')) {
@@ -100,7 +100,7 @@ mod tests {
             ..FileFacts::default()
         };
 
-        assert_eq!(details(&document), "PDF · 12 pages · 2 kB");
-        assert_eq!(details(&FileFacts::default()), "");
+        assert_eq!(file_details(&document), "PDF · 12 pages · 2 kB");
+        assert_eq!(file_details(&FileFacts::default()), "");
     }
 }

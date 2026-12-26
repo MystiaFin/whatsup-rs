@@ -21,10 +21,10 @@ pub fn pick_image(done: impl FnOnce(PathBuf) -> Message + Send + 'static) -> Tas
     })
 }
 
-pub fn pick_images(
+pub fn pick_files(
     done: impl FnOnce(Vec<PathBuf>) -> Message + Send + 'static,
 ) -> Task<Message> {
-    let window = image_window().pick_files();
+    let window = AsyncFileDialog::new().pick_files();
 
     Task::future(async move {
         match wait_for_choice(window).await {

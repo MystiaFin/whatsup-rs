@@ -178,8 +178,7 @@ impl<Message> Widget<Message, Theme, Renderer> for SeekBar<'_, Message> {
     }
 }
 
-// also for the wave of a recording that has not ended yet
-pub fn draw_wave(
+fn draw_wave(
     renderer: &mut Renderer,
     area: Rectangle,
     wave: &[u8],

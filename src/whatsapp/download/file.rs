@@ -6,7 +6,7 @@ use crate::store::Kind;
 
 const LARGEST_PHOTO: u64 = 32 * 1024 * 1024;
 // what whatsapp allows for everything else
-const LARGEST_FILE: u64 = 2 * 1024 * 1024 * 1024;
+pub(in crate::whatsapp) const LARGEST_FILE: u64 = 2 * 1024 * 1024 * 1024;
 const LONGEST_EXTENSION: usize = 10;
 const LARGEST_STICKER: u64 = 2 * 1024 * 1024;
 
@@ -115,7 +115,7 @@ impl MediaFile {
 }
 
 // the name comes from the sender and could be anything
-fn read_extension(name: &str) -> String {
+pub(in crate::whatsapp) fn read_extension(name: &str) -> String {
     let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
     let is_usual = extension.chars().all(|letter| letter.is_ascii_alphanumeric());
 

@@ -140,7 +140,7 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     over(picture, follow_scrolling(message, photo)).into()
 }
 
-fn play_sign<'a>() -> Element<'a, Message> {
+pub fn play_sign<'a>() -> Element<'a, Message> {
     container(icon(Icon::Play, 30.0, style::photo_text))
         .center(52)
         .style(style::play_sign)

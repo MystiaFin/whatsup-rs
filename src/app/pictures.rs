@@ -7,7 +7,7 @@ use tokio::sync::Semaphore;
 
 use super::{App, Draft, Message, Purpose, file_window};
 use crate::picture;
-use crate::whatsapp::{self, PhotoToSend, PictureSource, PreparedImage};
+use crate::whatsapp::{self, FileToSend, PictureSource, Prepared, PreparedFile};
 
 pub const CAPTION: &str = "caption";
 
@@ -36,9 +36,25 @@ pub struct NewPicture {
 
 #[derive(Debug, Clone)]
 pub struct ReadyPicture {
-    prepared: Arc<PreparedImage>,
+    prepared: Arc<Prepared>,
+    // none for a sound and a document
+    pub shown: Option<ShownPicture>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShownPicture {
     pub large: Handle,
     pub small: Handle,
+}
+
+impl ReadyPicture {
+    // none for a photo
+    pub fn file(&self) -> Option<&PreparedFile> {
+        match &*self.prepared {
+            Prepared::File(file) => Some(file),
+            Prepared::Photo(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -139,7 +155,7 @@ impl App {
             return Task::none();
         };
 
-        file_window::pick_images(move |paths| {
+        file_window::pick_files(move |paths| {
             let sources = paths.into_iter().map(PictureSource::File).collect();
 
             Message::Pictures(PicturesMessage::Add(chat, sources))
@@ -193,7 +209,7 @@ impl App {
         }
 
         if are_too_many {
-            self.show_toast(format!("Only {MOST_PICTURES} pictures can be sent at once"));
+            self.show_toast(format!("Only {MOST_PICTURES} files can be sent at once"));
         }
 
         self.close_empty_page();
@@ -221,7 +237,7 @@ impl App {
             Err(error) => {
                 page.remove(place);
                 self.close_empty_page();
-                self.show_failure("This file could not be read as a picture", error);
+                self.show_failure("This file could not be added", error);
             }
         }
     }
@@ -246,14 +262,14 @@ impl App {
             };
 
             let draft = self.drafts.get(&chat_id);
-            let outgoing = PhotoToSend {
+            let outgoing = FileToSend {
                 chat: chat_id.clone(),
-                photo: ready.prepared.clone(),
+                file: ready.prepared.clone(),
                 caption: String::from(picture.caption.text().trim()),
                 answers: draft.and_then(Draft::answered_place),
             };
 
-            if let Err(error) = whatsapp::write_photo(&self.store, outgoing) {
+            if let Err(error) = whatsapp::write_file(&self.store, outgoing) {
                 failure = Some(error);
                 break;
             }
@@ -271,7 +287,7 @@ impl App {
         self.close_empty_page();
 
         if let Some(error) = failure {
-            self.show_failure("The picture could not be sent", error);
+            self.show_failure("The file could not be sent", error);
         }
 
         Task::batch([self.show_newest(), self.send_next(chat_id)])
@@ -287,14 +303,19 @@ async fn prepare(source: PictureSource) -> Result<ReadyPicture, String> {
 }
 
 pub fn prepare_now(source: PictureSource) -> Result<ReadyPicture, String> {
-    let prepared = whatsapp::prepare_image(source)?;
-    let large = picture::decode_within(&prepared.jpeg, SHOWN_SIDE)?;
-    let small = picture::decode_square(&prepared.jpeg, SMALL_SIDE)?;
+    let prepared = whatsapp::prepare(source)?;
+    let shown = prepared.picture().map(show).transpose()?;
 
     Ok(ReadyPicture {
         prepared: Arc::new(prepared),
-        large,
-        small,
+        shown,
+    })
+}
+
+fn show(jpeg: &[u8]) -> Result<ShownPicture, String> {
+    Ok(ShownPicture {
+        large: picture::decode_within(jpeg, SHOWN_SIDE)?,
+        small: picture::decode_square(jpeg, SMALL_SIDE)?,
     })
 }
 

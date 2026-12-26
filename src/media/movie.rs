@@ -57,6 +57,10 @@ impl Movie {
         })
     }
 
+    pub fn size(&self) -> (u32, u32) {
+        self.track.size
+    }
+
     pub fn seconds(&self) -> f64 {
         self.track.seconds()
     }

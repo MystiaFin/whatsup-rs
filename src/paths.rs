@@ -3,6 +3,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 fn data_dir() -> PathBuf {
+    // tests must never touch the real chats
+    if cfg!(test) {
+        return std::env::temp_dir().join("wa-iced-test-data");
+    }
+
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
 
     base.join("wa-iced")
@@ -61,6 +66,26 @@ pub fn unfinished(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+// what was left behind when the app ended in the middle of something
+pub fn remove_unfinished() -> io::Result<()> {
+    for entry in fs::read_dir(media_dir())? {
+        let path = entry?.path();
+
+        if is_unfinished(&path) {
+            fs::remove_file(path)?;
+        }
+    }
+
+    Ok(())
+}
+
+// these have two endings, the names of whole files have one
+fn is_unfinished(path: &Path) -> bool {
+    let is_part = path.extension().is_some_and(|ending| ending == "part");
+
+    is_part && Path::new(path.file_stem().unwrap_or_default()).extension().is_some()
+}
+
 fn keep_letters_and_digits(text: &str) -> String {
     text.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -98,5 +123,7 @@ mod tests {
         let path = media_file("1@s.whatsapp.net", "A", "part");
 
         assert_eq!(unfinished(&path), media_dir().join("1swhatsappnet-A.part.part"));
+        assert!(is_unfinished(&unfinished(&path)));
+        assert!(!is_unfinished(&path));
     }
 }

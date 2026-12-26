@@ -14,6 +14,7 @@ use crate::store::{MediaSource, Store};
 
 use self::expired::{FetchProblem, ask_phone, fetch_or_ask};
 use self::file::MediaFile;
+pub(super) use self::file::{LARGEST_FILE, read_extension};
 use self::line::Line;
 
 // bigger ones wait for a click
@@ -25,7 +26,7 @@ static LINE: Line = Line::new(4);
 static DOWNLOADS: [Mutex<()>; 64] = [const { Mutex::const_new(()) }; 64];
 
 // a file that is not complete yet, it goes away unless it gets its real name
-struct Part(PathBuf);
+pub(super) struct Part(pub(super) PathBuf);
 
 impl Drop for Part {
     fn drop(&mut self) {

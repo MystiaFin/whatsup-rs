@@ -8,6 +8,7 @@ mod forward;
 mod group;
 mod history;
 mod media;
+mod new_file;
 mod message;
 mod outbox;
 mod people;
@@ -23,13 +24,14 @@ pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
-pub use media::{PictureSource, PreparedImage, prepare_image};
+pub use media::PictureSource;
+pub use new_file::{Prepared, PreparedFile, prepare};
 pub use message::{MessageChange, PinDuration};
 pub use outbox::{SendResult, send_unsent};
 pub use people::{load_about, load_blocked, set_blocked};
 pub use read_marks::{mark_played, mark_read};
 pub use session::run;
-pub use write::{MessagePlace, PhotoToSend, TextToSend, write_photo, write_text};
+pub use write::{MessagePlace, FileToSend, TextToSend, write_file, write_text, write_voice};
 
 use std::sync::Arc;
 

@@ -32,6 +32,8 @@ pub enum Turn {
 pub struct Track {
     pub parameters: Parameters,
     pub turn: Turn,
+    // upright, as the file says
+    pub size: (u32, u32),
     pub samples: Vec<Sample>,
 }
 
@@ -145,17 +147,30 @@ fn read_track(track: &[u8], media: &[u8]) -> Result<Track, String> {
     let entry = find(tables, b"stsd")
         .and_then(|kinds| kinds.get(8..))
         .and_then(|entries| find(entries, b"avc1"))
-        .and_then(|entry| entry.get(78..))
+        .ok_or("the video is not h264")?;
+    let details = entry
+        .get(78..)
         .and_then(|details| find(details, b"avcC"))
         .ok_or("the video is not h264")?;
 
     let turn = find(track, b"tkhd").map_or(Turn::None, read_turn);
 
     Ok(Track {
-        parameters: parameters::read(entry)?,
+        parameters: parameters::read(details)?,
         turn,
+        size: read_size(entry, turn),
         samples: read_samples(media, tables)?,
     })
+}
+
+fn read_size(entry: &[u8], turn: Turn) -> (u32, u32) {
+    let side = |place: usize| u32::from(entry[place]) << 8 | u32::from(entry[place + 1]);
+    let (width, height) = (side(24), side(26));
+
+    match turn {
+        Turn::Quarter | Turn::ThreeQuarters => (height, width),
+        Turn::None | Turn::Half => (width, height),
+    }
 }
 
 fn read_turn(header: &[u8]) -> Turn {

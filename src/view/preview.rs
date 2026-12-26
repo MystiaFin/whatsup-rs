@@ -182,6 +182,23 @@ impl Preview {
         assert!(self.app.viewer.is_none());
     }
 
+    // a video, a sound and a document on the page before sending
+    fn add_files(&mut self) {
+        crate::paths::create_data_dirs().unwrap();
+        let document = self.folder.join("Route and packing list.pdf");
+        std::fs::write(&document, [0; 5000]).unwrap();
+
+        for path in [sample("clip.mp4"), sample("tone.mp3"), document] {
+            let file = PictureSource::File(path);
+            let chat = self.app.open_chat.as_ref().unwrap().id.clone();
+            self.send(Message::Pictures(PicturesMessage::Add(chat, vec![file.clone()])));
+
+            let number = self.app.picture_count;
+            let ready = prepare_now(file);
+            self.send(Message::Pictures(PicturesMessage::Prepared(number, ready)));
+        }
+    }
+
     fn open_video(&mut self) {
         self.send(Message::Viewer(ViewerMessage::Open("video".into())));
         let arrived = PhotoMessage::Arrived(Ok(()));
@@ -230,8 +247,15 @@ impl Preview {
             self.send(Message::Pictures(PicturesMessage::Prepared(number, ready)));
         }
 
+        self.add_files();
+        let count = self.app.picture_page().unwrap().pictures.len();
+
         self.send(Message::Pictures(PicturesMessage::Show(0)));
         self.save(&format!("{name}-pictures"), WIDE);
+        self.send(Message::Pictures(PicturesMessage::Show(count - 3)));
+        self.save(&format!("{name}-new-video"), WIDE);
+        self.send(Message::Pictures(PicturesMessage::Show(count - 1)));
+        self.save(&format!("{name}-new-document"), WIDE);
         self.send(Message::Pictures(PicturesMessage::Close));
 
         let info = |id: &str| Message::Info(InfoMessage::Open(id.into()));
@@ -506,6 +530,14 @@ fn messages_can_change_their_shape() {
     preview.send(Message::Sound(SoundMessage::Stop));
     preview.lay_out(&mut tree, &renderer);
 
+    preview.add_files();
+
+    for place in 0..3 {
+        preview.send(Message::Pictures(PicturesMessage::Show(place)));
+        preview.lay_out(&mut tree, &renderer);
+    }
+
+    preview.send(Message::Pictures(PicturesMessage::Close));
     preview.open_video();
     preview.lay_out(&mut tree, &renderer);
     preview.send(Message::Escape);

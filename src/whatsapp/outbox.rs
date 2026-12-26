@@ -1,12 +1,11 @@
-use std::path::Path;
+mod upload;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use whatsapp_rust::download::MediaType;
 use whatsapp_rust::prelude::{Client, Event, Jid, ProtoMessage, wa};
 use whatsapp_rust::types::events::{EventHandler, EventInterest, EventKind};
-use whatsapp_rust::upload::UploadOptions;
 use whatsapp_rust::{MessageId, SendError, SendOptions, SendRequest};
 
 use super::content::{self, Content};
@@ -100,7 +99,7 @@ async fn try_to_send(
     let original = load_original(store, chat, id)?;
     let mut message = rebuild(&original).ok_or("nothing is stored to send it again")?;
 
-    upload_file(client, &original, &mut message).await?;
+    upload::upload_file(client, original.media_path.as_deref(), &mut message).await?;
 
     let timer = find_timer(client, store, chat)
         .await?
@@ -146,39 +145,6 @@ fn check_waiting(store: &Store, chat: &str, id: &str) -> Result<(), Failure> {
     }
 
     Err(Failure::Dropped)
-}
-
-// a forwarded file is already there
-async fn upload_file(
-    client: &Client,
-    original: &Original,
-    message: &mut wa::Message,
-) -> Result<(), Failure> {
-    let Some(image) = message.image_message.as_option_mut() else {
-        return Ok(());
-    };
-
-    if image.media_key.is_some() {
-        return Ok(());
-    }
-
-    let path = original.media_path.as_deref().ok_or("the file is gone")?;
-    let bytes = tokio::fs::read(Path::new(path)).await?;
-
-    let upload = client
-        .upload(bytes, MediaType::Image, UploadOptions::new())
-        .await
-        .map_err(|error| Failure::Passing(error.to_string()))?;
-
-    image.url = Some(upload.url);
-    image.direct_path = Some(upload.direct_path);
-    image.media_key = Some(upload.media_key.to_vec());
-    image.media_key_timestamp = Some(upload.media_key_timestamp);
-    image.file_sha256 = Some(upload.file_sha256.to_vec());
-    image.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
-    image.file_length = Some(upload.file_length);
-
-    Ok(())
 }
 
 fn read_keys(message: &wa::Message) -> Option<Vec<u8>> {

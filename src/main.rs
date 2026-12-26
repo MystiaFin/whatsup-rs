@@ -28,6 +28,10 @@ fn main() -> iced::Result {
         std::process::exit(1);
     };
 
+    if let Err(error) = paths::remove_unfinished() {
+        log::warn!("failed to remove unfinished files: {error}");
+    }
+
     let store = match Store::open(&paths::chats_file()) {
         Ok(store) => Arc::new(store),
         Err(error) => {
