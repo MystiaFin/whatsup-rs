@@ -6,6 +6,7 @@ use super::bubble::ticks;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
+use super::scroll_area::scroll_area;
 use super::{search, style, time};
 use crate::app::{App, ChatMessage, Connection, Filter, Message, SEARCH, SearchMessage};
 use crate::store::{Chat, Kind, LastMessage};
@@ -175,11 +176,12 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         list = list.push(search::hit_row(app, hit, wanted));
     }
 
-    scrollable(list)
+    let list = scrollable(list)
         .direction(style::scrollbar_of(6.0))
         .height(Fill)
-        .style(style::hidden_scrollbar)
-        .into()
+        .style(style::hidden_scrollbar);
+
+    scroll_area(list).into()
 }
 
 // leads to the archived chats, the number says how many of them are unread

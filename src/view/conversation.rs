@@ -11,11 +11,12 @@ use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::wallpaper::wallpaper;
 use super::quote::quote;
+use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::spinner::spinner;
 use super::{bubble, pinned, style, time};
 use crate::app::{
-    App, COMPOSER, LIST_PADDING, ScrollPlace, ChatMessage, DraftMessage, JUMP_TARGET, MESSAGE_LIST, Message, MessageAction,
+    App, COMPOSER, LIST_PADDING, ChatMessage, DraftMessage, JUMP_TARGET, MESSAGE_LIST, Message, MessageAction,
     OlderMessages, OpenChat, Purpose, SearchMessage, can_be_answered, is_chat_search,
 };
 use crate::store::{self, Kind};
@@ -37,7 +38,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .into();
     };
 
-    let mut messages = stack![container(message_list(app, chat)).align_bottom(Fill)];
+    // without the clip its layers are as big as the window, and so is what is painted again
+    let mut messages = stack![container(message_list(app, chat)).align_bottom(Fill)].clip(true);
 
     if !chat.sees_newest {
         messages = messages.push(newest_button());
@@ -177,22 +179,19 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .width(Fill)
         .padding(Padding::ZERO.top(LIST_PADDING).bottom(LIST_PADDING));
 
-    scrollable(list)
+    let list = scrollable(list)
         .id(MESSAGE_LIST)
         .direction(style::scrollbar_of(2.0))
         .anchor_bottom()
-        .on_scroll(|viewport| Message::Chat(ChatMessage::Scrolled(read_place(viewport))))
         .width(Fill)
-        .style(style::scrollbar)
-        .into()
-}
+        .style(style::scrollbar);
 
-fn read_place(viewport: scrollable::Viewport) -> ScrollPlace {
-    // the list is anchored to the bottom, so it counts from there
-    ScrollPlace {
-        from_start: viewport.absolute_offset_reversed().y,
-        from_end: viewport.absolute_offset().y,
-    }
+    scroll_area(list)
+        .on_move(|place| {
+            app.reacts_to(place)
+                .then_some(Message::Chat(ChatMessage::Scrolled(place)))
+        })
+        .into()
 }
 
 // what stands above the first message, none at the start of the chat

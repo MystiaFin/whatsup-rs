@@ -23,6 +23,7 @@ mod presence;
 #[cfg(test)]
 mod preview;
 mod quote;
+mod scroll_area;
 mod search;
 mod selection;
 mod sidebar;

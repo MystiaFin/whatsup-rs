@@ -52,6 +52,17 @@ pub struct OpenChat {
     pub jump_target: Option<String>,
 }
 
+impl OpenChat {
+    fn sees_newest_at(&self, from_end: f32) -> bool {
+        self.until.is_none() && from_end < NEAR_END
+    }
+
+    // some newer ones are stored but not in the list
+    fn is_near_newer(&self, place: ScrollPlace) -> bool {
+        self.until.is_some() && place.from_end < NEAR_LOADED
+    }
+}
+
 impl App {
     pub(super) fn update_chat(&mut self, message: ChatMessage) -> Task<Message> {
         match message {
@@ -96,6 +107,21 @@ impl App {
         Task::batch([scroll_down, self.mark_open_chat_read()])
     }
 
+    // the view asks before it reports a move, most of them change nothing
+    pub fn reacts_to(&self, place: ScrollPlace) -> bool {
+        let Some(chat) = &self.open_chat else {
+            return false;
+        };
+
+        if chat.jump_target.is_some() {
+            return false;
+        }
+
+        chat.sees_newest_at(place.from_end) != chat.sees_newest
+            || self.is_near_older(chat, place)
+            || chat.is_near_newer(place)
+    }
+
     fn notice_scroll(&mut self, place: ScrollPlace) -> Task<Message> {
         let is_jumping = |chat: &OpenChat| chat.jump_target.is_some();
 
@@ -112,20 +138,24 @@ impl App {
             return Task::none();
         };
 
-        if chat.until.is_some() && place.from_end < NEAR_LOADED {
+        if chat.is_near_newer(place) {
             return self.load_newer(place.from_end);
         }
 
+        if self.is_near_older(chat, place) {
+            return self.load_older();
+        }
+
+        Task::none()
+    }
+
+    fn is_near_older(&self, chat: &OpenChat, place: ScrollPlace) -> bool {
         let can_load = matches!(
             self.older_messages(chat),
             OlderMessages::Stored | OlderMessages::OnPhone
         );
 
-        if can_load && place.from_start < NEAR_LOADED {
-            return self.load_older();
-        }
-
-        Task::none()
+        can_load && place.from_start < NEAR_LOADED
     }
 
     pub(super) fn notice_newest(&mut self, from_end: f32) -> Task<Message> {
@@ -134,7 +164,7 @@ impl App {
         };
 
         let saw_newest = chat.sees_newest;
-        chat.sees_newest = chat.until.is_none() && from_end < NEAR_END;
+        chat.sees_newest = chat.sees_newest_at(from_end);
 
         if saw_newest || !chat.sees_newest {
             return Task::none();
