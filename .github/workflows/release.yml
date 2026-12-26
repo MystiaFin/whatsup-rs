@@ -1,20 +1,13 @@
 name: release
 
+# a tag like v0.1.0 makes a release. started by hand, it only builds
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
-
-# a newer push makes the older build useless
-concurrency:
-  group: release
-  cancel-in-progress: true
-
-env:
-  VERSION: 0.1.${{ github.run_number }}
 
 jobs:
   build:
@@ -27,6 +20,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: read the version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "the tag is $GITHUB_REF_NAME, but Cargo.toml says $VERSION"
+            exit 1
+          fi
       - run: rustup update stable --no-self-update && rustup default stable
       # keeps the compiled libraries for the next time
       - uses: Swatinem/rust-cache@v2
@@ -55,17 +57,27 @@ jobs:
           path: out
 
   publish:
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: read the version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "the tag is $GITHUB_REF_NAME, but Cargo.toml says $VERSION"
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
-      - run: gh release create "v$VERSION" out/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+      - run: gh release create "v$VERSION" out/* --title "$VERSION" --generate-notes
 
       # the flake on this branch downloads the finished program instead of compiling it
       - name: update the branch for nix
