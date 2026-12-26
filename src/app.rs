@@ -48,7 +48,7 @@ pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
 pub use group::GroupAction;
 pub use history::OlderMessages;
 pub use info::{INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH};
-pub use layers::{Dialog, Layer, Menu, open_menu};
+pub use layers::{Anchor, Dialog, Layer, Menu, open_menu, open_menu_to};
 #[cfg(test)]
 pub use message_menu::tests::message as made_up_message;
 pub use links::split_links;
@@ -83,7 +83,7 @@ use std::time::Instant;
 
 use iced::keyboard::Modifiers;
 use iced::widget::operation;
-use iced::{Point, Size, Subscription, Task, stream, window};
+use iced::{Size, Subscription, Task, stream, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
@@ -229,7 +229,7 @@ pub enum Message {
     SaveCopy(PathBuf, String),
     OpenFile(String),
 
-    OpenMenu(Menu, Point),
+    OpenMenu(Menu, Anchor),
     CloseLayer,
     OpenLink(String),
     HidePanel,

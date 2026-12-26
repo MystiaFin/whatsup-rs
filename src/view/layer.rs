@@ -7,12 +7,20 @@ use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageActi
 // none when the message it belongs to is gone
 pub fn view<'a>(app: &'a App, layer: &'a Layer) -> Option<Element<'a, Message>> {
     match layer {
-        Layer::Menu { menu, at } => Some(popup::view(menu_content(app, menu)?, *at)),
+        Layer::Menu { menu, at } => {
+            let content = menu_content(app, menu, at.opens_left)?;
+
+            Some(popup::view(content, *at, app.appearance.scale, format!("{menu:?}")))
+        }
         Layer::Dialog(dialog) => Some(dialog::view(dialog_content(app, dialog))),
     }
 }
 
-fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<Element<'a, Message>> {
+fn menu_content<'a>(
+    app: &'a App,
+    menu: &'a Menu,
+    opens_left: bool,
+) -> Option<Element<'a, Message>> {
     let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
 
     let content = match menu {
@@ -25,8 +33,8 @@ fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<Element<'a, Message>
 
             chat_menu::member(app.member(id)?, group.i_am_admin)
         }
-        Menu::Message(id) => message_menu::view(app.message(id)?, is_group),
-        Menu::React(id) => message_menu::emoji_bar(app.message(id)?),
+        Menu::Message(id) => message_menu::view(app.message(id)?, is_group, opens_left),
+        Menu::React(id) => message_menu::reaction_pill(app.message(id)?),
         Menu::PinTime(id) => message_menu::pin_times(id),
         Menu::Failed(id) => message_menu::unsent(app.message(id)?),
         Menu::Reactors { id, reactors } => message_menu::reactors(app, id, reactors),

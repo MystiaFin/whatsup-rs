@@ -11,7 +11,7 @@ use iced::{Element, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Them
 
 use super::style::{self, Pick};
 
-type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
+pub type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
 
 /// One line of text that ends in "…" when it does not fit, iced cannot do that itself.
 pub struct Ellipsis<'a> {
@@ -67,7 +67,7 @@ struct State {
     paragraph: Paragraph,
 }
 
-fn measure(content: &str, size: f32, font: Font) -> Paragraph {
+pub fn measure(content: &str, size: f32, font: Font) -> Paragraph {
     Paragraph::with_text(Text {
         content,
         bounds: Size::INFINITE,

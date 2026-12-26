@@ -1,5 +1,5 @@
-use iced::widget::{Column, button, column, row, text};
-use iced::{Center, Element, Fill};
+use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::{Alignment, Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
@@ -12,31 +12,59 @@ use crate::store::{self, ME, Reactor};
 use crate::whatsapp::PinDuration;
 
 const USUAL_EMOJIS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
-const EMOJI_SIZE: f32 = 24.0;
+const EMOJI_SIZE: f32 = 16.0;
+// an emoji with the room around it
+pub const CELL: f32 = 31.0;
+pub const PILL_HEIGHT: f32 = 37.0;
+pub const PILL_EDGE: f32 = 2.0;
+const PILL_GAP: f32 = 5.0;
 const REACTOR_AVATAR: f32 = 32.0;
 
-pub fn view<'a>(message: &store::Message, is_group: bool) -> Element<'a, Message> {
+// two boxes, their edges are level on the side of the bubble
+pub fn view<'a>(message: &store::Message, is_group: bool, opens_left: bool) -> Element<'a, Message> {
     let now = chrono::Utc::now().timestamp();
     let mut entries = Vec::new();
+    let mut last_entries = Vec::new();
 
     for action in actions_for(message, is_group, now) {
-        entries.push(entry(message, action));
+        let is_last = matches!(action, MessageAction::AskReport | MessageAction::Delete);
+        let group = if is_last { &mut last_entries } else { &mut entries };
+
+        group.push(entry(message, action));
     }
 
-    let entries = popup::entries(entries);
+    let menu = popup::menu(vec![entries, last_entries]);
 
     if !can_be_answered(message) {
-        return entries.into();
+        return menu;
     }
 
-    column![emoji_bar(message), popup::separator(), entries]
-        .width(emoji_bar_width())
+    let side = if opens_left {
+        Alignment::End
+    } else {
+        Alignment::Start
+    };
+
+    column![reaction_pill(message), menu]
+        .spacing(PILL_GAP)
+        .align_x(side)
         .into()
 }
 
-// "+" for every other emoji belongs here, it comes with the emoji picker
-pub fn emoji_bar<'a>(message: &store::Message) -> Element<'a, Message> {
-    let mut bar = row![].align_y(Center);
+pub fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
+    pill(emoji_row(message))
+}
+
+pub fn pill<'a>(line: Row<'a, Message>) -> Element<'a, Message> {
+    let line = container(line)
+        .padding([0.0, PILL_EDGE])
+        .center_y(PILL_HEIGHT);
+
+    popup::frame(line, PILL_HEIGHT / 2.0)
+}
+
+pub fn emoji_row<'a>(message: &store::Message) -> Row<'a, Message> {
+    let mut line = row![].align_y(Center);
 
     for emoji in USUAL_EMOJIS {
         let is_mine = message
@@ -47,28 +75,24 @@ pub fn emoji_bar<'a>(message: &store::Message) -> Element<'a, Message> {
         // a second press takes it back
         let reaction = if is_mine { "" } else { emoji };
         let action = MessageAction::React(String::from(reaction));
+        let emoji = text(emoji).font(EMOJI).size(EMOJI_SIZE);
 
-        let emoji = button(text(emoji).font(EMOJI).size(EMOJI_SIZE))
-            .padding([4, 6])
+        let emoji = button(container(emoji).center(CELL))
+            .padding(0)
             .style(style::emoji_button(is_mine))
-            .on_press(Message::Act(message.id.clone(), action));
+            .on_press(act(message, action));
 
-        bar = bar.push(emoji);
+        line = line.push(emoji);
     }
 
-    bar.into()
-}
-
-// an emoji is a little wider than its size
-fn emoji_bar_width() -> f32 {
-    USUAL_EMOJIS.len() as f32 * (EMOJI_SIZE * 1.25 + 12.0)
+    line
 }
 
 pub fn unsent<'a>(message: &store::Message) -> Element<'a, Message> {
     let choices = [MessageAction::SendAgain, MessageAction::Delete];
     let entries = choices.map(|action| entry(message, action));
 
-    popup::entries(entries.into()).into()
+    popup::menu(vec![entries.into()])
 }
 
 pub fn pin_times<'a>(id: &str) -> Element<'a, Message> {
@@ -88,7 +112,7 @@ pub fn pin_times<'a>(id: &str) -> Element<'a, Message> {
         )
     };
 
-    popup::entries(times.into_iter().map(entry).collect()).into()
+    popup::menu(vec![times.into_iter().map(entry).collect()])
 }
 
 pub fn reactors<'a>(app: &App, id: &str, reactors: &[Reactor]) -> Element<'a, Message> {
@@ -98,7 +122,7 @@ pub fn reactors<'a>(app: &App, id: &str, reactors: &[Reactor]) -> Element<'a, Me
         lines = lines.push(reactor_row(app, id, reactor));
     }
 
-    lines.into()
+    popup::frame(container(lines).padding(8), style::POPUP_RADIUS)
 }
 
 fn reactor_row<'a>(app: &App, id: &str, reactor: &Reactor) -> Element<'a, Message> {
@@ -164,9 +188,7 @@ fn entry(message: &store::Message, action: MessageAction) -> Entry {
         MessageAction::Select => (Icon::Select, "Select"),
         MessageAction::AskReport | MessageAction::Report => (Icon::Report, "Report"),
         MessageAction::Edit => (Icon::Edit, "Edit"),
-        MessageAction::Delete => {
-            return Entry::dangerous(Icon::Delete, "Delete", act(message, action));
-        }
+        MessageAction::Delete => (Icon::Delete, "Delete"),
     };
 
     Entry::new(icon, label, act(message, action))

@@ -1,12 +1,12 @@
 use iced::widget::{Space, button, container, row};
 use iced::{Center, Element, Fill, padding};
 
-use super::super::click::{on_press, on_right_press};
+use super::super::click::{on_press, on_press_right, on_right_press};
 use super::super::hover::on_row_hover;
 use super::super::icon::{Icon, icon};
 use super::super::over::over;
 use super::super::style;
-use crate::app::{Menu, Message, MessageAction, can_be_answered, open_menu};
+use crate::app::{Menu, Message, MessageAction, can_be_answered, open_menu, open_menu_to};
 use crate::store;
 
 const BUTTON_SIZE: f32 = 30.0;
@@ -24,14 +24,14 @@ pub fn with_menu<'a>(
     let arrow = container(arrow)
         .padding([2, 4])
         .style(style::bubble(message.from_me, false));
-    let arrow = container(over(arrow, on_press(open_menu(menu.clone()))))
+    let arrow = container(over(arrow, on_press_right(open_menu_to(menu.clone(), message.from_me))))
         .align_right(Fill)
         .height(Fill)
         .padding(3);
 
     over(
         over(bubble, on_row_hover(arrow)),
-        on_right_press(open_menu(menu)),
+        on_right_press(open_menu_to(menu, message.from_me)),
     )
     .into()
 }

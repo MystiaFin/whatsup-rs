@@ -1,4 +1,4 @@
-use iced::border;
+use iced::border::{self, Radius};
 use iced::widget::{button, checkbox, container};
 use iced::{Background, Color, Theme};
 
@@ -25,13 +25,15 @@ pub fn toast_button(theme: &Theme, _status: button::Status) -> button::Style {
 pub const POPUP_RADIUS: f32 = 14.0;
 
 // menus and dialogs. the line keeps them apart from what lies below in the dark theme
-pub fn popup(theme: &Theme) -> container::Style {
-    let colors = colors(theme);
+pub fn popup(radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let colors = colors(theme);
 
-    container::Style::default()
-        .background(colors.popup)
-        .color(colors.text)
-        .border(border::rounded(POPUP_RADIUS).width(1).color(colors.popup_line))
+        container::Style::default()
+            .background(colors.popup)
+            .color(colors.text)
+            .border(border::rounded(radius).width(1).color(colors.popup_line))
+    }
 }
 
 // over the window while a dialog is open
@@ -51,6 +53,14 @@ pub fn menu_entry(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+// as wide as the menu, so the first and the last one follow its round corners
+pub fn menu_line(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| button::Style {
+        border: border::rounded(radius),
+        ..menu_entry(theme, status)
+    }
+}
+
 // the one i gave stays lit
 pub fn emoji_button(is_mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
@@ -60,7 +70,10 @@ pub fn emoji_button(is_mine: bool) -> impl Fn(&Theme, button::Status) -> button:
             status
         };
 
-        menu_entry(theme, shown_status)
+        button::Style {
+            border: border::rounded(ROUND),
+            ..menu_entry(theme, shown_status)
+        }
     }
 }
 

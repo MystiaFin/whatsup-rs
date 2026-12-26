@@ -1,28 +1,58 @@
 mod placed;
 
-use iced::widget::{Column, button, column, container, mouse_area, opaque, row, text};
-use iced::{Center, Element, Fill, Point};
+use iced::advanced::text::Paragraph;
+use iced::border::Radius;
+use iced::widget::{Column, Space, button, column, container, mouse_area, opaque, row};
+use iced::{Center, Element, Fill, padding};
 
+use super::ellipsis::{ellipsis, measure};
 use super::icon::{Icon, icon};
+use super::pop_out::pop_out;
 use super::soft_shadow::lifted;
 use super::style::{self, Pick};
-use crate::app::Message;
+use crate::app::{Anchor, Message};
 
 use self::placed::placed;
 
-const ICON_SIZE: f32 = 20.0;
-const TEXT_SIZE: f32 = 15.0;
-const ENTRY_HEIGHT: f32 = 36.0;
-const NARROWEST: f32 = 180.0;
-const WIDEST: f32 = 300.0;
+// above the first and below the last entry
+const EDGE: f32 = 5.0;
+const ENTRY_HEIGHT: f32 = 32.5;
+const LABEL_START: f32 = 40.0;
+const LABEL_END: f32 = 16.0;
+const SUBMENU_ROOM: f32 = 28.0;
+const WIDEST: f32 = 340.0;
+
+// how the lines of a menu or a page look
+struct Look {
+    text_size: f32,
+    icon_size: f32,
+    icon_color: Pick,
+    gap: f32,
+}
+
+// the drawings leave some of their box empty, what can be seen is 14 wide
+const IN_MENU: Look = Look {
+    text_size: 13.0,
+    icon_size: 17.0,
+    icon_color: |colors| colors.text,
+    gap: 10.0,
+};
+const ON_PAGE: Look = Look {
+    text_size: 15.0,
+    icon_size: 20.0,
+    icon_color: |colors| colors.secondary,
+    gap: 12.0,
+};
 
 // one line of a menu
 pub struct Entry {
     pub icon: Icon,
     pub label: String,
     pub message: Message,
-    // for what cannot be taken back
+    // red on a page, menus do not tell
     pub is_dangerous: bool,
+    // more to choose from follows
+    pub has_submenu: bool,
 }
 
 impl Entry {
@@ -32,22 +62,21 @@ impl Entry {
             label: label.into(),
             message,
             is_dangerous: false,
-        }
-    }
-
-    pub fn dangerous(icon: Icon, label: impl Into<String>, message: Message) -> Self {
-        Self {
-            is_dangerous: true,
-            ..Self::new(icon, label, message)
+            has_submenu: false,
         }
     }
 }
 
 // everything outside of it closes the menu, also turning the wheel
-pub fn view(content: Element<'_, Message>, at: Point) -> Element<'_, Message> {
-    let frame = container(content).padding(8).style(style::popup);
+pub fn view(
+    content: Element<'_, Message>,
+    at: Anchor,
+    scale: f32,
+    name: String,
+) -> Element<'_, Message> {
+    let content = pop_out(content, at.point, scale, name);
 
-    let outside = mouse_area(placed(opaque(lifted(frame, style::POPUP_RADIUS)), at))
+    let outside = mouse_area(placed(content, at))
         .on_press(Message::CloseLayer)
         .on_right_press(Message::CloseLayer)
         .on_scroll(|_delta| Message::CloseLayer);
@@ -55,45 +84,113 @@ pub fn view(content: Element<'_, Message>, at: Point) -> Element<'_, Message> {
     opaque(outside)
 }
 
-pub fn entries<'a>(entries: Vec<Entry>) -> Column<'a, Message> {
-    let mut longest_label = 0;
+// one floating box, a layer can have several
+pub fn frame<'a>(
+    content: impl Into<Element<'a, Message>>,
+    radius: f32,
+) -> Element<'a, Message> {
+    let frame = container(content).style(style::popup(radius));
 
-    for entry in &entries {
-        longest_label = usize::max(longest_label, entry.label.chars().count());
-    }
-
-    // buttons fill what is there, so the menu needs a width of its own
-    let width = (longest_label as f32 * TEXT_SIZE * 0.55 + 64.0).clamp(NARROWEST, WIDEST);
-
-    column(entries.into_iter().map(entry_row)).width(width)
+    lifted(opaque(frame), radius)
 }
 
-pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
-    let (icon_color, label_color): (Pick, Pick) = if entry.is_dangerous {
-        (|colors| colors.danger, |colors| colors.danger)
-    } else {
-        (|colors| colors.secondary, |colors| colors.text)
-    };
+// a line lies between the groups
+pub fn menu<'a>(groups: Vec<Vec<Entry>>) -> Element<'a, Message> {
+    let groups: Vec<_> = groups.into_iter().filter(|group| !group.is_empty()).collect();
+    let mut widest = 0.0;
 
-    let label = text(entry.label)
-        .size(TEXT_SIZE)
-        .style(style::ink(label_color));
-    let line = row![icon(entry.icon, ICON_SIZE, icon_color), label]
-        .spacing(12)
-        .align_y(Center);
+    for entry in groups.iter().flatten() {
+        widest = f32::max(widest, width_of(entry));
+    }
+
+    let last_group = groups.len().saturating_sub(1);
+    let mut lines = Column::new().width(f32::min(widest, WIDEST));
+
+    for (group_place, group) in groups.into_iter().enumerate() {
+        if group_place > 0 {
+            lines = lines.push(separator());
+        }
+
+        let last_entry = group.len() - 1;
+
+        for (place, entry) in group.into_iter().enumerate() {
+            let inner = style::POPUP_RADIUS - EDGE;
+            let mut radius = Radius::new(0.0);
+
+            if group_place == 0 && place == 0 {
+                radius = radius.top(inner);
+            }
+
+            if group_place == last_group && place == last_entry {
+                radius = radius.bottom(inner);
+            }
+
+            lines = lines.push(menu_line(entry, radius));
+        }
+    }
+
+    frame(container(lines).padding([EDGE, 0.0]), style::POPUP_RADIUS)
+}
+
+// buttons fill what is there, so a menu needs a width of its own
+fn width_of(entry: &Entry) -> f32 {
+    let label = measure(&entry.label, IN_MENU.text_size, style::FONT);
+    let submenu = if entry.has_submenu { SUBMENU_ROOM } else { 0.0 };
+
+    LABEL_START + label.min_width().ceil() + LABEL_END + submenu
+}
+
+fn menu_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
+    let left = LABEL_START - IN_MENU.gap - IN_MENU.icon_size;
+    let mut line = row![content(&entry, &IN_MENU, |colors| colors.text)].align_y(Center);
+
+    if entry.has_submenu {
+        line = line.push(icon(Icon::Submenu, 12.0, |colors| colors.text));
+    }
 
     button(container(line).center_y(Fill))
         .width(Fill)
         .height(ENTRY_HEIGHT)
+        .padding(padding::left(left).right(LABEL_END))
+        .style(style::menu_line(radius))
+        .on_press(entry.message)
+        .into()
+}
+
+// the same entry on a page, larger
+pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
+    let (look, label_color): (Look, Pick) = if entry.is_dangerous {
+        let look = Look {
+            icon_color: |colors| colors.danger,
+            ..ON_PAGE
+        };
+
+        (look, |colors| colors.danger)
+    } else {
+        (ON_PAGE, |colors| colors.text)
+    };
+
+    button(container(content(&entry, &look, label_color)).center_y(Fill))
+        .width(Fill)
+        .height(36)
         .padding([0, 12])
         .style(style::menu_entry)
         .on_press(entry.message)
         .into()
 }
 
-pub fn separator<'a>() -> Element<'a, Message> {
-    let line = container(iced::widget::Space::new().width(Fill).height(1))
+fn content<'a>(entry: &Entry, look: &Look, label_color: Pick) -> Element<'a, Message> {
+    let label = ellipsis(entry.label.clone(), look.text_size, label_color);
+
+    row![icon(entry.icon, look.icon_size, look.icon_color), label]
+        .spacing(look.gap)
+        .align_y(Center)
+        .into()
+}
+
+fn separator<'a>() -> Element<'a, Message> {
+    let line = container(Space::new().width(Fill).height(1))
         .style(style::fill(|colors| colors.list_line));
 
-    container(line).padding([6, 12]).into()
+    column![line].padding([3, 11]).into()
 }

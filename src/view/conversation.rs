@@ -7,7 +7,7 @@ use iced::widget::{
 use iced::{Alignment, Center, Element, Fill, Padding, padding};
 
 use super::avatar::avatar;
-use super::click::on_press;
+use super::click::on_press_right;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
 use super::list_item::list_item;
@@ -20,8 +20,9 @@ use super::soft_shadow::lifted;
 use super::spinner::spinner;
 use super::{bubble, pinned, recording, sound, style, time};
 use crate::app::{
-    App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
-    OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu,
+    App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET,
+    MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose,
+    RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu, open_menu_to,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -81,7 +82,7 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .on_press(Message::Search(SearchMessage::ShowInChat));
 
     let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text)).padding(8);
-    let menu = over(menu, on_press(open_menu(Menu::OpenChat(chat.id.clone()))));
+    let menu = over(menu, on_press_right(open_menu_to(Menu::OpenChat(chat.id.clone()), true)));
 
     let who = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), names.spacing(1)]
         .spacing(14)

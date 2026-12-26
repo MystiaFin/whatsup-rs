@@ -1,27 +1,31 @@
 //! Draws the app without a window, with made-up chats. To look at the result:
 //! `WA_ICED_SHOTS=/some/folder cargo test preview -- --ignored`
+//! With `WA_ICED_ONLY=menu` only the pictures with this in their name.
 
 mod made_up;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced::advanced::widget::Tree;
-use iced::advanced::{Layout, Renderer as _, layout, mouse};
+use iced::advanced::{Layout, Renderer as _, layout, mouse, Shell, clipboard};
 use iced::futures::executor::block_on;
 use iced::theme::Mode;
-use iced::{Pixels, Point, Rectangle, Renderer, Size, window};
+use iced::{Event, Pixels, Point, Rectangle, Renderer, Size, window};
 use image::RgbaImage;
 
 use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter, FilmMessage,
-    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
-    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker, ViewerMessage, Zoom, prepare_now,
+    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog,
+    DraftMessage, Filter, FilmMessage, ForwardDialog, Layer, Menu, Message, MessageAction, Photo,
+    PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
+    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker,
+    ViewerMessage, Zoom, prepare_now, Anchor,
 };
 use crate::media::film::Film;
 use crate::media::movie::tests::sample;
@@ -37,6 +41,8 @@ struct Preview {
     folder: PathBuf,
     store: Arc<Store>,
     app: App,
+    // how long ago the first frame was, none shows what moves at its end
+    age: Option<Duration>,
 }
 
 fn new_renderer() -> Renderer {
@@ -50,7 +56,7 @@ impl Preview {
         let (app, task) = App::new(store.clone());
         drop(task);
 
-        let mut preview = Self { folder, store, app };
+        let mut preview = Self { folder, store, app, age: None };
         preview.send(Message::Appearance(AppearanceMessage::Rescaled(SCALE)));
 
         preview
@@ -245,10 +251,20 @@ impl Preview {
         };
         self.send(Message::GroupLoaded("100@g.us".into(), Ok(group)));
 
-        let at = Point::new(1200.0, 560.0);
+        let at = Anchor {
+            point: Point::new(1200.0, 460.0),
+            opens_left: true,
+        };
         self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
         self.save(&format!("{name}-menu"), WIDE);
-        self.send(Message::OpenMenu(Menu::Message("a2".into()), Point::new(700.0, 100.0)));
+
+        for milliseconds in [15, 50, 129] {
+            self.age = Some(Duration::from_millis(milliseconds));
+            self.save(&format!("{name}-menu-after-{milliseconds}"), WIDE);
+        }
+
+        self.age = None;
+        self.send(Message::OpenMenu(Menu::Message("a2".into()), Point::new(700.0, 100.0).into()));
         self.save(&format!("{name}-menu-other"), WIDE);
         self.send(Message::OpenMenu(Menu::React("g11".into()), at));
         self.save(&format!("{name}-emojis"), WIDE);
@@ -277,14 +293,14 @@ impl Preview {
         let info = |id: &str| Message::Info(InfoMessage::Open(id.into()));
         self.send(info("100@g.us"));
         self.save(&format!("{name}-group-info"), WIDE);
-        self.send(Message::OpenMenu(Menu::Member("1@s.whatsapp.net".into()), Point::new(1250.0, 500.0)));
+        self.send(Message::OpenMenu(Menu::Member("1@s.whatsapp.net".into()), Point::new(1250.0, 500.0).into()));
         self.save(&format!("{name}-member-menu"), WIDE);
         self.send(info("1@s.whatsapp.net"));
         self.save(&format!("{name}-contact-info"), WIDE);
         self.send(Message::HidePanel);
-        self.send(Message::OpenMenu(Menu::Chat("1@s.whatsapp.net".into()), Point::new(300.0, 300.0)));
+        self.send(Message::OpenMenu(Menu::Chat("1@s.whatsapp.net".into()), Point::new(300.0, 300.0).into()));
         self.save(&format!("{name}-chat-menu"), WIDE);
-        self.send(Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::new(1450.0, 50.0)));
+        self.send(Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::new(1450.0, 50.0).into()));
         self.save(&format!("{name}-open-chat-menu"), WIDE);
         self.send(Message::ActOnChat("100@g.us".into(), ChatAction::LeaveGroup));
         self.save(&format!("{name}-leave"), WIDE);
@@ -366,6 +382,10 @@ impl Preview {
     }
 
     fn save(&mut self, name: &str, size: Size) {
+        if std::env::var("WA_ICED_ONLY").is_ok_and(|wanted| !name.contains(&wanted)) {
+            return;
+        }
+
         self.send(Message::Window(window::Event::Resized(size)));
         self.load_pictures();
 
@@ -375,9 +395,11 @@ impl Preview {
         let mut element = super::view(&self.app);
         let mut tree = Tree::new(&element);
         let limits = layout::Limits::new(Size::ZERO, size);
-        let window = Rectangle::with_size(size);
+        let area = Rectangle::with_size(size);
         let mut pixels = Vec::new();
         let physical = Size::new((size.width * SCALE) as u32, (size.height * SCALE) as u32);
+
+        let start = Instant::now();
 
         // a search scrolls in the first round and shows the place in the second
         for _ in 0..2 {
@@ -402,7 +424,22 @@ impl Preview {
                 }
             }
 
-            renderer.reset(window);
+            if let Some(age) = self.age {
+                for now in [start, start + age] {
+                    element.as_widget_mut().update(
+                        &mut tree,
+                        &Event::Window(window::Event::RedrawRequested(now)),
+                        Layout::new(&node),
+                        mouse::Cursor::Unavailable,
+                        &renderer,
+                        &mut clipboard::Null,
+                        &mut Shell::new(&mut Vec::new()),
+                        &area,
+                    );
+                }
+            }
+
+            renderer.reset(area);
             element.as_widget().draw(
                 &tree,
                 &mut renderer,
@@ -412,7 +449,7 @@ impl Preview {
                 },
                 Layout::new(&node),
                 mouse::Cursor::Unavailable,
-                &window,
+                &area,
             );
 
             let background = style::colors(&theme).surface;
@@ -480,7 +517,7 @@ fn messages_can_change_their_shape() {
     for message in [
         Message::Act("g11".into(), MessageAction::Select),
         Message::Select(SelectionMessage::Stop),
-        Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN),
+        Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN.into()),
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),
         Message::Draft(DraftMessage::Stop),

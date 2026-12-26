@@ -6,14 +6,30 @@ use iced::{Element, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme
 // say where, and a menu has to open there
 pub struct ClickArea<F> {
     button: mouse::Button,
+    place: Place,
     on_click: F,
+}
+
+enum Place {
+    Pointer,
+    LowerLeft,
+    LowerRight,
 }
 
 // a menu that belongs to a button opens below it
 pub fn on_press<F>(on_click: F) -> ClickArea<F> {
     ClickArea {
         button: mouse::Button::Left,
+        place: Place::LowerLeft,
         on_click,
+    }
+}
+
+// for a menu whose right edge is level with the one of its button
+pub fn on_press_right<F>(on_click: F) -> ClickArea<F> {
+    ClickArea {
+        place: Place::LowerRight,
+        ..on_press(on_click)
     }
 }
 
@@ -21,6 +37,7 @@ pub fn on_press<F>(on_click: F) -> ClickArea<F> {
 pub fn on_right_press<F>(on_click: F) -> ClickArea<F> {
     ClickArea {
         button: mouse::Button::Right,
+        place: Place::Pointer,
         on_click,
     }
 }
@@ -67,10 +84,10 @@ where
             return;
         };
 
-        let place = if self.button == mouse::Button::Left {
-            Point::new(bounds.x, bounds.y + bounds.height)
-        } else {
-            pointer
+        let place = match self.place {
+            Place::Pointer => pointer,
+            Place::LowerLeft => Point::new(bounds.x, bounds.y + bounds.height),
+            Place::LowerRight => Point::new(bounds.x + bounds.width, bounds.y + bounds.height),
         };
 
         shell.publish((self.on_click)(place));

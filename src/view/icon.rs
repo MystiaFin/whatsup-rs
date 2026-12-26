@@ -60,8 +60,10 @@ pub enum Icon {
     Send,
     Silent,
     Smile,
+    SmileAdd,
     Sound,
     Star,
+    Submenu,
     StarLine,
     Sticker,
     Sun,
@@ -249,7 +251,7 @@ impl Icon {
             ),
             Icon::Forward => outline!(
                 "0 0 24 24",
-                "<path d='M13 6l6.5 6-6.5 6v-3.5c-4 0-6.8 1-8.8 3.5.6-4.5 3.3-8 8.8-8.5z'/>"
+                "<path d='M16 6l4.500 4.500L16 15M11 6l4.500 4.500L11 15M15.500 10.500H8A4.500 4.500 0 0 0 3.500 15V18'/>"
             ),
             Icon::Info => outline!(
                 "0 0 24 24",
@@ -261,7 +263,7 @@ impl Icon {
             ),
             Icon::Reply => outline!(
                 "0 0 24 24",
-                "<path d='M11 6l-6.5 6 6.5 6v-3.5c4 0 6.8 1 8.8 3.5-.6-4.5-3.3-8-8.8-8.5z'/>"
+                "<path d='M9 6L4.5 10.500 9 15M4.500 10.500H15a4.500 4.500 0 0 1 4.500 4.500V18'/>"
             ),
             Icon::Report => outline!(
                 "0 0 24 24",
@@ -275,6 +277,14 @@ impl Icon {
                 "0 0 24 24",
                 "<rect x='4.5' y='4.5' width='15' height='15' rx='3'/><path d='M8.3 12.200l2.6 2.6 5-5.5'/>"
             ),
+            Icon::SmileAdd => outline!(
+                "0 0 24 24",
+                "<path d='M13 4a8.300 8.300 0 1 0 7 7M7.500 14.500c1.700 2.600 6.300 2.600 8 0M9 9.500v.5M14.200 9.500v.5M18.500 2.500v6M15.500 5.500h6'/>"
+            ),
+            Icon::Submenu => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path d='M9 6.500l6.500 5.500L9 17.500z'/></svg>"
+            }
             Icon::Smile => outline!(
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='8.5'/><path d='M8.5 14c1.7 2.6 5.3 2.6 7 0M9.2 9.5v.4M14.8 9.5v.4'/>"

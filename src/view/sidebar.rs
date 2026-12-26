@@ -3,7 +3,7 @@ use iced::{Center, Element, Fill, Font, Padding};
 
 use super::avatar::avatar;
 use super::bubble::ticks;
-use super::click::{on_press, on_right_press};
+use super::click::{on_press, on_press_right, on_right_press};
 use super::ellipsis::ellipsis;
 use super::hover::on_row_hover;
 use super::icon::{Icon, icon};
@@ -12,7 +12,7 @@ use super::over::over;
 use super::scroll_area::scroll_area;
 use super::{search, style, time};
 use crate::app::{
-    App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu,
+    App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
 };
 use crate::store::{Chat, Kind, LastMessage};
 use crate::whatsapp;
@@ -71,7 +71,7 @@ fn header(app: &App) -> Element<'_, Message> {
         .style(style::ink(|colors| colors.secondary));
 
     let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text)).padding(8);
-    let menu = over(menu, on_press(open_menu(Menu::Chats)));
+    let menu = over(menu, on_press_right(open_menu_to(Menu::Chats, true)));
 
     container(row![title, state, menu].align_y(Center))
         .height(HEADER_HEIGHT)

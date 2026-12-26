@@ -9,8 +9,10 @@ use super::over::under;
 const REACH: f32 = 9.0;
 const STEPS: usize = 9;
 const DROP: f32 = 2.0;
+// what it needs on every side
+pub const ROOM: f32 = REACH + DROP;
 // right at the edge, all steps together
-const STRENGTH: f32 = 0.16;
+const STRENGTH: f32 = 0.1;
 
 /*
  * the shadow of iced ignores the part that is painted again, so it gets darker with every
@@ -89,7 +91,7 @@ mod tests {
 
     #[test]
     fn painting_a_part_again_changes_nothing() {
-        let popup = container("").width(120).height(80).style(style::popup);
+        let popup = container("").width(120).height(80).style(style::popup(style::POPUP_RADIUS));
         let mut element: Element<'_, ()> = container(lifted(popup, style::POPUP_RADIUS))
             .padding(Padding::new(20.0))
             .into();

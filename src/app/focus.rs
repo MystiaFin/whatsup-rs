@@ -60,7 +60,7 @@ mod tests {
         let menu = Menu::Message(String::from("m1"));
 
         vec![
-            Message::OpenMenu(menu, Point::ORIGIN),
+            Message::OpenMenu(menu, Point::ORIGIN.into()),
             act(MessageAction::Delete),
             act(MessageAction::Forward),
             act(MessageAction::AskReport),

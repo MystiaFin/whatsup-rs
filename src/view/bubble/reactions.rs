@@ -1,6 +1,6 @@
 use iced::alignment::Horizontal;
 use iced::widget::{column, container, row, text};
-use iced::{Center, Element};
+use iced::{Center, Element, Point};
 
 use super::super::click::on_press;
 use super::super::emoji::EMOJI;
@@ -30,8 +30,8 @@ pub fn with_reactions<'a>(
     };
 
     let id = message.id.clone();
-    let show_reactors = on_press(move |at| {
-        Message::Act(id.clone(), MessageAction::ShowReactors(at))
+    let show_reactors = on_press(move |at: Point| {
+        Message::Act(id.clone(), MessageAction::ShowReactors(at.into()))
     });
     let pill = container(over(pill(&message.reactions), show_reactors)).padding([0, 8]);
 

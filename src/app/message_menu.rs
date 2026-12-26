@@ -1,7 +1,7 @@
-use iced::{Point, Task, clipboard};
+use iced::{Task, clipboard};
 
 use super::draft::Answer;
-use super::{App, Dialog, Layer, Menu, Message};
+use super::{Anchor, App, Dialog, Layer, Menu, Message};
 use crate::store::{self, Kind, Status};
 use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, quote_text};
 
@@ -18,7 +18,7 @@ pub enum MessageAction {
     OpenSender,
     // empty takes the reaction back
     React(String),
-    ShowReactors(Point),
+    ShowReactors(Anchor),
     Copy,
     SaveAs,
     Forward,
@@ -76,6 +76,10 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
         actions.extend([ReplyPrivately, OpenSender]);
     }
 
+    if can_be_edited(message, now) {
+        actions.push(Edit);
+    }
+
     if has_words(message) {
         actions.push(Copy);
     }
@@ -96,10 +100,6 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
 
     if is_known && !message.from_me {
         actions.push(AskReport);
-    }
-
-    if can_be_edited(message, now) {
-        actions.push(Edit);
     }
 
     actions.push(Delete);
@@ -210,7 +210,7 @@ impl App {
         Task::batch([opened, self.start_answer(answer)])
     }
 
-    fn show_reactors(&mut self, id: String, at: Point) {
+    fn show_reactors(&mut self, id: String, at: Anchor) {
         let Some(chat) = &self.open_chat else {
             return;
         };

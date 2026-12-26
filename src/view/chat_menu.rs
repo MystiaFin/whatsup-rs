@@ -15,7 +15,7 @@ pub fn all_chats<'a>() -> Element<'a, Message> {
         Entry::new(Icon::Leave, "Log out", Message::AskLogOut),
     ];
 
-    popup::entries(entries).into()
+    popup::menu(vec![entries])
 }
 
 // none when the chat is gone
@@ -36,7 +36,7 @@ pub fn open_chat<'a>(app: &App, id: &str) -> Element<'a, Message> {
 fn menu<'a>(id: &str, actions: Vec<ChatAction>) -> Element<'a, Message> {
     let entries = actions.into_iter().map(|action| entry(id, action)).collect();
 
-    popup::entries(entries).into()
+    popup::menu(vec![entries])
 }
 
 pub fn mute_times<'a>(id: &str) -> Element<'a, Message> {
@@ -48,7 +48,7 @@ pub fn mute_times<'a>(id: &str) -> Element<'a, Message> {
         entries.push(Entry::new(Icon::Muted, label, message));
     }
 
-    popup::entries(entries).into()
+    popup::menu(vec![entries])
 }
 
 pub fn entry(id: &str, action: ChatAction) -> Entry {
@@ -76,10 +76,10 @@ pub fn entry(id: &str, action: ChatAction) -> Entry {
     };
     let message = Message::ActOnChat(String::from(id), action);
 
-    if action.asks_first() {
-        Entry::dangerous(icon, label, message)
-    } else {
-        Entry::new(icon, label, message)
+    Entry {
+        is_dangerous: action.asks_first(),
+        has_submenu: action == ChatAction::ChooseMuteTime,
+        ..Entry::new(icon, label, message)
     }
 }
 
@@ -94,7 +94,7 @@ pub fn member<'a>(member: &Member, i_am_admin: bool) -> Element<'a, Message> {
     ];
 
     if !i_am_admin {
-        return popup::entries(entries).into();
+        return popup::menu(vec![entries]);
     }
 
     let (label, action) = if member.is_admin {
@@ -105,9 +105,9 @@ pub fn member<'a>(member: &Member, i_am_admin: bool) -> Element<'a, Message> {
     let remove = Message::ActOnGroup(GroupAction::Remove(member.clone()));
 
     entries.push(Entry::new(Icon::Group, label, Message::ActOnGroup(action)));
-    entries.push(Entry::dangerous(Icon::Leave, "Remove", remove));
+    entries.push(Entry::new(Icon::Leave, "Remove", remove));
 
-    popup::entries(entries).into()
+    popup::menu(vec![entries])
 }
 
 pub fn chat_question<'a>(app: &App, id: &str, action: ChatAction) -> Element<'a, Message> {

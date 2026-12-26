@@ -23,6 +23,7 @@ mod over;
 mod photo;
 mod pictures;
 mod pinned;
+mod pop_out;
 mod popup;
 mod presence;
 #[cfg(test)]
@@ -89,7 +90,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
 fn drop_cover() -> Element<'static, Message> {
     let words = text("Drop pictures here").size(22).font(style::MEDIUM);
-    let words = container(words).padding([24, 40]).style(style::popup);
+    let words = container(words).padding([24, 40]).style(style::popup(style::POPUP_RADIUS));
 
     container(center(lifted(words, style::POPUP_RADIUS))).style(style::dimmed).into()
 }

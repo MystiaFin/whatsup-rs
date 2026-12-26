@@ -7,8 +7,25 @@ use crate::whatsapp::Member;
 // lies over the window, one at a time
 #[derive(Debug, Clone)]
 pub enum Layer {
-    Menu { menu: Menu, at: Point },
+    Menu { menu: Menu, at: Anchor },
     Dialog(Dialog),
+}
+
+// the corner of the window that a menu hangs on
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor {
+    pub point: Point,
+    // its right edge is there, not its left one
+    pub opens_left: bool,
+}
+
+impl From<Point> for Anchor {
+    fn from(point: Point) -> Self {
+        Self {
+            point,
+            opens_left: false,
+        }
+    }
 }
 
 // where nothing else is said, the text is the id of a message in the open chat
@@ -49,7 +66,7 @@ pub enum Dialog {
 }
 
 impl App {
-    pub(super) fn open_menu(&mut self, menu: Menu, at: Point) {
+    pub(super) fn open_menu(&mut self, menu: Menu, at: Anchor) {
         self.layer = Some(Layer::Menu { menu, at });
     }
 
@@ -88,7 +105,11 @@ impl App {
 }
 
 pub fn open_menu(menu: Menu) -> impl Fn(Point) -> Message {
-    move |at| Message::OpenMenu(menu.clone(), at)
+    open_menu_to(menu, false)
+}
+
+pub fn open_menu_to(menu: Menu, opens_left: bool) -> impl Fn(Point) -> Message {
+    move |point| Message::OpenMenu(menu.clone(), Anchor { point, opens_left })
 }
 
 #[cfg(test)]
@@ -157,7 +178,7 @@ pub mod tests {
     #[test]
     fn a_menu_does_not_survive_a_change_of_the_chat() {
         let mut app = app_with_open_chat();
-        let _ = app.update(Message::OpenMenu(Menu::Message("m1".into()), Point::ORIGIN));
+        let _ = app.update(Message::OpenMenu(Menu::Message("m1".into()), Point::ORIGIN.into()));
         assert!(app.layer.is_some());
 
         let _ = app.update(Message::Chat(ChatMessage::Open("2@s.whatsapp.net".into())));

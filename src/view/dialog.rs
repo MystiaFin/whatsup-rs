@@ -19,7 +19,7 @@ pub fn view(content: Element<'_, Message>) -> Element<'_, Message> {
     let frame = container(content)
         .width(WIDTH)
         .padding(24)
-        .style(style::popup);
+        .style(style::popup(style::POPUP_RADIUS));
 
     let outside = mouse_area(center(opaque(lifted(frame, style::POPUP_RADIUS))).padding(16).style(style::dimmed))
         .on_press(Message::CloseLayer);

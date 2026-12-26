@@ -2,17 +2,19 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::{Element, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme};
 
+use crate::app::Anchor;
+
 const WINDOW_MARGIN: f32 = 8.0;
 
 // puts something at a point of the window, moved as far as it takes to stay inside
 pub struct Placed<'a, Message> {
     content: Element<'a, Message>,
-    at: Point,
+    at: Anchor,
 }
 
 pub fn placed<'a, Message>(
     content: impl Into<Element<'a, Message>>,
-    at: Point,
+    at: Anchor,
 ) -> Placed<'a, Message> {
     Placed {
         content: content.into(),
@@ -57,9 +59,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Placed<'_, Message> {
             .layout(&mut tree.children[0], renderer, &room);
         let size = content.size();
 
+        let wanted_x = if self.at.opens_left {
+            self.at.point.x - size.width
+        } else {
+            self.at.point.x
+        };
+
         let place = Point::new(
-            keep_inside(self.at.x, size.width, window.width),
-            keep_inside(self.at.y, size.height, window.height),
+            keep_inside(wanted_x, size.width, window.width),
+            keep_inside(self.at.point.y, size.height, window.height),
         );
 
         layout::Node::with_children(window, vec![content.move_to(place)])
