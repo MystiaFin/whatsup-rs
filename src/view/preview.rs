@@ -3,6 +3,7 @@
 // With `WHATSUP_ONLY=menu` only the pictures with this in their name.
 
 mod made_up;
+mod showcase;
 mod side;
 
 use std::path::PathBuf;
@@ -54,8 +55,13 @@ fn new_renderer() -> Renderer {
 
 impl Preview {
     fn new(folder: PathBuf) -> Self {
-        // the task would connect to whatsapp, it only runs when iced polls it
         let store = made_up_store(&folder);
+
+        Self::with_store(folder, store)
+    }
+
+    fn with_store(folder: PathBuf, store: Arc<Store>) -> Self {
+        // the task would connect to whatsapp, it only runs when iced polls it
         let (app, task) = App::new(store.clone());
         drop(task);
 
@@ -990,5 +996,34 @@ fn preview() {
         preview.app.screen = Screen::Chats;
         preview.save_side(name);
         preview.save_first_load(name);
+    }
+}
+
+#[test]
+#[ignore = "draws the pictures of the readme again, into WHATSUP_SHOTS"]
+fn readme_pictures() {
+    let folder = PathBuf::from(std::env::var("WHATSUP_SHOTS").expect("set WHATSUP_SHOTS"));
+    showcase::draw_mountains(&folder.join("made-up-photo.png"), 1200, 800);
+
+    let mut preview = Preview::with_store(folder, showcase::showcase_store());
+    preview.app.connection = Connection::Online;
+
+    for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
+        preview.send(Message::Appearance(AppearanceMessage::System(mode)));
+        preview.open(showcase::GROUP);
+
+        for (id, top, bottom) in showcase::PORTRAITS {
+            let portrait = picture::decode_avatar(&showcase::draw_portrait(top, bottom)).unwrap();
+            preview.app.avatars.insert(id.into(), Avatar::Ready(portrait));
+        }
+
+        let voice = Photo {
+            picture: None,
+            state: PhotoState::Ready,
+            motion: None,
+        };
+        preview.app.photos.insert("voice".into(), voice);
+        preview.app.toast = None;
+        preview.save(name, WIDE);
     }
 }
