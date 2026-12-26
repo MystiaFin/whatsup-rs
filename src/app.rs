@@ -20,6 +20,7 @@ mod message_menu;
 mod outbox;
 mod panel;
 mod photos;
+mod pictures;
 mod search;
 mod selection;
 mod session;
@@ -50,6 +51,9 @@ pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use outbox::OutboxMessage;
 pub use panel::Panel;
 pub use photos::{Photo, PhotoMessage, PhotoState};
+pub use pictures::{CAPTION, NewPicture, PicturePage, PicturesMessage};
+#[cfg(test)]
+pub use pictures::prepare_now;
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
@@ -126,6 +130,8 @@ pub struct App {
     // by contact id, none until whatsapp told
     blocked: Option<HashSet<String>>,
     outbox: Outbox,
+    // how many were ever added, each gets a number of its own
+    pub picture_count: u64,
     history_requests: HistoryRequests,
     // none once the chats are there
     pub first_load: Option<FirstLoad>,
@@ -171,6 +177,7 @@ pub enum Message {
     Delete(DeletionMessage),
     Forward(ForwardMessage),
     Draft(DraftMessage),
+    Pictures(PicturesMessage),
     Outbox(OutboxMessage),
 
     // the id of a message in the open chat
@@ -224,6 +231,7 @@ impl App {
             own_id: None,
             blocked: None,
             outbox: Outbox::default(),
+            picture_count: 0,
             history_requests: HistoryRequests::default(),
             first_load: None,
             appearance: Appearance::load(&store),
@@ -300,6 +308,7 @@ impl App {
             Message::Delete(message) => return self.update_deletion(message),
             Message::Forward(message) => return self.update_forward(message),
             Message::Draft(message) => return self.update_draft(message),
+            Message::Pictures(message) => return self.update_pictures(message),
             Message::Outbox(message) => return self.update_outbox(message),
 
             Message::Sticker(id, message) => return self.update_sticker(id, message),

@@ -1,9 +1,7 @@
-use std::path::PathBuf;
-
 use iced::Task;
 use iced::widget::{operation, text_editor};
 
-use super::{App, COMPOSER, Message, file_window};
+use super::{App, COMPOSER, Message};
 use crate::whatsapp::{self, MessagePlace, TextToSend};
 
 #[derive(Debug, Clone)]
@@ -12,9 +10,6 @@ pub enum DraftMessage {
     // no answer and no edit any more
     Stop,
     Send,
-    PickImage,
-    // for the chat that was open when the window for choosing opened
-    ImagePicked { chat: String, path: PathBuf },
     EditFailed { chat: String, id: String, text: String },
 }
 
@@ -57,6 +52,14 @@ impl Draft {
             .perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
     }
 
+    // none unless it is an answer
+    pub fn answered_place(&self) -> Option<MessagePlace> {
+        match &self.purpose {
+            Purpose::Answer(answer) => Some(answer.place.clone()),
+            _ => None,
+        }
+    }
+
     fn stop(&mut self) {
         let purpose = std::mem::take(&mut self.purpose);
 
@@ -80,16 +83,6 @@ impl App {
                 self.stop_answering();
             }
             DraftMessage::Send => return self.send_draft(),
-            DraftMessage::PickImage => {
-                if let Some(chat) = &self.open_chat {
-                    let chat = chat.id.clone();
-
-                    return file_window::pick_image(move |path| {
-                        Message::Draft(DraftMessage::ImagePicked { chat, path })
-                    });
-                }
-            }
-            DraftMessage::ImagePicked { chat, path } => return self.write_picture(chat, path),
             DraftMessage::EditFailed { chat, id, text } => self.take_back_edit(chat, id, &text),
         }
 
@@ -175,10 +168,7 @@ impl App {
             return Task::none();
         };
 
-        let answers = match &draft.purpose {
-            Purpose::Answer(answer) => Some(answer.place.clone()),
-            _ => None,
-        };
+        let answers = draft.answered_place();
         let outgoing = TextToSend {
             chat: chat.clone(),
             text,

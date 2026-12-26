@@ -3,7 +3,7 @@ use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::unfocus;
 use iced::widget::operation;
 
-use super::{App, COMPOSER, Dialog, FORWARD_SEARCH, Layer, Message};
+use super::{App, CAPTION, COMPOSER, Dialog, FORWARD_SEARCH, Layer, Message};
 
 // which field gets what is typed, none while something without a field lies over the chat
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +15,7 @@ impl App {
             Some(Layer::Dialog(Dialog::Forward(_))) => Some(FORWARD_SEARCH),
             Some(_) => None,
             None if self.viewer.is_some() => None,
+            None if self.picture_page().is_some() => Some(CAPTION),
             None => Some(COMPOSER),
         })
     }
@@ -30,6 +31,13 @@ impl App {
         match place.0 {
             Some(field) => operation::focus(field),
             None => operate(unfocus()),
+        }
+    }
+
+    pub(super) fn focus_typing_place(&self) -> Task<Message> {
+        match self.typing_place().0 {
+            Some(field) => operation::focus(field),
+            None => Task::none(),
         }
     }
 

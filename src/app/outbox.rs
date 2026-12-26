@@ -1,11 +1,10 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::Task;
 
 use super::{App, Message};
-use crate::whatsapp::{self, PhotoToSend, SendResult};
+use crate::whatsapp::{self, SendResult};
 
 const PAUSE: Duration = Duration::from_secs(5);
 
@@ -137,37 +136,6 @@ impl App {
             log::error!("failed to remove an unsent message: {error}");
 
             false
-        })
-    }
-
-    pub(super) fn write_picture(&mut self, chat: String, path: PathBuf) -> Task<Message> {
-        let store = self.store.clone();
-
-        let write = async move {
-            let account = store.account().await;
-            let photo = tokio::task::spawn_blocking(move || whatsapp::prepare_image(path))
-                .await
-                .map_err(|error| error.to_string())??;
-
-            let outgoing = PhotoToSend {
-                chat: chat.clone(),
-                photo,
-                caption: String::new(),
-                answers: None,
-            };
-
-            whatsapp::write_photo(store, account, outgoing).await?;
-
-            Ok(chat)
-        };
-
-        Task::perform(write, |result: Result<String, String>| match result {
-            Ok(chat) => Message::Outbox(OutboxMessage::Written(chat)),
-            Err(error) => {
-                log::warn!("failed to prepare a photo: {error}");
-
-                Message::Toast(String::from("This photo could not be read"))
-            }
         })
     }
 }

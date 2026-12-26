@@ -26,7 +26,7 @@ pub struct TextToSend {
 
 pub struct PhotoToSend {
     pub chat: String,
-    pub photo: PreparedImage,
+    pub photo: Arc<PreparedImage>,
     // empty for none
     pub caption: String,
     pub answers: Option<MessagePlace>,
@@ -60,20 +60,8 @@ pub fn write_text(store: &Store, outgoing: TextToSend) -> Result<(), Problem> {
     Ok(())
 }
 
-// the account is the one that was linked when the photo was chosen
-pub async fn write_photo(
-    store: Arc<Store>,
-    account: u64,
-    outgoing: PhotoToSend,
-) -> Result<(), String> {
-    let _account = store.hold_account(account).await?;
-
-    write_photo_inner(&store, outgoing)
-        .await
-        .map_err(|error| error.to_string())
-}
-
-async fn write_photo_inner(store: &Store, outgoing: PhotoToSend) -> Result<(), Problem> {
+// waits for the disk, but then nothing that is written afterwards can come first
+pub fn write_photo(store: &Store, outgoing: PhotoToSend) -> Result<(), Problem> {
     let PhotoToSend {
         chat,
         photo,
@@ -84,7 +72,7 @@ async fn write_photo_inner(store: &Store, outgoing: PhotoToSend) -> Result<(), P
     // where the file is follows with the upload
     let mut image = wa::message::ImageMessage::default();
     image.mimetype = Some(String::from("image/jpeg"));
-    image.jpeg_thumbnail = Some(photo.thumbnail);
+    image.jpeg_thumbnail = Some(photo.thumbnail.clone());
     // without a size the receiving phone shows a square placeholder
     image.width = Some(photo.width);
     image.height = Some(photo.height);
@@ -105,12 +93,12 @@ async fn write_photo_inner(store: &Store, outgoing: PhotoToSend) -> Result<(), P
     // the file comes first, a message without it could never be sent
     let id = new_id();
     let path = paths::media_file(&chat, &id, "jpg");
-    tokio::fs::write(&path, &photo.jpeg).await?;
+    std::fs::write(&path, &photo.jpeg)?;
 
     let added = add_with_id(store, &chat, &id, &message, quote, Some(&path));
 
     if added.is_err() {
-        let _ = tokio::fs::remove_file(&path).await;
+        let _ = std::fs::remove_file(&path);
     }
 
     added

@@ -23,7 +23,7 @@ pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
-pub use media::prepare_image;
+pub use media::{PictureSource, PreparedImage, prepare_image};
 pub use message::{MessageChange, PinDuration};
 pub use outbox::{SendResult, send_unsent};
 pub use people::{load_about, load_blocked, set_blocked};

@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{BufRead, Cursor, Seek};
 use std::path::PathBuf;
 
 use image::codecs::jpeg::JpegEncoder;
@@ -9,7 +9,16 @@ const THUMBNAIL_SIDE: u32 = 72;
 const AVATAR_SIDE: u32 = 640;
 const JPEG_QUALITY: u8 = 85;
 
+// where a picture comes from that is about to be sent
+#[derive(Debug, Clone)]
+pub enum PictureSource {
+    File(PathBuf),
+    // from the clipboard
+    Bytes(Vec<u8>),
+}
+
 /// A picture ready to upload.
+#[derive(Debug)]
 pub struct PreparedImage {
     pub jpeg: Vec<u8>,
     pub thumbnail: Vec<u8>,
@@ -18,8 +27,8 @@ pub struct PreparedImage {
 }
 
 /// Re-encoding also drops hidden data such as the GPS position.
-pub fn prepare_image(path: PathBuf) -> Result<PreparedImage, String> {
-    let picture = load_upright(path).map_err(|error| error.to_string())?;
+pub fn prepare_image(source: PictureSource) -> Result<PreparedImage, String> {
+    let picture = load_upright(source).map_err(|error| error.to_string())?;
 
     let is_too_big = picture.width().max(picture.height()) > LONGEST_SIDE;
     let picture = if is_too_big {
@@ -44,16 +53,21 @@ pub fn prepare_image(path: PathBuf) -> Result<PreparedImage, String> {
 
 // whatsapp wants a square
 pub fn prepare_avatar(path: PathBuf) -> Result<Vec<u8>, String> {
-    let picture = load_upright(path).map_err(|error| error.to_string())?;
+    let picture = load_upright(PictureSource::File(path)).map_err(|error| error.to_string())?;
     let square = picture.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, image::imageops::FilterType::Lanczos3);
 
     encode_jpeg(&square).map_err(|error| error.to_string())
 }
 
-fn load_upright(path: PathBuf) -> image::ImageResult<DynamicImage> {
-    let mut decoder = ImageReader::open(path)?
-        .with_guessed_format()?
-        .into_decoder()?;
+fn load_upright(source: PictureSource) -> image::ImageResult<DynamicImage> {
+    match source {
+        PictureSource::File(path) => read_upright(ImageReader::open(path)?),
+        PictureSource::Bytes(bytes) => read_upright(ImageReader::new(Cursor::new(bytes))),
+    }
+}
+
+fn read_upright(reader: ImageReader<impl BufRead + Seek>) -> image::ImageResult<DynamicImage> {
+    let mut decoder = reader.with_guessed_format()?.into_decoder()?;
 
     // phones store photos sideways and note the rotation in the file
     let orientation = decoder.orientation()?;
@@ -104,7 +118,7 @@ mod tests {
             .save(&path)
             .unwrap();
 
-        let prepared = prepare_image(path).unwrap();
+        let prepared = prepare_image(PictureSource::File(path)).unwrap();
         assert_eq!((prepared.width, prepared.height), (2048, 512));
 
         let decoded = image::load_from_memory(&prepared.jpeg).unwrap().to_rgb8();

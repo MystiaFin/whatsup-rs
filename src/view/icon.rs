@@ -18,6 +18,7 @@ macro_rules! outline {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Icon {
+    Add,
     Archive,
     Back,
     Bell,
@@ -155,6 +156,7 @@ impl Icon {
                 "<circle cx='12' cy='12' r='4'/>
                  <path d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4'/>"
             ),
+            Icon::Add => outline!("0 0 24 24", "<path d='M12 5v14M5 12h14'/>"),
             Icon::Bell => outline!(
                 "0 0 24 24",
                 "<path d='M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4'/>"

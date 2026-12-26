@@ -20,11 +20,11 @@ use super::wallpaper::Pattern;
 use crate::app::{
     App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter,
     ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
-    ScrollToMessage, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom,
+    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom, prepare_now,
 };
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
-use crate::whatsapp::{Group, Member, StopReason, Update};
+use crate::whatsapp::{Group, Member, PictureSource, StopReason, Update};
 
 const SCALE: f32 = 1.25;
 const WIDE: Size = Size::new(1510.0, 800.0);
@@ -186,6 +186,18 @@ impl Preview {
         self.save(&format!("{name}-emojis"), WIDE);
         self.act("g06", MessageAction::ShowReactors(at));
         self.save(&format!("{name}-reactors"), WIDE);
+
+        let file = PictureSource::File(self.folder.join("made-up-photo.png"));
+        self.send(Message::Pictures(PicturesMessage::Add("100@g.us".into(), vec![file.clone(); 3])));
+
+        for number in self.app.picture_count - 2..self.app.picture_count {
+            let ready = prepare_now(file.clone());
+            self.send(Message::Pictures(PicturesMessage::Prepared(number, ready)));
+        }
+
+        self.send(Message::Pictures(PicturesMessage::Show(0)));
+        self.save(&format!("{name}-pictures"), WIDE);
+        self.send(Message::Pictures(PicturesMessage::Close));
 
         let info = |id: &str| Message::Info(InfoMessage::Open(id.into()));
         self.send(info("100@g.us"));
@@ -396,6 +408,9 @@ fn messages_can_change_their_shape() {
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),
         Message::Draft(DraftMessage::Stop),
+        Message::Pictures(PicturesMessage::Add("100@g.us".into(), vec![PictureSource::Bytes(Vec::new()); 2])),
+        Message::Pictures(PicturesMessage::Remove(0)),
+        Message::Pictures(PicturesMessage::Close),
         Message::Info(InfoMessage::Open("100@g.us".into())),
         Message::Info(InfoMessage::Open("1@s.whatsapp.net".into())),
         Message::Act("g10".into(), MessageAction::Info),

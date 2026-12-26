@@ -20,7 +20,7 @@ use super::spinner::spinner;
 use super::{bubble, pinned, style, time};
 use crate::app::{
     App, COMPOSER, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
-    OlderMessages, OpenChat, Purpose, SearchMessage, can_be_answered, is_chat_search, open_menu,
+    OlderMessages, OpenChat, PicturesMessage, Purpose, SearchMessage, can_be_answered, is_chat_search, open_menu,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -280,13 +280,13 @@ fn composer(app: &App) -> Element<'_, Message> {
     let attach = button(icon(Icon::Clip, 24.0, |colors| colors.text))
         .padding(8)
         .style(style::round_button)
-        .on_press(Message::Draft(DraftMessage::PickImage));
+        .on_press(Message::Pictures(PicturesMessage::Choose));
 
     let input = text_editor(&draft.content)
         .id(COMPOSER)
         .placeholder("Type a message")
         .on_action(|action| Message::Draft(DraftMessage::Change(action)))
-        .key_binding(send_on_enter)
+        .key_binding(|press| do_on_enter(press, Message::Draft(DraftMessage::Send)))
         .padding([10, 4])
         .size(15)
         .min_height(20)
@@ -346,12 +346,12 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
 }
 
 /// Enter sends, shift+enter starts a new line.
-fn send_on_enter(press: KeyPress) -> Option<Binding<Message>> {
+pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message>> {
     let is_focused = matches!(press.status, EditorStatus::Focused { .. });
     let is_enter = press.key == Key::Named(key::Named::Enter);
 
     if is_focused && is_enter && !press.modifiers.shift() {
-        return Some(Binding::Custom(Message::Draft(DraftMessage::Send)));
+        return Some(Binding::Custom(on_enter));
     }
 
     // not a letter for the message

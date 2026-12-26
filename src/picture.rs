@@ -88,6 +88,17 @@ pub fn decode_large_avatar(bytes: &[u8]) -> Result<Handle, String> {
     decode_circle(bytes, LARGE_AVATAR_SIDE)
 }
 
+pub fn decode_within(bytes: &[u8], longest_side: u32) -> Result<Handle, String> {
+    let picture = decode_still(bytes, LONGEST_SIDE)?;
+
+    // a small picture does not get larger
+    if picture.width().max(picture.height()) <= longest_side {
+        return Ok(to_handle(picture.into_rgba8()));
+    }
+
+    Ok(to_handle(picture.thumbnail(longest_side, longest_side).into_rgba8()))
+}
+
 fn decode_circle(bytes: &[u8], side: u32) -> Result<Handle, String> {
     let picture = decode_still(bytes, LONGEST_SIDE)?;
     let filled = fill(&picture, side, side);

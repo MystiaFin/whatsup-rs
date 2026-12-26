@@ -63,6 +63,10 @@ impl App {
             return Task::none();
         }
 
+        if self.close_pictures() {
+            return Task::none();
+        }
+
         if self.stop_selecting() || self.stop_answering() || self.stop_editing_info() {
             return Task::none();
         }

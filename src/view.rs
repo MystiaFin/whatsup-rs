@@ -20,6 +20,7 @@ mod message_menu;
 mod nav;
 mod over;
 mod photo;
+mod pictures;
 mod pinned;
 mod popup;
 mod presence;
@@ -83,6 +84,10 @@ fn chats(app: &App) -> Element<'_, Message> {
         sidebar::view(app),
         vertical_line(|colors| colors.list_line),
     ];
+
+    if let (Some(chat), Some(page)) = (&app.open_chat, app.picture_page()) {
+        return screen.push(pictures::page(chat, page)).into();
+    }
 
     let (Some(chat), Some(panel)) = (&app.open_chat, &app.panel) else {
         return screen.push(conversation::view(app)).into();

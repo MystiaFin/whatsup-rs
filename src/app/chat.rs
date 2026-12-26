@@ -1,7 +1,7 @@
 use iced::Task;
 use iced::widget::{operation, scrollable};
 
-use super::{App, COMPOSER, MESSAGE_LIST, Message, OlderMessages, Selection};
+use super::{App, MESSAGE_LIST, Message, OlderMessages, PicturePage, Selection};
 use crate::store::{self, PinnedMessage};
 use crate::whatsapp::{self, Group};
 
@@ -48,6 +48,8 @@ pub struct OpenChat {
     pub selection: Option<Selection>,
     // none for one person, and until the server answered
     pub group: Option<Group>,
+    // none when no pictures are about to be sent
+    pub pictures: Option<PicturePage>,
     // the message the list is about to move to, until then its position means nothing
     pub jump_target: Option<String>,
 }
@@ -77,13 +79,13 @@ impl App {
 
     pub(super) fn open(&mut self, id: String) -> Task<Message> {
         if !self.switch_chat(&id) {
-            return operation::focus(COMPOSER);
+            return self.focus_typing_place();
         }
 
         Task::batch([
             self.show_newest(),
             self.load_open_group(),
-            operation::focus(COMPOSER),
+            self.focus_typing_place(),
         ])
     }
 
@@ -194,6 +196,7 @@ impl App {
             shown_pin: 0,
             selection: None,
             group: None,
+            pictures: None,
             jump_target: None,
         });
         self.layer = None;
