@@ -231,6 +231,47 @@ impl App {
     fn take_back_edit(&mut self, chat: String, id: String, text: &str) {
         self.show_toast("The message could not be changed");
 
-        self.drafts.entry(chat).or_default().start_edit(id, text);
+        // the chat can have moved to a new id in the meantime
+        let chat = self.store.resolve(&chat).unwrap_or(chat);
+        let draft = self.drafts.entry(chat).or_default();
+
+        // another edit has begun, its text stays and this one waits below it
+        if let Purpose::Edit { kept_text, .. } = &mut draft.purpose {
+            if !kept_text.trim().is_empty() {
+                kept_text.push('\n');
+            }
+
+            kept_text.push_str(text);
+
+            return;
+        }
+
+        draft.start_edit(id, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use crate::store::Store;
+
+    #[test]
+    fn a_failed_edit_does_not_replace_another_edit() {
+        let store = Store::open(Path::new(":memory:")).expect("failed to open the store");
+        let (mut app, _) = App::new(Arc::new(store));
+        let chat = String::from("1@s.whatsapp.net");
+
+        app.take_back_edit(chat.clone(), String::from("a"), "first");
+        app.take_back_edit(chat.clone(), String::from("b"), "second");
+
+        let draft = app.drafts.get_mut(&chat).expect("the chat has a draft");
+        assert_eq!(draft.content.text().trim(), "first");
+
+        draft.stop();
+        assert_eq!(draft.content.text().trim(), "second");
     }
 }
