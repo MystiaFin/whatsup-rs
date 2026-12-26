@@ -70,7 +70,7 @@ impl App {
 
     // the id of the next message, none while another one of this chat is on its way
     fn take_unsent(&mut self, chat: &str) -> Option<String> {
-        if self.outbox.busy_chats.contains(chat) {
+        if self.is_busy(chat) {
             return None;
         }
 
@@ -83,6 +83,14 @@ impl App {
         self.outbox.busy_chats.insert(String::from(chat));
 
         Some(unsent)
+    }
+
+    // a chat can move to another id while one of its messages is on its way
+    fn is_busy(&self, chat: &str) -> bool {
+        let current_id = |id: &str| self.store.resolve(id).unwrap_or_else(|_| String::from(id));
+        let chat = current_id(chat);
+
+        self.outbox.busy_chats.iter().any(|busy| current_id(busy) == chat)
     }
 
     fn finish_send(&mut self, chat: String, result: SendResult) -> Task<Message> {
@@ -121,7 +129,7 @@ impl App {
 
     // returns false when the message is with whatsapp, or on its way there
     pub(super) fn drop_unsent(&mut self, chat: &str, id: &str) -> bool {
-        if self.outbox.busy_chats.contains(chat) {
+        if self.is_busy(chat) {
             return false;
         }
 
@@ -289,6 +297,21 @@ mod tests {
         // the line broke, so the same one goes again before the second
         let _ = app.finish_send(String::from(ANA), SendResult::Interrupted);
         assert_eq!(app.take_unsent(ANA), Some(first));
+    }
+
+    #[test]
+    fn a_chat_that_moves_to_another_id_still_sends_one_at_a_time() {
+        const PRIVATE_ANA: &str = "77@lid";
+
+        let mut app = start_app(Path::new(":memory:"));
+        write(&mut app, PRIVATE_ANA, "one");
+        assert!(app.take_unsent(PRIVATE_ANA).is_some());
+
+        app.store.link_ids(PRIVATE_ANA, ANA).expect("failed to link");
+        assert_eq!(app.take_unsent(ANA), None);
+
+        let _ = app.finish_send(String::from(PRIVATE_ANA), SendResult::Interrupted);
+        assert!(app.take_unsent(ANA).is_some());
     }
 
     #[test]
