@@ -14,6 +14,7 @@ enum Place {
     Pointer,
     LowerLeft,
     LowerRight,
+    UpperLeft,
 }
 
 // a menu that belongs to a button opens below it
@@ -22,6 +23,14 @@ pub fn on_press<F>(on_click: F) -> ClickArea<F> {
         button: mouse::Button::Left,
         place: Place::LowerLeft,
         on_click,
+    }
+}
+
+// for a menu that stands on its button
+pub fn on_press_above<F>(on_click: F) -> ClickArea<F> {
+    ClickArea {
+        place: Place::UpperLeft,
+        ..on_press(on_click)
     }
 }
 
@@ -86,6 +95,7 @@ where
 
         let place = match self.place {
             Place::Pointer => pointer,
+            Place::UpperLeft => bounds.position(),
             Place::LowerLeft => Point::new(bounds.x, bounds.y + bounds.height),
             Place::LowerRight => Point::new(bounds.x + bounds.width, bounds.y + bounds.height),
         };

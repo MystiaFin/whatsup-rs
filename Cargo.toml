@@ -32,6 +32,8 @@ unsafe-libopus = "0.2"
 # h264 video, a c++ library that is built with the app
 openh264 = "0.9"
 open = "5"
+# names and groups of all emojis, a table without anything else
+emojis = "0.9"
 rfd = "0.17"
 log = "0.4"
 env_logger = "0.11"

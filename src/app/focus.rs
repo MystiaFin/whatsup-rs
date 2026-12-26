@@ -3,7 +3,7 @@ use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::unfocus;
 use iced::widget::operation;
 
-use super::{App, CAPTION, COMPOSER, Dialog, FORWARD_SEARCH, Layer, Message};
+use super::{App, CAPTION, COMPOSER, Dialog, EMOJI_SEARCH, FORWARD_SEARCH, Layer, Menu, Message};
 
 // which field gets what is typed, none while something without a field lies over the chat
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,6 +13,7 @@ impl App {
     pub(super) fn typing_place(&self) -> TypingPlace {
         TypingPlace(match &self.layer {
             Some(Layer::Dialog(Dialog::Forward(_))) => Some(FORWARD_SEARCH),
+            Some(Layer::Menu { menu: Menu::React(_) | Menu::Emojis, .. }) => Some(EMOJI_SEARCH),
             Some(_) => None,
             None if self.viewer.is_some() => None,
             None if self.picture_page().is_some() => Some(CAPTION),
@@ -50,7 +51,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::layers::tests::app_with_open_chat;
-    use crate::app::{DraftMessage, Menu, MessageAction};
+    use crate::app::{DraftMessage, MessageAction};
     use iced::Point;
     use iced::widget::text_editor::{Action, Edit};
 

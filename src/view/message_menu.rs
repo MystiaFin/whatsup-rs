@@ -1,5 +1,5 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
-use iced::{Alignment, Center, Element, Fill};
+use iced::{Alignment, Center, Element, Fill, Point};
 
 use super::avatar::avatar;
 use super::click::on_press_right;
@@ -55,8 +55,14 @@ pub fn view<'a>(message: &store::Message, is_group: bool, opens_left: bool) -> E
         .into()
 }
 
-pub fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
-    pill(emoji_row(message))
+fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
+    let more = over(cell(Icon::Add), on_press_right(open_picker(message)));
+
+    pill(emoji_row(message).push(more))
+}
+
+fn open_picker(message: &store::Message) -> impl Fn(Point) -> Message + use<> {
+    open_menu_to(Menu::React(message.id.clone()), message.from_me)
 }
 
 // above the bubble under the pointer
@@ -71,8 +77,7 @@ pub fn hover_bar<'a>(message: &store::Message) -> Element<'a, Message> {
     let line = container(Space::new().width(1).height(DIVIDER_HEIGHT))
         .style(style::fill(|colors| colors.list_line));
 
-    let react = Menu::React(message.id.clone());
-    let react = over(cell(Icon::SmileAdd), on_press_right(open_menu_to(react, message.from_me)));
+    let react = over(cell(Icon::SmileAdd), on_press_right(open_picker(message)));
 
     let reply = button(cell(Icon::Reply))
         .padding(0)

@@ -17,6 +17,8 @@ pub struct Anchor {
     pub point: Point,
     // its right edge is there, not its left one
     pub opens_left: bool,
+    // its lower edge is there, not its upper one
+    pub opens_up: bool,
 }
 
 impl From<Point> for Anchor {
@@ -24,6 +26,7 @@ impl From<Point> for Anchor {
         Self {
             point,
             opens_left: false,
+            opens_up: false,
         }
     }
 }
@@ -41,8 +44,10 @@ pub enum Menu {
     // the id of someone in the open group
     Member(String),
     Message(String),
-    // only the emojis
+    // every emoji, for a message
     React(String),
+    // and for the field
+    Emojis,
     PinTime(String),
     // what to do with one that was not sent
     Failed(String),
@@ -67,6 +72,10 @@ pub enum Dialog {
 
 impl App {
     pub(super) fn open_menu(&mut self, menu: Menu, at: Anchor) {
+        if matches!(menu, Menu::React(_) | Menu::Emojis) {
+            self.load_emoji_picker();
+        }
+
         self.layer = Some(Layer::Menu { menu, at });
     }
 
@@ -109,7 +118,14 @@ pub fn open_menu(menu: Menu) -> impl Fn(Point) -> Message {
 }
 
 pub fn open_menu_to(menu: Menu, opens_left: bool) -> impl Fn(Point) -> Message {
-    move |point| Message::OpenMenu(menu.clone(), Anchor { point, opens_left })
+    move |point| {
+        let at = Anchor {
+            opens_left,
+            ..point.into()
+        };
+
+        Message::OpenMenu(menu.clone(), at)
+    }
 }
 
 #[cfg(test)]

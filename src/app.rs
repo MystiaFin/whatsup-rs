@@ -6,6 +6,7 @@ mod chat_menu;
 mod deletion;
 mod desktop;
 mod draft;
+mod emojis;
 mod expiry;
 mod file_window;
 mod files;
@@ -44,6 +45,10 @@ pub use chat_menu::{
 };
 pub use deletion::DeletionMessage;
 pub use draft::{Draft, DraftMessage, Purpose};
+pub use emojis::{
+    EMOJI_GRID, EMOJI_GRID_HEIGHT, EMOJI_ROW_HEIGHT, EMOJI_SEARCH, EMOJIS_PER_ROW, EmojiMessage,
+    EmojiPage, EmojiPicker, SKIN_TONES, read_emoji_key,
+};
 pub use filter::Filter;
 pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
 pub use group::GroupAction;
@@ -120,6 +125,8 @@ pub struct App {
     pub connection: Connection,
     pub toast: Option<Toast>,
     pub layer: Option<Layer>,
+    // what it shows while the layer with it is open
+    pub emoji_picker: EmojiPicker,
     // below a dialog that was opened from it
     pub viewer: Option<Viewer>,
     // 0 to 1, stays the same for the next video
@@ -216,6 +223,7 @@ pub enum Message {
     Delete(DeletionMessage),
     Forward(ForwardMessage),
     Draft(DraftMessage),
+    Emoji(EmojiMessage),
     Pictures(PicturesMessage),
     Outbox(OutboxMessage),
 
@@ -260,6 +268,7 @@ impl App {
             connection: Connection::Connecting,
             toast: None,
             layer: None,
+            emoji_picker: EmojiPicker::default(),
             viewer: None,
             film_volume: 1.0,
             pending_deletion: None,
@@ -377,6 +386,7 @@ impl App {
             Message::Delete(message) => return self.update_deletion(message),
             Message::Forward(message) => return self.update_forward(message),
             Message::Draft(message) => return self.update_draft(message),
+            Message::Emoji(message) => return self.update_emojis(message),
             Message::Pictures(message) => return self.update_pictures(message),
             Message::Outbox(message) => return self.update_outbox(message),
 

@@ -9,6 +9,11 @@ pub const OWN_NUMBER: &str = "own_number";
 // there when pins and archived chats still have to be asked for once
 pub const RESYNC_CHATS: &str = "resync_chats";
 
+// as they are written, with a space in between, last used first
+pub const RECENT_EMOJIS: &str = "recent_emojis";
+// from 0 for yellow to 5 for dark
+pub const SKIN_TONE: &str = "skin_tone";
+
 impl Store {
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
         self.lock()

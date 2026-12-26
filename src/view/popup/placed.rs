@@ -65,9 +65,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Placed<'_, Message> {
             self.at.point.x
         };
 
+        let wanted_y = if self.at.opens_up {
+            self.at.point.y - size.height
+        } else {
+            self.at.point.y
+        };
+
         let place = Point::new(
             keep_inside(wanted_x, size.width, window.width),
-            keep_inside(self.at.point.y, size.height, window.height),
+            keep_inside(wanted_y, size.height, window.height),
         );
 
         layout::Node::with_children(window, vec![content.move_to(place)])

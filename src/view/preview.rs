@@ -25,7 +25,7 @@ use crate::app::{
     DraftMessage, Filter, FilmMessage, ForwardDialog, Layer, Menu, Message, MessageAction, Photo,
     PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
     PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker,
-    ViewerMessage, Zoom, prepare_now, Anchor, bubble_id,
+    ViewerMessage, Zoom, prepare_now, Anchor, bubble_id, EmojiMessage,
 };
 use crate::media::film::Film;
 use crate::media::movie::tests::sample;
@@ -254,6 +254,7 @@ impl Preview {
         let at = Anchor {
             point: Point::new(1200.0, 460.0),
             opens_left: true,
+            opens_up: false,
         };
         self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
         self.save(&format!("{name}-menu"), WIDE);
@@ -275,6 +276,16 @@ impl Preview {
         self.save(&format!("{name}-menu-other"), WIDE);
         self.send(Message::OpenMenu(Menu::React("g11".into()), at));
         self.save(&format!("{name}-emojis"), WIDE);
+        self.send(Message::Emoji(EmojiMessage::Pick("🎉")));
+        let above_field = Anchor {
+            point: Point::new(570.0, 740.0),
+            opens_left: false,
+            opens_up: true,
+        };
+        self.send(Message::OpenMenu(Menu::Emojis, above_field));
+        self.send(Message::Emoji(EmojiMessage::Search("cat".into())));
+        self.send(Message::Emoji(EmojiMessage::ChooseTone));
+        self.save(&format!("{name}-emojis-field"), WIDE);
         self.act("g06", MessageAction::ShowReactors(at));
         self.save(&format!("{name}-reactors"), WIDE);
 
@@ -643,6 +654,11 @@ fn messages_can_change_their_shape() {
         Message::Hover(Some(bubble_id("g10"))),
         Message::Hover(Some(bubble_id("g13"))),
         Message::Hover(Some(bubble_id("a2"))),
+        Message::OpenMenu(Menu::Emojis, Point::ORIGIN.into()),
+        Message::Emoji(EmojiMessage::ChooseTone),
+        Message::Emoji(EmojiMessage::Search("cat".into())),
+        Message::Emoji(EmojiMessage::Search("zzzz".into())),
+        Message::OpenMenu(Menu::React("g11".into()), Point::ORIGIN.into()),
         Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN.into()),
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use iced::Task;
 use iced::widget::{operation, text_editor};
 
@@ -99,6 +101,13 @@ impl App {
         let chat = self.open_chat.as_ref()?;
 
         self.drafts.get_mut(&chat.id)
+    }
+
+    // at the cursor, in the place of what is marked
+    pub(super) fn insert_text(&mut self, text: &str) {
+        let text = Arc::new(String::from(text));
+
+        self.change_draft(text_editor::Action::Edit(text_editor::Edit::Paste(text)));
     }
 
     fn change_draft(&mut self, action: text_editor::Action) {

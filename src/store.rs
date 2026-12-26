@@ -22,7 +22,7 @@ pub use messages::{
 pub use reactions::{Reaction, Reactor};
 pub use receipts::{Receiver, Seen};
 pub use search::Hit;
-pub use settings::{OWN_NUMBER, RESYNC_CHATS, THEME};
+pub use settings::{OWN_NUMBER, RESYNC_CHATS, RECENT_EMOJIS, SKIN_TONE, THEME};
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};

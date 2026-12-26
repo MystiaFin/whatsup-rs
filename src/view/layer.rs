@@ -1,7 +1,7 @@
 use iced::Element;
 
 use super::dialog::{self, Choice};
-use super::{chat_menu, forward, message_menu, popup};
+use super::{chat_menu, emoji_picker, forward, message_menu, popup};
 use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageAction};
 
 // none when the message it belongs to is gone
@@ -34,7 +34,7 @@ fn menu_content<'a>(
             chat_menu::member(app.member(id)?, group.i_am_admin)
         }
         Menu::Message(id) => message_menu::view(app.message(id)?, is_group, opens_left),
-        Menu::React(id) => message_menu::reaction_pill(app.message(id)?),
+        Menu::React(_) | Menu::Emojis => emoji_picker::view(app),
         Menu::PinTime(id) => message_menu::pin_times(id),
         Menu::Failed(id) => message_menu::unsent(app.message(id)?),
         Menu::Reactors { id, reactors } => message_menu::reactors(app, id, reactors),

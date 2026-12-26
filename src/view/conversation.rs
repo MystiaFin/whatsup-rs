@@ -7,7 +7,7 @@ use iced::widget::{
 use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
 
 use super::avatar::avatar;
-use super::click::on_press_right;
+use super::click::{on_press_above, on_press_right};
 use super::ellipsis::ellipsis;
 use super::hover_bar::{Bar, hover_area};
 use super::icon::{Icon, icon};
@@ -21,7 +21,7 @@ use super::selection::{self, selectable};
 use super::soft_shadow::lifted;
 use super::spinner::spinner;
 use super::{bubble, pinned, recording, sound, style, time, message_menu};
-use crate::app::{App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu_to, bubble_id,
+use crate::app::{App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu_to, bubble_id, Anchor,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -311,6 +311,9 @@ fn composer(app: &App) -> Element<'_, Message> {
         .style(style::round_button)
         .on_press(Message::Pictures(PicturesMessage::Choose));
 
+    let smile = container(icon(Icon::Smile, 24.0, |colors| colors.text)).padding(8);
+    let smile = over(smile, on_press_above(open_emojis));
+
     let input = text_editor(&draft.content)
         .id(COMPOSER)
         .placeholder("Type a message")
@@ -329,7 +332,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         .style(style::round_button)
         .on_press(Message::Recording(RecordingMessage::Start));
 
-    let mut line = row![attach, input].spacing(4).align_y(Alignment::End);
+    let mut line = row![attach, smile, input].spacing(4).align_y(Alignment::End);
 
     if has_text {
         let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
@@ -371,6 +374,16 @@ fn blocked_line(id: &str) -> Element<'_, Message> {
     let line = row![words, unblock].spacing(4).align_y(Center);
 
     container(line).center_x(Fill).padding([12, 16]).into()
+}
+
+// above the button, so the field can be seen
+fn open_emojis(point: Point) -> Message {
+    let at = Anchor {
+        opens_up: true,
+        ..point.into()
+    };
+
+    Message::OpenMenu(Menu::Emojis, at)
 }
 
 // what the text is for, above the field

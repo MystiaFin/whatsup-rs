@@ -7,6 +7,7 @@ mod conversation;
 mod dialog;
 mod ellipsis;
 mod emoji;
+mod emoji_picker;
 mod events;
 mod file;
 mod forward;
