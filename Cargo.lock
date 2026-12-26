@@ -5172,6 +5172,7 @@ dependencies = [
  "gif 0.14.2",
  "iced",
  "image",
+ "libc",
  "log",
  "notify-rust",
  "open",

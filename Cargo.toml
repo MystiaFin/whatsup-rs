@@ -40,6 +40,8 @@ env_logger = "0.11"
 
 # pasted and dropped files, iced only knows text. all are part of iced's window already
 [target.'cfg(target_os = "linux")'.dependencies]
+# tells the allocator to give memory back
+libc = "0.2"
 wayland-client = "0.31"
 # brings the window to the front after a click on a notification
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }

@@ -1,6 +1,7 @@
 mod app;
 mod desktop;
 mod media;
+mod memory;
 mod notification;
 mod paths;
 mod picture;
@@ -15,6 +16,8 @@ use iced::{Size, window};
 use store::Store;
 
 fn main() -> iced::Result {
+    memory::return_what_is_freed();
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 
     if let Err(error) = paths::create_data_dirs() {
