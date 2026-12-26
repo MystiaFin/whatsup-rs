@@ -38,6 +38,12 @@ To install it with home-manager, add this to `home.packages`:
 (pkgs.callPackage ./wa-iced/package.nix { })
 ```
 
+To build it here and get it among the apps, also after every change:
+
+```sh
+./install.sh
+```
+
 Anywhere else, with Rust 1.95 or newer:
 
 ```sh

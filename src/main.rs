@@ -45,11 +45,21 @@ fn main() -> iced::Result {
         .theme(App::theme)
         .default_font(view::style::FONT)
         .subscription(App::subscription)
-        .window(window::Settings {
-            size: app::WINDOW_SIZE,
-            min_size: Some(Size::new(860.0, 560.0)),
-            ..window::Settings::default()
-        })
+        .window(window_settings())
         .exit_on_close_request(false)
         .run()
+}
+
+fn window_settings() -> window::Settings {
+    window::Settings {
+        size: app::WINDOW_SIZE,
+        min_size: Some(Size::new(860.0, 560.0)),
+        // the desktop finds the name and the icon of the window with it
+        #[cfg(target_os = "linux")]
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: String::from("wa-iced"),
+            ..Default::default()
+        },
+        ..window::Settings::default()
+    }
 }
