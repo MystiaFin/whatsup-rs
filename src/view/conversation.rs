@@ -19,7 +19,7 @@ use super::selection::{self, selectable};
 use super::spinner::spinner;
 use super::{bubble, pinned, sound, style, time};
 use crate::app::{
-    App, COMPOSER, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
+    App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
     OlderMessages, OpenChat, PicturesMessage, Purpose, SearchMessage, can_be_answered, is_chat_search, open_menu,
 };
 use crate::store::{self, Kind};
@@ -271,9 +271,13 @@ fn date_chip(label: String) -> Element<'static, Message> {
 }
 
 fn composer(app: &App) -> Element<'_, Message> {
-    let Some(draft) = app.draft() else {
+    let (Some(chat), Some(draft)) = (&app.open_chat, app.draft()) else {
         return column![].into();
     };
+
+    if app.is_blocked(&chat.id) == Some(true) {
+        return blocked_line(&chat.id);
+    }
 
     let has_text = !draft.content.text().trim().is_empty();
 
@@ -313,6 +317,20 @@ fn composer(app: &App) -> Element<'_, Message> {
     container(pill)
         .padding(Padding::new(12.0).top(4))
         .into()
+}
+
+// stands where the field would be
+fn blocked_line(id: &str) -> Element<'_, Message> {
+    let words = text("You blocked this contact.")
+        .size(14)
+        .style(style::ink(|colors| colors.secondary));
+    let unblock = button(text("Unblock").size(14).font(style::MEDIUM))
+        .padding([6, 12])
+        .style(style::plain_button)
+        .on_press(Message::ActOnChat(String::from(id), ChatAction::Unblock));
+    let line = row![words, unblock].spacing(4).align_y(Center);
+
+    container(line).center_x(Fill).padding([12, 16]).into()
 }
 
 // what the text is for, above the field
