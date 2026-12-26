@@ -33,7 +33,7 @@ const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
 const PHOTO_PADDING: f32 = 3.0;
 // for the time below a file
-const FOOTER_ROOM: f32 = 18.0;
+const FOOTER_ROOM: f32 = 23.0;
 
 /// what the shadow sticks out below a bubble
 pub const SHADOW: f32 = 1.0;
