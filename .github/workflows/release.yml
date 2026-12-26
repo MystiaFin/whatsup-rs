@@ -14,8 +14,8 @@ jobs:
     strategy:
       matrix:
         # the program needs a glibc at least as new as the one here, a newer ubuntu shuts out
-        # stable distributions. windows-latest comes back once the app builds there
-        os: [ubuntu-24.04]
+        # stable distributions
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -40,6 +40,17 @@ jobs:
       # the tests play a video
       - run: sudo apt-get update && sudo apt-get install -y libmpv2
         if: runner.os == 'Linux'
+      # windows has no mpv of its own, so it goes into the packages
+      - name: get mpv for windows
+        if: runner.os == 'Windows'
+        env:
+          URL: https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-25-af4a2cd749/mpv-dev-lgpl-x86_64-20261225-git-af4a2cd749.7z
+          HASH: f50b754efb9a9dbb86e24c203e4a3bb3aee4fc60968061d75882cf8efdc9db79
+        run: |
+          curl -fsSL "$URL" -o mpv.7z
+          echo "$HASH  mpv.7z" | sha256sum -c
+          7z e mpv.7z libmpv-2.dll -ompv
+          cygpath -w "$PWD/mpv" >> "$GITHUB_PATH"
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: mkdir out
@@ -51,7 +62,7 @@ jobs:
       - name: pack for windows
         if: runner.os == 'Windows'
         run: |
-          cp target/release/whatsup-rs.exe "out/whatsup-rs-$VERSION-x86_64-windows.exe"
+          7z a "out/whatsup-rs-$VERSION-x86_64-windows.zip" ./target/release/whatsup-rs.exe ./mpv/libmpv-2.dll
           dotnet tool install --global wix --version 5.0.2
           "$USERPROFILE/.dotnet/tools/wix" build installer/whatsup-rs.wxs -arch x64 \
             -d "Version=$VERSION" -o "out/whatsup-rs-$VERSION-x86_64-windows.msi"
