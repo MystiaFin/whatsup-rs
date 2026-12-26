@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn data_dir() -> PathBuf {
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -53,6 +53,14 @@ pub fn media_file(chat: &str, message_id: &str, extension: &str) -> PathBuf {
     media_dir().join(format!("{chat}-{message_id}.{extension}"))
 }
 
+// where a file grows until it is complete. a document can itself end with "part"
+pub fn unfinished(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".part");
+
+    PathBuf::from(name)
+}
+
 fn keep_letters_and_digits(text: &str) -> String {
     text.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -84,5 +92,11 @@ mod tests {
         let path = media_file("1@s.whatsapp.net", "../../../.bashrc", "jpg");
 
         assert_eq!(path, media_dir().join("1swhatsappnet-bashrc.jpg"));
+    }
+    #[test]
+    fn an_unfinished_file_never_has_the_final_name() {
+        let path = media_file("1@s.whatsapp.net", "A", "part");
+
+        assert_eq!(unfinished(&path), media_dir().join("1swhatsappnet-A.part.part"));
     }
 }

@@ -105,7 +105,7 @@ impl MediaRequest {
         };
 
         let path = paths::media_file(&self.chat, &self.id, &file.extension());
-        let part = Part(path.with_extension("part"));
+        let part = Part(paths::unfinished(&path));
 
         self.fetch(client, &file, &part.0, source.sent_at).await?;
 
