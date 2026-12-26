@@ -44,7 +44,7 @@ jobs:
       - name: get mpv for windows
         if: runner.os == 'Windows'
         env:
-          URL: https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-25-af4a2cd749/mpv-dev-lgpl-x86_64-20261225-git-af4a2cd749.7z
+          URL: https://github.com/MystiaFin/whatsup-rs/releases/download/mpv-windows/mpv-dev-lgpl-x86_64-20261225-git-af4a2cd749.7z
           HASH: f50b754efb9a9dbb86e24c203e4a3bb3aee4fc60968061d75882cf8efdc9db79
         run: |
           curl -fsSL "$URL" -o mpv.7z
