@@ -6,12 +6,15 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 
+use super::packed::Packed;
 use super::{Frame, Frames, open};
 
 /// One waits here, the decoder has another one in its hands. It pauses until there is room.
 const FRAMES_AHEAD: usize = 1;
 /// the decoder can be slower than the animation, this is how long to wait for it
 const LATE_PAUSE: Duration = Duration::from_millis(30);
+// a frame may come this much early, so animations next to each other share a repaint
+const EARLY: Duration = Duration::from_millis(15);
 
 /// Shows an animation while it is being decoded, so its length takes no memory.
 /// Dropping it ends the decoder, even in the middle of a frame.
@@ -77,7 +80,7 @@ impl Player {
         let shown_at = *self.shown_at.get_or_insert(now);
         let end = shown_at + self.frame.delay;
 
-        if now < end {
+        if now + EARLY < end {
             return Some(end);
         }
 
@@ -85,7 +88,7 @@ impl Player {
             Ok(Ok(frame)) => {
                 // the screen refreshes a bit after the end of a frame, the next one makes
                 // up for it. after a real pause there is nothing to catch up
-                let is_on_time = now - end < frame.delay;
+                let is_on_time = now.saturating_duration_since(end) < frame.delay;
                 let shown_at = if is_on_time { end } else { now };
 
                 self.frame = frame;
@@ -112,6 +115,7 @@ fn decode(
 ) {
     loop {
         let mut count = 0;
+        let mut packed = Some(Packed::default());
 
         let frames = match open(stop) {
             Ok(frames) => frames,
@@ -127,6 +131,10 @@ fn decode(
                 break;
             }
 
+            if let Ok(frame) = &frame {
+                packed = packed.and_then(|packed| packed.with(frame));
+            }
+
             let is_broken = frame.is_err();
 
             if player.blocking_send(frame).is_err() || is_broken {
@@ -139,6 +147,22 @@ fn decode(
         // nothing moves in a single frame
         if count < 2 {
             return;
+        }
+
+        if let Some(packed) = packed {
+            return repeat(&packed, player);
+        }
+    }
+}
+
+fn repeat(packed: &Packed, player: &Sender<Result<Frame, String>>) {
+    loop {
+        for frame in packed.frames() {
+            let is_broken = frame.is_err();
+
+            if player.blocking_send(frame).is_err() || is_broken {
+                return;
+            }
         }
     }
 }

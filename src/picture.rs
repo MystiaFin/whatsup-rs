@@ -1,4 +1,5 @@
 mod gif;
+mod packed;
 mod photo;
 mod player;
 mod source;
@@ -9,6 +10,7 @@ pub use player::Player;
 pub use video::{first_picture, play_gif};
 
 use std::io::{BufReader, Cursor};
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -229,31 +231,54 @@ fn shrink(picture: &RgbaImage) -> RgbaImage {
     let width = (picture.width() * STICKER_SIDE / longest).max(1);
     let height = (picture.height() * STICKER_SIDE / longest).max(1);
 
-    // see-through pixels are often black, unweighted they leave a dark edge
-    let mut weighted = picture.clone();
+    let columns = split_evenly(picture.width(), width);
+    let rows = split_evenly(picture.height(), height);
+    let mut small = RgbaImage::new(width, height);
 
-    for pixel in weighted.pixels_mut() {
-        let [red, green, blue, alpha] = pixel.0;
-        let weigh = |color: u8| (u16::from(color) * u16::from(alpha) / 255) as u8;
-
-        pixel.0 = [weigh(red), weigh(green), weigh(blue), alpha];
-    }
-
-    let mut small = image::imageops::thumbnail(&weighted, width, height);
-
-    for pixel in small.pixels_mut() {
-        let [red, green, blue, alpha] = pixel.0;
-
-        if alpha == 0 {
-            continue;
+    for (row, line) in rows.iter().zip(small.rows_mut()) {
+        for (column, pixel) in columns.iter().zip(line) {
+            pixel.0 = average(picture, column, row);
         }
-
-        let restore = |color: u8| (u16::from(color) * 255 / u16::from(alpha)).min(255) as u8;
-
-        pixel.0 = [restore(red), restore(green), restore(blue), alpha];
     }
 
     small
+}
+
+// which of the big ones each of the small ones stands for
+fn split_evenly(big: u32, small: u32) -> Vec<Range<usize>> {
+    let edge = |place: u32| (place * big / small) as usize;
+
+    (0..small).map(|place| edge(place)..edge(place + 1)).collect()
+}
+
+// see-through pixels are often black, unweighted they leave a dark edge
+fn average(picture: &RgbaImage, columns: &Range<usize>, rows: &Range<usize>) -> [u8; 4] {
+    let line_length = picture.width() as usize * 4;
+    let mut colors = [0_u32; 3];
+    let mut total_alpha = 0;
+
+    for row in rows.clone() {
+        let start = row * line_length;
+        let line = &picture.as_raw()[start + columns.start * 4..start + columns.end * 4];
+
+        for pixel in line.as_chunks::<4>().0 {
+            let alpha = u32::from(pixel[3]);
+
+            colors[0] += u32::from(pixel[0]) * alpha;
+            colors[1] += u32::from(pixel[1]) * alpha;
+            colors[2] += u32::from(pixel[2]) * alpha;
+            total_alpha += alpha;
+        }
+    }
+
+    if total_alpha == 0 {
+        return [0; 4];
+    }
+
+    let [red, green, blue] = colors.map(|color| (color / total_alpha) as u8);
+    let count = (columns.len() * rows.len()) as u32;
+
+    [red, green, blue, (total_alpha / count) as u8]
 }
 
 #[cfg(test)]
