@@ -2,6 +2,7 @@ mod animation;
 mod avatar;
 mod bubble;
 mod chat_menu;
+mod chat_selection;
 mod click;
 mod conversation;
 mod dialog;

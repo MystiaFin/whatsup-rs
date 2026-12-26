@@ -33,6 +33,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let field = search::field(
         EMOJI_SEARCH,
+        "Search",
         &picker.search,
         Message::Emoji(EmojiMessage::FocusSearch),
         |text| Message::Emoji(EmojiMessage::Search(text)),

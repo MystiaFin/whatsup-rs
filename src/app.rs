@@ -4,6 +4,7 @@ mod avatars;
 mod blocking;
 mod chat;
 mod chat_menu;
+mod chat_selection;
 mod deletion;
 mod desktop;
 mod draft;
@@ -47,6 +48,7 @@ pub use chat::{ChatMessage, OpenChat, ScrollPlace};
 pub use chat_menu::{
     ChatAction, MUTE_TIMES, TIMERS, block_action, last_actions, mute_action, row_actions,
 };
+pub use chat_selection::ChatSelectionMessage;
 pub use deletion::DeletionMessage;
 pub use draft::{Draft, DraftMessage, Purpose};
 pub use emojis::{
@@ -88,7 +90,7 @@ pub use viewer::ReadyFilm;
 pub use viewer::{FilmMessage, MOST_THUMBNAILS, OpenFilm, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
 pub use window_events::read_event;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -147,6 +149,8 @@ pub struct App {
     /// id of the message a search led to, tinted for a moment
     pub found: Option<String>,
     pub filter: Filter,
+    // none when no marks can be set in the list
+    pub chat_selection: Option<BTreeSet<String>>,
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, Draft>,
@@ -218,6 +222,7 @@ pub enum Message {
     // the id of a chat
     ActOnChat(String, ChatAction),
     ActOnGroup(GroupAction),
+    SelectChats(ChatSelectionMessage),
     MarkAllRead,
     // the chat with someone from a group
     OpenPerson(String),
@@ -286,6 +291,7 @@ impl App {
             panel: None,
             found: None,
             filter: Filter::All,
+            chat_selection: None,
             open_chat: None,
             drafts: HashMap::new(),
             new_voice: None,
@@ -390,6 +396,7 @@ impl App {
             Message::ActOnGroup(action) => return self.act_on_group(action),
             Message::OpenPerson(id) => return self.open_person(id),
             Message::Activity(message) => self.update_activities(message),
+            Message::SelectChats(message) => return self.update_chat_selection(message),
             Message::MarkAllRead => return self.mark_all_read(),
             Message::AskLogOut => self.layer = Some(Layer::Dialog(Dialog::LogOut)),
             Message::Info(message) => return self.update_info(message),

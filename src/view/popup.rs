@@ -6,7 +6,9 @@ use iced::widget::{Column, Space, button, column, container, mouse_area, opaque,
 use iced::{Center, Element, Fill, padding};
 
 use super::ellipsis::{ellipsis, measure};
+use super::hover::on_hover;
 use super::icon::{Icon, icon};
+use super::over::over;
 use super::pop_out::pop_out;
 use super::soft_shadow::lifted;
 use super::style::{self, Pick};
@@ -27,6 +29,7 @@ struct Look {
     text_size: f32,
     icon_size: f32,
     icon_color: Pick,
+    text_color: Pick,
     gap: f32,
 }
 
@@ -35,12 +38,14 @@ const IN_MENU: Look = Look {
     text_size: 13.0,
     icon_size: 17.0,
     icon_color: |colors| colors.text,
+    text_color: |colors| colors.text,
     gap: 10.0,
 };
 const ON_PAGE: Look = Look {
     text_size: 15.0,
     icon_size: 20.0,
     icon_color: |colors| colors.secondary,
+    text_color: |colors| colors.text,
     gap: 12.0,
 };
 
@@ -51,6 +56,8 @@ pub struct Entry {
     pub message: Message,
     // red on a page, menus do not tell
     pub is_dangerous: bool,
+    // in a menu, while the pointer is on it
+    pub turns_red: bool,
     // more to choose from follows
     pub has_submenu: bool,
 }
@@ -62,6 +69,7 @@ impl Entry {
             label: label.into(),
             message,
             is_dangerous: false,
+            turns_red: false,
             has_submenu: false,
         }
     }
@@ -141,17 +149,46 @@ fn width_of(entry: &Entry) -> f32 {
 }
 
 fn menu_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
+    if !entry.turns_red {
+        return plain_line(entry, radius);
+    }
+
+    let red = Look {
+        icon_color: |colors| colors.danger,
+        text_color: |colors| colors.danger,
+        ..IN_MENU
+    };
+    let shown = container(line_content(&entry, &red))
+        .width(Fill)
+        .height(ENTRY_HEIGHT)
+        .padding(line_room())
+        .align_y(Center)
+        .style(style::red_line(radius));
+
+    over(plain_line(entry, radius), on_hover(shown)).into()
+}
+
+fn line_room() -> iced::Padding {
     let left = LABEL_START - IN_MENU.gap - IN_MENU.icon_size;
-    let mut line = row![content(&entry, &IN_MENU, |colors| colors.text)].align_y(Center);
+
+    padding::left(left).right(LABEL_END)
+}
+
+fn line_content<'a>(entry: &Entry, look: &Look) -> Element<'a, Message> {
+    let mut line = row![content(entry, look)].align_y(Center);
 
     if entry.has_submenu {
         line = line.push(icon(Icon::Submenu, 12.0, |colors| colors.text));
     }
 
-    button(container(line).center_y(Fill))
+    line.into()
+}
+
+fn plain_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
+    button(container(line_content(&entry, &IN_MENU)).center_y(Fill))
         .width(Fill)
         .height(ENTRY_HEIGHT)
-        .padding(padding::left(left).right(LABEL_END))
+        .padding(line_room())
         .style(style::menu_line(radius))
         .on_press(entry.message)
         .into()
@@ -159,18 +196,17 @@ fn menu_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
 
 // the same entry on a page, larger
 pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
-    let (look, label_color): (Look, Pick) = if entry.is_dangerous {
-        let look = Look {
+    let look = if entry.is_dangerous {
+        Look {
             icon_color: |colors| colors.danger,
+            text_color: |colors| colors.danger,
             ..ON_PAGE
-        };
-
-        (look, |colors| colors.danger)
+        }
     } else {
-        (ON_PAGE, |colors| colors.text)
+        ON_PAGE
     };
 
-    button(container(content(&entry, &look, label_color)).center_y(Fill))
+    button(container(content(&entry, &look)).center_y(Fill))
         .width(Fill)
         .height(36)
         .padding([0, 12])
@@ -179,8 +215,8 @@ pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
         .into()
 }
 
-fn content<'a>(entry: &Entry, look: &Look, label_color: Pick) -> Element<'a, Message> {
-    let label = ellipsis(entry.label.clone(), look.text_size, label_color);
+fn content<'a>(entry: &Entry, look: &Look) -> Element<'a, Message> {
+    let label = ellipsis(entry.label.clone(), look.text_size, look.text_color);
 
     row![icon(entry.icon, look.icon_size, look.icon_color), label]
         .spacing(look.gap)

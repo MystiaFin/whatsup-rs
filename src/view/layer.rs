@@ -48,6 +48,7 @@ fn dialog_content<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> 
         Dialog::Chat { id, action } => chat_menu::chat_question(app, id, *action),
         Dialog::Timer { id, current } => timer_choice::view(id, *current),
         Dialog::RemoveMember(member) => chat_menu::remove_question(member),
+        Dialog::DeleteChats(ids) => chat_menu::delete_question(ids),
         Dialog::LogOut => chat_menu::log_out_question(),
         Dialog::Forward(forward) => forward::view(app, forward),
     }

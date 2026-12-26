@@ -5,6 +5,8 @@ use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme};
 // keeps its place, but is only there while the pointer is in the same row
 pub struct RowHover<'a, Message> {
     content: Element<'a, Message>,
+    // of the row it lies in, or only of its own place
+    takes_row: bool,
 }
 
 pub fn on_row_hover<'a, Message>(
@@ -12,11 +14,30 @@ pub fn on_row_hover<'a, Message>(
 ) -> RowHover<'a, Message> {
     RowHover {
         content: content.into(),
+        takes_row: true,
+    }
+}
+
+// only there while the pointer is on it
+pub fn on_hover<'a, Message>(content: impl Into<Element<'a, Message>>) -> RowHover<'a, Message> {
+    RowHover {
+        takes_row: false,
+        ..on_row_hover(content)
     }
 }
 
 #[derive(Default)]
 struct WasShown(bool);
+
+impl<Message> RowHover<'_, Message> {
+    fn is_shown(&self, bounds: Rectangle, cursor: mouse::Cursor, viewport: &Rectangle) -> bool {
+        if self.takes_row {
+            is_in_row(bounds, cursor, viewport)
+        } else {
+            cursor.is_over(bounds)
+        }
+    }
+}
 
 fn is_in_row(bounds: Rectangle, cursor: mouse::Cursor, viewport: &Rectangle) -> bool {
     let row = Rectangle {
@@ -92,7 +113,7 @@ impl<Message> Widget<Message, Theme, Renderer> for RowHover<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let is_shown = is_in_row(layout.bounds(), cursor, viewport);
+        let is_shown = self.is_shown(layout.bounds(), cursor, viewport);
         let was_shown = tree.state.downcast_mut::<WasShown>();
 
         if was_shown.0 != is_shown {
@@ -126,7 +147,7 @@ impl<Message> Widget<Message, Theme, Renderer> for RowHover<'_, Message> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if !is_in_row(layout.bounds(), cursor, viewport) {
+        if !self.is_shown(layout.bounds(), cursor, viewport) {
             return mouse::Interaction::None;
         }
 
@@ -159,7 +180,7 @@ impl<Message> Widget<Message, Theme, Renderer> for RowHover<'_, Message> {
             return;
         };
 
-        if !is_in_row(layout.bounds(), cursor, viewport) {
+        if !self.is_shown(layout.bounds(), cursor, viewport) {
             return;
         }
 

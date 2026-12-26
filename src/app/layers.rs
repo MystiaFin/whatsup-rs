@@ -69,6 +69,7 @@ pub enum Dialog {
     // how long new messages of a chat stay, none when nobody knows what it is now
     Timer { id: String, current: Option<u32> },
     RemoveMember(Member),
+    DeleteChats(Vec<String>),
     LogOut,
 }
 
@@ -99,7 +100,7 @@ impl App {
             return Task::none();
         }
 
-        if self.panel.take().is_some() {
+        if self.chat_selection.take().is_some() || self.panel.take().is_some() {
             return Task::none();
         }
 

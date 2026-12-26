@@ -22,7 +22,7 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, Connection, Dialog,
+    Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, Dialog,
     DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
     Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm,
     RecordingMessage, Screen, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage,
@@ -467,7 +467,8 @@ impl Preview {
                 None => mouse::Cursor::Unavailable,
             };
 
-            if self.pointer.is_some() {
+            // the second one comes after everything that moves or waits
+            for _ in 0..if self.pointer.is_some() { 2 } else { 0 } {
                 element.as_widget_mut().update(
                     &mut tree,
                     &Event::Window(window::Event::RedrawRequested(Instant::now())),
@@ -794,7 +795,10 @@ fn messages_can_change_their_shape() {
         Message::Viewer(ViewerMessage::Open("photo".into())),
         Message::Viewer(ViewerMessage::Next),
         Message::Viewer(ViewerMessage::Close),
-    ] {
+    ]
+    .into_iter()
+    .chain(side::steps())
+    {
         preview.send(message);
         preview.lay_out(&mut tree, &renderer);
     }

@@ -68,6 +68,15 @@ pub fn menu_line(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::S
     }
 }
 
+// lies over a line of a menu while the pointer is on it
+pub fn red_line(radius: Radius) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        container::Style::default()
+            .background(colors(theme).danger_soft)
+            .border(border::rounded(radius))
+    }
+}
+
 // the one i gave stays lit
 pub fn emoji_button(is_mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {

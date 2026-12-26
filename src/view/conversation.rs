@@ -74,7 +74,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
-    let mut names = column![ellipsis(chat.name.as_str(), 16.0, |colors| colors.text)];
+    let mut names = column![ellipsis(app.shown_name(&chat.id, &chat.name), 16.0, |colors| colors.text)];
 
     let members = chat.group.as_ref().map(member_names);
     let words = app

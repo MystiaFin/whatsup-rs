@@ -269,6 +269,7 @@ fn members<'a>(info: &'a Info, group: &'a Group, app: &'a App) -> Element<'a, Me
     if group.members.len() >= SEARCHED_FROM {
         let field = search::field(
             MEMBER_SEARCH,
+            "Search members",
             &info.member_search,
             Message::Focus(MEMBER_SEARCH),
             |text| Message::Info(InfoMessage::SearchMembers(text)),

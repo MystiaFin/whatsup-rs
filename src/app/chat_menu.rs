@@ -4,6 +4,8 @@ use super::{App, Dialog, InfoMessage, Layer, Menu, Message, can_be_answered, mes
 use crate::store::{self, Chat};
 use crate::whatsapp::{ChatChange, ReportedFrom};
 
+type Problem = Box<dyn std::error::Error + Send + Sync>;
+
 const HOUR: i64 = 60 * 60;
 // the same limit as whatsapp
 const MOST_PINNED: usize = 3;
@@ -300,35 +302,45 @@ impl App {
         self.change_chat(id, ChatChange::delete, "Could not delete the chat")
     }
 
-    // one after the other, whatsapp slows down a burst
     pub(super) fn mark_all_read(&mut self) -> Task<Message> {
         self.layer = None;
 
-        let mut changes = Vec::new();
+        let unread = self.chats.iter().filter(|chat| chat.is_unread());
+        let ids = unread.map(|chat| chat.id.clone()).collect();
 
-        for chat in &self.chats {
-            if !chat.is_unread() {
-                continue;
-            }
+        self.change_chats(ids, ChatChange::mark_read, "Could not mark every chat as read")
+    }
 
-            let Some(change) = self.chat_change(chat.id.clone()) else {
+    // one after the other, whatsapp slows down a burst
+    pub(super) fn change_chats<Change, Answer>(
+        &mut self,
+        ids: Vec<String>,
+        change: Change,
+        failure: &'static str,
+    ) -> Task<Message>
+    where
+        Change: Fn(ChatChange) -> Answer + Send + 'static,
+        Answer: Future<Output = Result<(), Problem>> + Send + 'static,
+    {
+        let mut chats = Vec::new();
+
+        for id in ids {
+            let Some(chat) = self.chat_change(id) else {
                 return self.say_offline();
             };
 
-            changes.push(change);
+            chats.push(chat);
         }
 
-        let mark_all = async move {
-            for change in changes {
-                change.mark_read().await?;
+        let change_all = async move {
+            for chat in chats {
+                change(chat).await?;
             }
 
-            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+            Ok::<(), Problem>(())
         };
 
-        Task::perform(mark_all, |result| {
-            message_menu::report("Could not mark every chat as read", result)
-        })
+        Task::perform(change_all, move |result| message_menu::report(failure, result))
     }
 
     // whatsapp has to agree first, so nothing shows before the answer

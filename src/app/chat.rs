@@ -66,6 +66,15 @@ impl OpenChat {
 }
 
 impl App {
+    // tells the chat with myself from the others
+    pub fn shown_name(&self, id: &str, name: &str) -> String {
+        if self.own_id.as_deref() == Some(id) {
+            format!("{name} (You)")
+        } else {
+            String::from(name)
+        }
+    }
+
     // not in a group i have left
     pub fn can_write(&self) -> bool {
         let Some(open) = &self.open_chat else {

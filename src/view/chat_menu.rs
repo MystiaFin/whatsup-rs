@@ -4,18 +4,23 @@ use super::dialog::{self, Choice};
 use super::icon::Icon;
 use super::popup::{self, Entry};
 use crate::app::{
-    App, ChatAction, GroupAction, InfoMessage, MUTE_TIMES, Message, row_actions,
+    App, ChatAction, ChatSelectionMessage, GroupAction, InfoMessage, MUTE_TIMES, Message, row_actions,
 };
 use crate::whatsapp::Member;
 
 // above the list, for all chats
 pub fn all_chats<'a>() -> Element<'a, Message> {
+    let select = Message::SelectChats(ChatSelectionMessage::Start);
     let entries = vec![
+        Entry::new(Icon::Select, "Select chats", select),
         Entry::new(Icon::Read, "Mark all as read", Message::MarkAllRead),
-        Entry::new(Icon::Leave, "Log out", Message::AskLogOut),
     ];
+    let log_out = Entry {
+        turns_red: true,
+        ..Entry::new(Icon::Leave, "Log out", Message::AskLogOut)
+    };
 
-    popup::menu(vec![entries])
+    popup::menu(vec![entries, vec![log_out]])
 }
 
 // none when the chat is gone
@@ -170,6 +175,24 @@ pub fn remove_question<'a>(member: &Member) -> Element<'a, Message> {
     dialog::question(
         format!("Remove {} from the group?", member.name),
         "Everyone in the group can see that.",
+        vec![choice],
+    )
+}
+
+pub fn delete_question<'a>(ids: &[String]) -> Element<'a, Message> {
+    let words = match ids.len() {
+        1 => String::from("Delete this chat?"),
+        count => format!("Delete {count} chats?"),
+    };
+    let choice = Choice {
+        label: "Delete",
+        message: Message::SelectChats(ChatSelectionMessage::Delete(ids.to_vec())),
+        is_dangerous: true,
+    };
+
+    dialog::question(
+        words,
+        "All their messages are removed here and on your phone.",
         vec![choice],
     )
 }

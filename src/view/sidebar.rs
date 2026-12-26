@@ -11,7 +11,7 @@ use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::over::over;
 use super::scroll_area::scroll_area;
-use super::{search, style, time};
+use super::{chat_selection, search, style, time};
 use crate::app::{
     App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
 };
@@ -35,15 +35,23 @@ pub fn width(app: &App) -> f32 {
 pub fn view(app: &App) -> Element<'_, Message> {
     let field = search::field(
         SEARCH,
+        "Search or start a new chat",
         &app.search.text,
         Message::Focus(SEARCH),
         |text| Message::Search(SearchMessage::All(text)),
     );
     let field = container(field).padding([0, 20]);
-    let content = if app.filter == Filter::Archived {
-        column![archive_header(), chat_list(app)]
+    let header = if app.chat_selection.is_some() {
+        chat_selection::header(app, HEADER_HEIGHT)
+    } else if app.filter == Filter::Archived {
+        archive_header()
     } else {
-        column![header(app), field, filters(app), chat_list(app)]
+        header(app)
+    };
+    let content = if app.filter == Filter::Archived {
+        column![header, chat_list(app)]
+    } else {
+        column![header, field, filters(app), chat_list(app)]
     };
 
     container(content)
@@ -116,7 +124,7 @@ fn chip<'a>(app: &App, filter: Filter, label: &'a str, count: usize) -> Element<
         .align_y(Center);
 
     if count > 0 {
-        content = content.push(text(count).size(12).font(style::MEDIUM));
+        content = content.push(text(count).size(12));
     }
 
     button(container(content).center_y(Fill))
@@ -193,8 +201,11 @@ fn chat_list(app: &App) -> Element<'_, Message> {
 
 // leads to the archived chats, the number says how many of them are unread
 fn archive_row(app: &App) -> Element<'_, Message> {
-    let shape = icon(Icon::Archive, 20.0, |colors| colors.accent);
-    let label = text("Archived").size(16).font(style::MEDIUM).width(Fill);
+    let shape = icon(Icon::Archive, 20.0, |colors| colors.secondary);
+    let label = text("Archived")
+        .size(15)
+        .style(style::ink(|colors| colors.secondary))
+        .width(Fill);
 
     let mut line = row![container(shape).center_x(AVATAR_SIZE), label]
         .spacing(16)
@@ -246,7 +257,7 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         .font(time_font)
         .style(style::ink(time_color));
 
-    let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
+    let name = ellipsis(app.shown_name(&chat.id, &chat.name), 16.0, |colors| colors.text);
     let first_line = row![name, time].spacing(8).align_y(Center);
 
     let preview = match (app.activity_words(&chat.id), &chat.last) {
@@ -262,6 +273,10 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         .align_y(Center);
 
     let line = list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())));
+
+    if let Some(selection) = &app.chat_selection {
+        return chat_selection::selectable(&chat.id, selection.contains(&chat.id), line);
+    }
 
     with_menu(line, chat)
 }

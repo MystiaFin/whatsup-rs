@@ -19,6 +19,7 @@ const LETTERS_BEFORE_MATCH: usize = 20;
 
 pub fn field<'a>(
     id: &'static str,
+    placeholder: &str,
     value: &str,
     focus: Message,
     on_input: fn(String) -> Message,
@@ -28,7 +29,7 @@ pub fn field<'a>(
         .style(style::round_button)
         .on_press(focus);
 
-    let input = text_input("Search", value)
+    let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
         .padding(0)
@@ -67,6 +68,7 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
 
     let field = field(
         CHAT_SEARCH,
+        "Search",
         &search.text,
         Message::Search(SearchMessage::ShowInChat),
         |text| Message::Search(SearchMessage::InChat(text)),

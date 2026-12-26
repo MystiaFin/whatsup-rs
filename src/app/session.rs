@@ -128,6 +128,7 @@ impl App {
     fn forget_chats(&mut self) {
         self.open_chat = None;
         self.search = Search::default();
+        self.chat_selection = None;
         self.panel = None;
         self.layer = None;
         self.viewer = None;

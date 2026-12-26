@@ -21,6 +21,7 @@ pub fn view<'a>(app: &'a App, forward: &'a ForwardDialog) -> Element<'a, Message
 
     let field = search::field(
         FORWARD_SEARCH,
+        "Search",
         &forward.search,
         Message::Focus(FORWARD_SEARCH),
         |text| Message::Forward(ForwardMessage::Search(text)),

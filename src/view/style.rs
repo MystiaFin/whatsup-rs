@@ -14,7 +14,7 @@ pub use fields::{
 pub use layers::{
     POPUP_RADIUS,
     check_mark, danger_button, dimmed, emoji_button, hint, menu_entry, menu_line, outlined_button, pill_button,
-    pinned_bar, popup, thumbnail, toast, toast_button,
+    pinned_bar, popup, red_line, thumbnail, toast, toast_button,
 };
 pub use quote::{quote_bar, quote_box};
 
@@ -75,6 +75,8 @@ pub struct Colors {
     pub read: Color,
     pub link: Color,
     pub danger: Color,
+    // behind something red
+    pub danger_soft: Color,
     pub scrollbar: Color,
 
     pub hint: Color,
@@ -120,6 +122,7 @@ const DARK: Colors = Colors {
     read: color!(0x53bdeb),
     link: color!(0x53bdeb),
     danger: color!(0xf15c6d),
+    danger_soft: color!(0x3a1a22),
     scrollbar: color!(0x3b3c3c),
 
     hint: color!(0x3b3c3c),
@@ -173,7 +176,8 @@ const LIGHT: Colors = Colors {
     on_accent: color!(0xffffff),
     read: color!(0x007bfc),
     link: color!(0x027eb5),
-    danger: color!(0xd6293e),
+    danger: color!(0xb80531),
+    danger_soft: color!(0xfde5eb),
     scrollbar: color!(0xc4c1bc),
 
     hint: color!(0x242626),
