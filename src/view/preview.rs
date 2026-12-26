@@ -25,7 +25,7 @@ use super::wallpaper::Pattern;
 use crate::app::{
     Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, ContactMessage, Dialog, NewChatMessage, NewGroupMessage,
     DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
-    Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm,
+    Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm, StartMessage,
     RecordingMessage, Screen, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage,
     StartedRecording, Sticker, ViewerMessage, Zoom, bubble_id, prepare_now,
 };
@@ -925,6 +925,9 @@ fn preview() {
         preview.send(Message::Appearance(AppearanceMessage::System(mode)));
         preview.app.open_chat = None;
         preview.save(&format!("{name}-empty"), WIDE);
+        preview.send(Message::Start(StartMessage::SendDocument));
+        preview.save(&format!("{name}-empty-document"), WIDE);
+        preview.send(Message::CloseLayer);
 
         preview.open("100@g.us");
         preview.save(&format!("{name}-chat"), WIDE);

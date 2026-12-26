@@ -1,7 +1,7 @@
 use iced::keyboard::{Key, key};
 use iced::widget::text_editor::{Binding, KeyPress, Status as EditorStatus};
 use iced::widget::{
-    Space, button, center, column, container, keyed_column, mouse_area, row, scrollable, stack,
+    Space, button, column, container, keyed_column, mouse_area, row, scrollable, stack,
     text, text_editor,
 };
 use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
@@ -21,7 +21,7 @@ use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::soft_shadow::lifted;
 use super::spinner::spinner;
-use super::{bubble, message_menu, pinned, recording, sound, style, time};
+use super::{bubble, message_menu, pinned, recording, sound, start, style, time};
 use crate::app::{
     Anchor, App, COMPOSER, ChatAction, ChatMessage, Draft, DraftMessage, InfoMessage, JUMP_TARGET,
     LIST_PADDING, Layer, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat,
@@ -41,11 +41,7 @@ const BUBBLE_GAP: f32 = 2.0 - bubble::SHADOW;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let Some(chat) = &app.open_chat else {
-        let hint = text("Pick a chat").style(style::ink(|colors| colors.secondary));
-
-        return container(center(hint))
-            .style(style::fill(|colors| colors.chat))
-            .into();
+        return start::view();
     };
 
     // without the clip its layers are as big as the window, and so is what is painted again

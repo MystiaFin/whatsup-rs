@@ -124,6 +124,30 @@ pub fn film_button(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+// a round fill that is no louder than the page
+pub fn start_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
+    calm_button(colors.rail_active, colors.text, status)
+}
+
+pub fn soft_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
+    calm_button(colors.chip_active, colors.chip_active_text, status)
+}
+
+fn calm_button(fill: Color, text_color: Color, status: button::Status) -> button::Style {
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+
+    button::Style {
+        background: Some(Background::Color(fill.scale_alpha(if is_lit { 0.7 } else { 1.0 }))),
+        text_color,
+        border: border::rounded(ROUND),
+        ..button::Style::default()
+    }
+}
+
 // to the photo before and after
 pub fn arrow_button(theme: &Theme, status: button::Status) -> button::Style {
     let strength = match status {

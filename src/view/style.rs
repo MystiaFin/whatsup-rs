@@ -5,7 +5,7 @@ mod quote;
 
 pub use buttons::{
     accent_button, key, new_chat_button, row_corner, bare_button, chat_row, chip, empty_picture, floating_button, photo_button, plain_button,
-    arrow_button, film_button, rail_button, round_box, round_button,
+    arrow_button, film_button, rail_button, soft_button, start_button, round_box, round_button,
 };
 pub use fields::{
     composer, composer_input, form_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
@@ -406,6 +406,12 @@ pub fn photo_mark(_theme: &Theme) -> container::Style {
 // the part of a video that is still to come
 pub fn film_line(_colors: &Colors) -> Color {
     PHOTO_TEXT.scale_alpha(0.4)
+}
+
+pub fn start_card(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).surface)
+        .border(border::rounded(28))
 }
 
 // behind the controls of a video, so they can be seen on any picture

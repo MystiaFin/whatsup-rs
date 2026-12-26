@@ -47,6 +47,7 @@ mod sidebar;
 mod sound;
 mod soft_shadow;
 mod spinner;
+mod start;
 mod sticker;
 mod stretched;
 pub mod style;

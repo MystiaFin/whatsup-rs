@@ -1,4 +1,4 @@
-use iced::widget::{Column, button, checkbox, column, container, row, scrollable, text, text_input};
+use iced::widget::{Column, Row, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
@@ -27,18 +27,7 @@ pub fn view<'a>(app: &'a App, forward: &'a ForwardDialog) -> Element<'a, Message
         |text| Message::Forward(ForwardMessage::Search(text)),
     );
 
-    let mut chats = Column::new();
-
-    for chat in &app.chats {
-        if forward.shows(chat) {
-            chats = chats.push(chat_row(app, forward, chat));
-        }
-    }
-
-    let chats = scrollable(chats)
-        .direction(style::scrollbar_of(6.0))
-        .height(LIST_HEIGHT)
-        .style(style::hidden_scrollbar);
+    let chats = chat_list(app, &forward.search, |chat| chat_row(app, forward, chat));
 
     let mut content = column![title, field, chats].spacing(14);
 
@@ -51,6 +40,36 @@ pub fn view<'a>(app: &'a App, forward: &'a ForwardDialog) -> Element<'a, Message
     }
 
     content.push(send_line(forward)).into()
+}
+
+// all chats with this in their name
+pub fn chat_list<'a>(
+    app: &'a App,
+    search: &str,
+    row: impl Fn(&'a Chat) -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let wanted = search.trim().to_lowercase();
+    let mut chats = Column::new();
+
+    for chat in &app.chats {
+        if chat.name.to_lowercase().contains(&wanted) {
+            chats = chats.push(row(chat));
+        }
+    }
+
+    scrollable(chats)
+        .direction(style::scrollbar_of(6.0))
+        .height(LIST_HEIGHT)
+        .style(style::hidden_scrollbar)
+        .into()
+}
+
+pub fn chat_name<'a>(app: &'a App, chat: &'a Chat) -> Row<'a, Message> {
+    let name = ellipsis(chat.name.as_str(), 15.0, |colors| colors.text);
+
+    row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name]
+        .spacing(14)
+        .align_y(Center)
 }
 
 fn send_line(forward: &ForwardDialog) -> Element<'_, Message> {
@@ -80,11 +99,7 @@ fn send_line(forward: &ForwardDialog) -> Element<'_, Message> {
 fn chat_row<'a>(app: &'a App, forward: &ForwardDialog, chat: &'a Chat) -> Element<'a, Message> {
     let is_chosen = forward.to_chats.contains(&chat.id);
     let mark = checkbox(is_chosen).size(18).style(style::check_mark);
-    let name = ellipsis(chat.name.as_str(), 15.0, |colors| colors.text);
-
-    let line = row![mark, avatar(app, &chat.id, &chat.name, AVATAR_SIZE), name]
-        .spacing(14)
-        .align_y(Center);
+    let line = row![mark, chat_name(app, chat)].spacing(14).align_y(Center);
 
     button(line)
         .width(Fill)

@@ -1,7 +1,6 @@
 use iced::Task;
 
 use super::{App, Dialog, Layer, Message};
-use crate::store::Chat;
 use crate::whatsapp::{self, Forward};
 
 // the same limit as whatsapp
@@ -26,12 +25,6 @@ pub enum ForwardMessage {
 }
 
 impl ForwardDialog {
-    pub fn shows(&self, chat: &Chat) -> bool {
-        let wanted = self.search.trim().to_lowercase();
-
-        chat.name.to_lowercase().contains(&wanted)
-    }
-
     fn toggle(&mut self, chat: String) {
         let place = self.to_chats.iter().position(|chosen| *chosen == chat);
 

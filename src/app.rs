@@ -39,6 +39,7 @@ mod selection;
 mod recording;
 mod session;
 mod sound;
+mod start;
 mod stickers;
 mod toast;
 mod viewer;
@@ -62,6 +63,7 @@ pub use emojis::{
 };
 pub use filter::Filter;
 pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
+pub use start::StartMessage;
 pub use group::GroupAction;
 pub use history::OlderMessages;
 pub use hover::bubble_id;
@@ -252,6 +254,7 @@ pub enum Message {
     Select(SelectionMessage),
     Delete(DeletionMessage),
     Forward(ForwardMessage),
+    Start(StartMessage),
     Draft(DraftMessage),
     Emoji(EmojiMessage),
     Pictures(PicturesMessage),
@@ -431,6 +434,7 @@ impl App {
             Message::Select(message) => return self.update_selection(message),
             Message::Delete(message) => return self.update_deletion(message),
             Message::Forward(message) => return self.update_forward(message),
+            Message::Start(message) => return self.update_start(message),
             Message::Draft(message) => return self.update_draft(message),
             Message::Emoji(message) => return self.update_emojis(message),
             Message::Pictures(message) => return self.update_pictures(message),

@@ -22,6 +22,8 @@ pub enum Icon {
     AddGroup,
     AddGroupLine,
     AddPerson,
+    AddPersonLine,
+    Mail,
     Archive,
     Back,
     Bell,
@@ -106,6 +108,15 @@ impl Icon {
                 "0 0 24 24",
                 "<circle cx='8' cy='8.500' r='2.900'/><path d='M2.500 18v-1.300c0-2.200 2.700-3.300 5.500-3.300s5.500 1.100 5.500 3.300V18z
                  M12.800 5.700a3 3 0 0 1 0 5.600M15.500 13.700c1.300.6 2 1.500 2 2.800V18M19 7.800v5.600M16.200 10.600h5.600'/>"
+            ),
+            Icon::AddPersonLine => outline!(
+                "0 0 24 24",
+                "<circle cx='9.500' cy='8.500' r='3.200'/>
+                 <path d='M3 18.500v-1.500c0-2.300 3.200-3.500 6.500-3.500s6.500 1.200 6.500 3.500v1.500zM19 7v5.600M16.200 9.800h5.600'/>"
+            ),
+            Icon::Mail => outline!(
+                "0 0 24 24",
+                "<rect x='3' y='5' width='18' height='14' rx='1.800'/><path d='M3.500 7l8.500 5.800L20.500 7'/>"
             ),
             Icon::AddPerson => outline!(
                 "0 0 24 24",
