@@ -8,6 +8,7 @@ mod desktop;
 mod draft;
 mod expiry;
 mod file_window;
+mod files;
 mod filter;
 mod first_load;
 mod focus;
@@ -52,6 +53,7 @@ pub use links::split_links;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use outbox::OutboxMessage;
 pub use panel::Panel;
+pub use files::title;
 pub use photos::{Photo, PhotoMessage, PhotoState};
 pub use pictures::{CAPTION, NewPicture, PicturePage, PicturesMessage};
 #[cfg(test)]
@@ -203,7 +205,9 @@ pub enum Message {
     // the id of a chat or contact
     Avatar(String, AvatarMessage),
     // asks where a copy of this file goes
-    SaveCopy(PathBuf),
+    // where it is, and the name to offer
+    SaveCopy(PathBuf, String),
+    OpenFile(String),
 
     OpenMenu(Menu, Point),
     CloseLayer,
@@ -341,7 +345,8 @@ impl App {
             Message::Photo(id, message) => return self.update_photo(id, message),
             Message::Viewer(message) => return self.update_viewer(message),
             Message::Avatar(id, message) => return self.update_avatar(id, message),
-            Message::SaveCopy(path) => return file_window::save_copy(path),
+            Message::SaveCopy(path, name) => return file_window::save_copy(path, name),
+            Message::OpenFile(id) => return self.open_file(&id),
 
             Message::OpenMenu(menu, at) => self.open_menu(menu, at),
             Message::CloseLayer => self.layer = None,

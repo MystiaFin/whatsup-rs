@@ -7,45 +7,13 @@ use wa::message::template_message::Format;
 
 // words for kinds the app has no view for yet, none when there are no words either
 pub fn describe(message: &wa::Message) -> Option<String> {
-    describe_file(message)
+    describe_sticker_pack(message)
         .or_else(|| describe_card(message))
         .or_else(|| describe_business(message))
         .or_else(|| describe_pressed_button(message))
 }
 
-fn describe_file(message: &wa::Message) -> Option<String> {
-    if let Some(video) = message.video_message.as_option() {
-        let label = if video.gif_playback == Some(true) {
-            "[GIF]"
-        } else {
-            "[video]"
-        };
-
-        return Some(add_caption(label, video.caption.as_deref()));
-    }
-
-    if message.ptv_message.is_set() {
-        return Some(String::from("[video message]"));
-    }
-
-    if let Some(document) = message.document_message.as_option() {
-        let name = document.file_name.as_deref().unwrap_or("unnamed");
-        let label = label("document", Some(name));
-
-        return Some(add_caption(&label, document.caption.as_deref()));
-    }
-
-    if let Some(audio) = message.audio_message.as_option() {
-        let is_voice_message = audio.ptt == Some(true);
-        let label = if is_voice_message {
-            "[voice message]"
-        } else {
-            "[audio]"
-        };
-
-        return Some(String::from(label));
-    }
-
+fn describe_sticker_pack(message: &wa::Message) -> Option<String> {
     let sticker_pack = message.sticker_pack_message.as_option()?;
 
     Some(label("sticker pack", sticker_pack.name.as_deref()))

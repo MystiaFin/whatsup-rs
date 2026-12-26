@@ -66,7 +66,7 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT known.chat, c.name, p.full_name, p.push_name, COALESCE(c.unread, 0),
-                    m.text, m.from_me, COALESCE(m.sent_at, c.emptied_at) AS last_at,
+                    COALESCE(NULLIF(m.text, ''), m.file_name, m.text), m.from_me, COALESCE(m.sent_at, c.emptied_at) AS last_at,
                     m.kind, m.status,
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
                     COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,

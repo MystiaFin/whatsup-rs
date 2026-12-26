@@ -8,6 +8,7 @@ mod dialog;
 mod ellipsis;
 mod emoji;
 mod events;
+mod file;
 mod forward;
 mod hover;
 mod icon;

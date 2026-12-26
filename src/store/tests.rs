@@ -137,6 +137,7 @@ fn old_sticker_gets_its_keys_when_it_comes_again() {
         proto: None,
         width: None,
         height: None,
+        ..Media::default()
     });
     store.add_message(&sticker).unwrap();
 
@@ -146,6 +147,7 @@ fn old_sticker_gets_its_keys_when_it_comes_again() {
         proto: Some(vec![1, 2]),
         width: Some(512),
         height: Some(512),
+        ..Media::default()
     });
 
     // not new, so it is neither unread nor worth a notification
@@ -168,6 +170,7 @@ fn a_sticker_cannot_replace_someone_elses_message() {
         proto: None,
         width: None,
         height: None,
+        ..Media::default()
     });
     store.add_message(&old).unwrap();
 
@@ -178,6 +181,7 @@ fn a_sticker_cannot_replace_someone_elses_message() {
         proto: Some(vec![1, 2]),
         width: None,
         height: None,
+        ..Media::default()
     });
     store.add_message(&fake).unwrap();
 

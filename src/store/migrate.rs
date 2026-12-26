@@ -1,7 +1,9 @@
 use rusqlite::{Connection, Result};
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
+use super::messages::add::set_file;
 use super::removal::forget_view_once;
+use crate::whatsapp::read_stored_file;
 
 /// Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
@@ -135,7 +137,19 @@ const VERSION_5: &str = "
 ALTER TABLE chats ADD COLUMN has_left INTEGER NOT NULL DEFAULT 0;
 ";
 
-const NEWEST: i64 = 5;
+const VERSION_6: &str = "
+-- what is known about a file before it is here
+ALTER TABLE messages ADD COLUMN file_name TEXT;
+ALTER TABLE messages ADD COLUMN file_size INTEGER;
+ALTER TABLE messages ADD COLUMN seconds INTEGER;
+ALTER TABLE messages ADD COLUMN pages INTEGER;
+UPDATE messages SET quote_text = CASE quote_text
+    WHEN '[video]' THEN 'Video' WHEN '[GIF]' THEN 'GIF' WHEN '[audio]' THEN 'Audio'
+    WHEN '[video message]' THEN 'Video message' ELSE 'Voice message' END
+WHERE quote_text IN ('[video]', '[GIF]', '[audio]', '[video message]', '[voice message]');
+";
+
+const NEWEST: i64 = 6;
 
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -164,7 +178,12 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(VERSION_4)?;
     }
 
-    transaction.execute_batch(VERSION_5)?;
+    if version < 5 {
+        transaction.execute_batch(VERSION_5)?;
+    }
+
+    transaction.execute_batch(VERSION_6)?;
+    replace_labels(&transaction)?;
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
@@ -189,6 +208,32 @@ fn forget_old_view_once(connection: &Connection) -> Result<()> {
 
     for row in found {
         forget_view_once(connection, row)?;
+    }
+
+    Ok(())
+}
+
+// earlier versions wrote "[video]" and the like, but kept the whole message
+fn replace_labels(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, proto FROM messages
+         WHERE proto IS NOT NULL AND kind IN (0, 9)
+           AND (edited = 1 OR text LIKE '[%')",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+
+    // changing them while they are read could show one twice
+    while let Some(row) = rows.next()? {
+        let proto: Vec<u8> = row.get(1)?;
+
+        if let Some(file) = read_stored_file(&proto) {
+            found.push((row.get(0)?, file));
+        }
+    }
+
+    for (row, file) in found {
+        set_file(connection, row, &file)?;
     }
 
     Ok(())
@@ -333,6 +378,44 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
             .unwrap();
         assert_eq!(setting_count, 0);
+    }
+
+    #[test]
+    fn labels_from_before_become_files() {
+        let mut document = wa::message::DocumentMessage::default();
+        document.file_name = Some("Plan.pdf".into());
+        document.file_length = Some(2048);
+        document.media_key = Some(vec![7; 32]);
+
+        let mut message = wa::Message::default();
+        message.document_message = whatsapp_rust::prelude::MessageField::some(document);
+
+        let mut connection = old_database();
+
+        for version in [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5] {
+            connection.execute_batch(version).unwrap();
+        }
+
+        connection.pragma_update(None, "user_version", 5).unwrap();
+        connection
+            .execute(
+                "UPDATE messages SET kind = 0, text = '[document: Plan.pdf]', proto = ?1
+                 WHERE rowid = (SELECT MIN(rowid) FROM messages)",
+                [message.encode_to_vec()],
+            )
+            .unwrap();
+
+        run(&mut connection).unwrap();
+
+        let row: (i64, String, String, i64, bool) = connection
+            .query_row(
+                "SELECT kind, text, file_name, file_size, image IS NOT NULL FROM messages
+                 ORDER BY rowid LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (8, String::new(), "Plan.pdf".into(), 2048, true));
     }
 
     #[test]

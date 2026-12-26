@@ -326,6 +326,10 @@ fn last_message(last: &LastMessage, is_group: bool) -> Element<'_, Message> {
     let shape = match last.kind {
         Kind::Photo => Some(Icon::Photo),
         Kind::Sticker | Kind::LottieSticker => Some(Icon::Sticker),
+        Kind::Video | Kind::Gif | Kind::VideoNote => Some(Icon::Video),
+        Kind::Voice => Some(Icon::Microphone),
+        Kind::Audio => Some(Icon::Sound),
+        Kind::Document => Some(Icon::Document),
         Kind::Text if is_deleted => Some(Icon::Blocked),
         Kind::Text | Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => None,
     };

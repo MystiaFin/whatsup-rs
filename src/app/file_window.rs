@@ -43,14 +43,8 @@ fn path_of(file: &FileHandle) -> PathBuf {
     file.path().to_path_buf()
 }
 
-pub fn save_copy(source: PathBuf) -> Task<Message> {
-    let mut window = AsyncFileDialog::new();
-
-    if let Some(name) = source.file_name() {
-        window = window.set_file_name(name.to_string_lossy());
-    }
-
-    let window = window.save_file();
+pub fn save_copy(source: PathBuf, name: String) -> Task<Message> {
+    let window = AsyncFileDialog::new().set_file_name(name).save_file();
 
     Task::future(async move {
         let target = match wait_for_choice(window).await {
@@ -60,11 +54,11 @@ pub fn save_copy(source: PathBuf) -> Task<Message> {
         };
 
         Message::Toast(match tokio::fs::copy(source, target).await {
-            Ok(_) => String::from("Photo saved"),
+            Ok(_) => String::from("Saved"),
             Err(error) => {
-                log::warn!("failed to save a copy of a photo: {error}");
+                log::warn!("failed to save a copy of a file: {error}");
 
-                String::from("Could not save the photo")
+                String::from("Could not save the file")
             }
         })
     })

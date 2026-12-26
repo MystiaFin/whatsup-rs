@@ -5,6 +5,7 @@ use tokio::sync::Semaphore;
 
 use super::{App, Message};
 use crate::picture::{self, PhotoPlace, ShownPhoto};
+use crate::store::Kind;
 use crate::whatsapp::{MediaProblem, MediaRequest};
 
 // a big photo needs a lot of memory for a moment
@@ -35,6 +36,8 @@ pub enum PhotoMessage {
     // a click after a failure, or on one that is too big to come by itself
     Load,
     Blurred(ShownPhoto),
+    // a file without a picture of its own is here
+    Arrived(Result<(), MediaProblem>),
     Loaded(Result<ShownPhoto, MediaProblem>),
 }
 
@@ -70,14 +73,21 @@ impl App {
             size: message.media_size,
             scale: self.appearance.scale,
             // the time lies on the photo when there are no words below it
-            is_shaded: message.text.is_empty(),
+            is_shaded: message.text.is_empty() && message.kind != Kind::VideoNote,
+            is_round: message.kind == Kind::VideoNote,
         };
 
         let Some(request) = self.media_request(&id, is_wanted) else {
             return Task::none();
         };
 
-        let (task, photo) = start_load(request, place, self.photos.remove(&id));
+        let has_photo = message.kind == Kind::Photo;
+        let old = self.photos.remove(&id);
+        let (task, photo) = if has_photo {
+            start_load(request, place, old)
+        } else {
+            start_fetch(request, place, old)
+        };
         self.photos.insert(id.clone(), photo);
 
         task.map(move |step| Message::Photo(id.clone(), step))
@@ -119,16 +129,23 @@ impl Photo {
                 self.picture = Some(picture);
                 self.state = PhotoState::Ready;
             }
-            // goes on with the next connection
-            PhotoMessage::Loaded(Err(MediaProblem::Offline)) => {}
-            PhotoMessage::Loaded(Err(MediaProblem::TooBig(size))) => {
-                self.state = PhotoState::TooBig(size);
+            PhotoMessage::Loaded(Err(problem)) | PhotoMessage::Arrived(Err(problem)) => {
+                self.stop(problem);
             }
-            PhotoMessage::Loaded(Err(MediaProblem::Failed(reason))) => {
-                log::warn!("failed to load a photo: {reason}");
+            PhotoMessage::Arrived(Ok(())) => self.state = PhotoState::Ready,
+            PhotoMessage::Show | PhotoMessage::Hide | PhotoMessage::Load => {}
+        }
+    }
+
+    fn stop(&mut self, problem: MediaProblem) {
+        match problem {
+            // goes on with the next connection
+            MediaProblem::Offline => {}
+            MediaProblem::TooBig(size) => self.state = PhotoState::TooBig(size),
+            MediaProblem::Failed(reason) => {
+                log::warn!("failed to load a file: {reason}");
                 self.state = PhotoState::Failed;
             }
-            PhotoMessage::Show | PhotoMessage::Hide | PhotoMessage::Load => {}
         }
     }
 }
@@ -140,7 +157,31 @@ pub(super) fn start_load(
     old: Option<Photo>,
 ) -> (Task<PhotoMessage>, Photo) {
     let steps = stream::channel(1, async move |steps| load(request, place, steps).await);
-    let (task, handle) = Task::stream(steps).abortable();
+
+    follow_load(Task::stream(steps), old)
+}
+
+// for a video, a sound or a document, only a video has something to show
+fn start_fetch(
+    request: MediaRequest,
+    place: PhotoPlace,
+    old: Option<Photo>,
+) -> (Task<PhotoMessage>, Photo) {
+    let steps = stream::channel(1, async move |mut steps: Sender<PhotoMessage>| {
+        if let Some(blurred) = blur(&request, place).await {
+            let _ = steps.send(PhotoMessage::Blurred(blurred)).await;
+        }
+
+        let result = request.load_file().await.map(|_path| ());
+
+        let _ = steps.send(PhotoMessage::Arrived(result)).await;
+    });
+
+    follow_load(Task::stream(steps), old)
+}
+
+fn follow_load(steps: Task<PhotoMessage>, old: Option<Photo>) -> (Task<PhotoMessage>, Photo) {
+    let (task, handle) = steps.abortable();
 
     let photo = Photo {
         picture: old.and_then(|photo| photo.picture),
@@ -192,7 +233,7 @@ async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto,
 mod tests {
     use super::*;
     use crate::app::ChatMessage;
-    use crate::store::{Kind, Media, NewMessage, Store};
+    use crate::store::{Media, NewMessage, Store};
     use crate::whatsapp::Update;
     use std::path::Path;
     use std::sync::Arc;
@@ -210,6 +251,7 @@ mod tests {
                 proto: Some(Vec::new()),
                 width: Some(40),
                 height: Some(30),
+                ..Media::default()
             }),
             ..NewMessage::default()
         };
@@ -271,6 +313,7 @@ mod tests {
                 proto: Some(proto.encode_to_vec()),
                 width: None,
                 height: None,
+                ..Media::default()
             }),
             ..NewMessage::default()
         };

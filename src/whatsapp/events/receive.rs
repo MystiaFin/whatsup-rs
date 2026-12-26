@@ -45,6 +45,7 @@ pub async fn receive(
         }
     };
 
+    let words = String::from(shown.words());
     let message = NewMessage {
         chat: source.chat.to_non_ad_string(),
         id: info.id.to_string(),
@@ -59,7 +60,7 @@ pub async fn receive(
 
     let chat = store.resolve(&message.chat)?;
 
-    if matches!(message.kind, Kind::Photo | Kind::Sticker) {
+    if message.kind.has_file() || message.kind == Kind::Sticker {
         fetch_media(client, store, &chat, &message.id);
     }
 
@@ -76,7 +77,7 @@ pub async fn receive(
         return Ok(Some(Update::ChatsChanged));
     }
 
-    let preview = content::preview(&message.text, message.kind);
+    let preview = content::preview(&words, message.kind);
     let body = if source.is_group {
         format!("{}: {preview}", store.display_name(&sender)?)
     } else {

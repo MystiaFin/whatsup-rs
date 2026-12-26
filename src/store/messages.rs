@@ -1,8 +1,10 @@
-mod add;
+pub mod add;
 mod change;
+mod facts;
 mod target;
 mod unsent;
 
+pub use facts::FileFacts;
 pub use target::{Original, PinnedMessage, Target};
 pub use unsent::Sent;
 
@@ -61,6 +63,15 @@ pub enum Kind {
     Sticker,
     /// a vector animation the app has no renderer for
     LottieSticker,
+    Video,
+    // a short video without sound that repeats
+    Gif,
+    // a video recorded inside the chat, round on a phone
+    VideoNote,
+    // recorded inside the chat
+    Voice,
+    Audio,
+    Document,
     /// something this version cannot show, the whole message is stored for a later one
     Unsupported,
     /// may be opened once and only on the phone, so nothing of it is stored
@@ -76,33 +87,64 @@ impl Kind {
             Kind::Photo => 1,
             Kind::Sticker => 2,
             Kind::LottieSticker => 3,
+            Kind::Video => 4,
+            Kind::Gif => 5,
+            Kind::Voice => 6,
+            Kind::Audio => 7,
+            Kind::Document => 8,
             Kind::Unsupported => 9,
             Kind::ViewOnce => 10,
             Kind::Waiting => 11,
+            Kind::VideoNote => 12,
         }
     }
 
-    // 4 to 8 are kept for video, gif, voice, audio and documents
     pub fn from_number(number: i64) -> Self {
         match number {
             1 => Kind::Photo,
             2 => Kind::Sticker,
             3 => Kind::LottieSticker,
+            4 => Kind::Video,
+            5 => Kind::Gif,
+            6 => Kind::Voice,
+            7 => Kind::Audio,
+            8 => Kind::Document,
             9 => Kind::Unsupported,
             10 => Kind::ViewOnce,
             11 => Kind::Waiting,
+            12 => Kind::VideoNote,
             _ => Kind::Text,
         }
+    }
+
+    pub fn is_video(self) -> bool {
+        matches!(self, Kind::Video | Kind::Gif | Kind::VideoNote)
+    }
+
+    // drawn as a picture that fills its bubble
+    pub fn is_picture(self) -> bool {
+        self == Kind::Photo || self.is_video()
+    }
+
+    // drawn as a line with what is known about the file
+    pub fn is_file(self) -> bool {
+        matches!(self, Kind::Voice | Kind::Audio | Kind::Document)
+    }
+
+    // someone sent a file that can be saved, a sticker is none of these
+    pub fn has_file(self) -> bool {
+        self.is_picture() || self.is_file()
     }
 }
 
 /// A file that belongs to a message.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Media {
     /// protobuf with the keys needed to download the file, None for one sent from here
     pub proto: Option<Vec<u8>>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub facts: FileFacts,
 }
 
 /// The message another one answers.
@@ -163,6 +205,7 @@ pub struct Message {
     pub has_media: bool,
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
+    pub facts: FileFacts,
     pub is_starred: bool,
     pub is_edited: bool,
     pub is_pinned: bool,
@@ -217,7 +260,8 @@ impl Store {
                     m.pinned_until > ?4, m.quote_id, COALESCE(ql.phone, m.quote_sender),
                     m.quote_text, q.full_name, q.push_name,
                     COALESCE((SELECT from_me FROM messages
-                              WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0)
+                              WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0),
+                    m.file_name, m.file_size, m.seconds, m.pages
              FROM messages m
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
@@ -267,6 +311,12 @@ impl Store {
                 has_media: row.get(8)?,
                 media_path: media_path.map(PathBuf::from),
                 media_size: width.zip(height),
+                facts: FileFacts {
+                    name: row.get(23)?,
+                    size: row.get(24)?,
+                    seconds: row.get(25)?,
+                    pages: row.get(26)?,
+                },
                 is_starred: row.get(14)?,
                 is_edited: row.get(15)?,
                 is_pinned: row.get(16)?,

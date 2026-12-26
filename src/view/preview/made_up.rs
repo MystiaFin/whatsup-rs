@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use image::{Rgba, RgbaImage};
 
-use crate::store::{Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
+use crate::store::{FileFacts, Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
 
 pub fn draw_picture(path: &Path, width: u32, height: u32) {
     let picture = RgbaImage::from_fn(width, height, |x, y| {
@@ -46,10 +46,9 @@ pub struct Line<'a> {
 }
 
 pub fn add(store: &Store, id: &str, line: Line<'_>) {
-    let has_file = matches!(
-        line.kind,
-        Kind::Photo | Kind::Sticker | Kind::LottieSticker
-    );
+    let is_sticker = matches!(line.kind, Kind::Sticker | Kind::LottieSticker);
+    let has_file = is_sticker || line.kind.has_file();
+    let is_document = line.kind == Kind::Document;
 
     store
         .add_message(&NewMessage {
@@ -65,6 +64,12 @@ pub fn add(store: &Store, id: &str, line: Line<'_>) {
                 proto: (!id.starts_with("lost")).then(|| vec![1]),
                 width: Some(1200),
                 height: Some(800),
+                facts: FileFacts {
+                    name: is_document.then(|| "Route and packing list.pdf".into()),
+                    size: Some(1_300_000),
+                    seconds: (!is_document).then_some(65),
+                    pages: is_document.then_some(12),
+                },
             }),
             ..NewMessage::default()
         })
@@ -107,7 +112,10 @@ fn add_answers(store: &Store, chat: &str, sender: &str) {
 }
 
 pub fn made_up_store(folder: &Path) -> Arc<Store> {
-    use Kind::{LottieSticker, Photo, Sticker, Text, Unsupported, ViewOnce, Waiting};
+    use Kind::{
+        Audio, Document, Gif, LottieSticker, Photo, Sticker, Text, Unsupported, Video, VideoNote,
+        ViewOnce, Voice, Waiting,
+    };
     use Status::{Delivered, Failed, Read, Sending, Sent};
 
     const GROUP: &str = "100@g.us";
@@ -131,7 +139,7 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
                 place at the end of the last line and never on top of a word.";
     let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
 
-    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 37] = [
+    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 45] = [
         ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
         ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
         ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
@@ -169,6 +177,14 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
         ("p8", "7@s.whatsapp.net", "me", "hello", 20 * DAY, Sent, Text),
         ("p9", "102@g.us", BIMA, "Old plans", 40 * DAY, Sent, Text),
         ("p10", "8@s.whatsapp.net", "8@s.whatsapp.net", "", 5 * DAY, Sent, ViewOnce),
+        ("video", "10@s.whatsapp.net", "10@s.whatsapp.net", "", 5, Sent, Video),
+        ("gif", "10@s.whatsapp.net", "me", "With words", 4, Read, Gif),
+        ("note", "10@s.whatsapp.net", "10@s.whatsapp.net", "", 4, Sent, VideoNote),
+        ("voice", "10@s.whatsapp.net", "10@s.whatsapp.net", "", 3, Sent, Voice),
+        ("audio", "10@s.whatsapp.net", "me", "", 3, Read, Audio),
+        ("lost-document", "10@s.whatsapp.net", "me", "", 2, Read, Document),
+        ("document", "10@s.whatsapp.net", "10@s.whatsapp.net", "Here is the plan", 1, Sent, Document),
+        ("document-2", "10@s.whatsapp.net", "me", "", 1, Read, Document),
     ];
 
     for (id, chat, sender, text, age, status, kind) in lines {

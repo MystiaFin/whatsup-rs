@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::super::removal::{forget_view_once, mark_deleted, remove_file};
+use super::super::removal::{forget_file_facts, forget_view_once, mark_deleted, remove_file};
 use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
 
 impl Store {
@@ -25,15 +25,16 @@ impl Store {
 
         let media = message.media.as_ref();
         let quote = message.quote.as_ref();
+        let facts = media.map(|media| &media.facts);
 
         // the image columns are older than the other kinds, they hold the file of any kind
         let added = connection.execute(
             "INSERT OR IGNORE INTO messages
                  (chat, id, address, sender, from_me, text, sent_at, status,
                   image, kind, media_width, media_height, proto, starred, edited, expires_at,
-                  quote_id, quote_sender, quote_text)
+                  quote_id, quote_sender, quote_text, file_name, file_size, seconds, pages)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
             params![
                 chat,
                 message.id,
@@ -54,6 +55,10 @@ impl Store {
                 quote.map(|quote| &quote.id),
                 quote.map(|quote| &quote.sender),
                 quote.map(|quote| &quote.text),
+                facts.and_then(|facts| facts.name.as_ref()),
+                facts.and_then(|facts| facts.size),
+                facts.and_then(|facts| facts.seconds),
+                facts.and_then(|facts| facts.pages),
             ],
         )?;
 
@@ -90,6 +95,8 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
     }
 
     if message.kind == Kind::ViewOnce {
+        forget_file_facts(connection, row)?;
+
         return forget_view_once(connection, row);
     }
 
@@ -113,7 +120,13 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
     let mut keys = media.and_then(|media| media.proto.as_ref());
     let is_sticker = |kind| matches!(kind, Kind::Sticker | Kind::LottieSticker);
 
-    if is_sticker(kind) && is_sticker(message.kind) {
+    // the versions before this one only wrote "[video]"
+    let is_label = matches!(kind, Kind::Text | Kind::Unsupported);
+    let was_label = is_label && message.kind.has_file() && message.kind != Kind::Photo;
+
+    if was_label {
+        set_file(connection, row, message)?;
+    } else if is_sticker(kind) && is_sticker(message.kind) {
         // only a label was stored once
         if keys.is_some() {
             connection.execute(
@@ -156,6 +169,35 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
             quote.map(|quote| &quote.text),
             message.status.to_number(),
             message.is_kept,
+        ],
+    )?;
+
+    Ok(())
+}
+
+// a label becomes the file it stood for. an edited text is the newest caption
+pub fn set_file(connection: &Connection, row: i64, message: &NewMessage) -> Result<()> {
+    let Some(media) = &message.media else {
+        return Ok(());
+    };
+
+    connection.execute(
+        "UPDATE messages
+         SET kind = ?2, text = CASE WHEN edited = 1 THEN text ELSE ?3 END,
+             image = COALESCE(image, ?4), media_width = ?5, media_height = ?6,
+             file_name = ?7, file_size = ?8, seconds = ?9, pages = ?10
+         WHERE rowid = ?1",
+        params![
+            row,
+            message.kind.to_number(),
+            message.text,
+            media.proto,
+            media.width,
+            media.height,
+            media.facts.name,
+            media.facts.size,
+            media.facts.seconds,
+            media.facts.pages,
         ],
     )?;
 

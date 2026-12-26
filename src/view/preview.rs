@@ -63,6 +63,7 @@ impl Preview {
                 size: Some((1200, 800)),
                 scale: SCALE,
                 is_shaded: id == "photo",
+                is_round: false,
             };
             let photo = Photo {
                 picture: Some(picture::decode_photo(&file, place).unwrap()),
@@ -82,6 +83,9 @@ impl Preview {
         small.write_to(&mut thumbnail, image::ImageFormat::Png).unwrap();
 
         for (id, state) in [
+            ("video", PhotoState::Ready),
+            ("gif", PhotoState::TooBig(25_000_000)),
+            ("note", PhotoState::Ready),
             ("loading", PhotoState::Loading(iced::Task::<()>::none().abortable().1)),
             ("too-big", PhotoState::TooBig(25_000_000)),
             ("failed", PhotoState::Failed),
@@ -89,7 +93,8 @@ impl Preview {
             let place = PhotoPlace::Bubble {
                 size: Some((1200, 800)),
                 scale: SCALE,
-                is_shaded: id != "failed",
+                is_shaded: !["failed", "gif", "note"].contains(&id),
+                is_round: id == "note",
             };
             let blurred = picture::decode_thumbnail(thumbnail.get_ref(), place).unwrap();
             let photo = Photo {
@@ -98,6 +103,19 @@ impl Preview {
             };
 
             self.app.photos.insert(id.into(), photo);
+        }
+
+        for (id, state) in [
+            ("voice", PhotoState::Ready),
+            ("audio", PhotoState::Failed),
+            ("document", PhotoState::Loading(iced::Task::<()>::none().abortable().1)),
+        ] {
+            let file = Photo {
+                picture: None,
+                state,
+            };
+
+            self.app.photos.insert(id.into(), file);
         }
 
         self.app.stickers.insert("failed-sticker".into(), Sticker::Failed);
@@ -453,6 +471,28 @@ fn messages_can_change_their_shape() {
     preview.send(Message::WhatsApp(Update::ChatsChanged));
     preview.lay_out(&mut tree, &renderer);
 
+    preview.open("10@s.whatsapp.net");
+    preview.lay_out(&mut tree, &renderer);
+
+    for (id, sender) in [("video", "10@s.whatsapp.net"), ("audio", "me"), ("document", "10@s.whatsapp.net")] {
+        let failed = || Photo {
+            picture: None,
+            state: PhotoState::Failed,
+        };
+
+        for state in [PhotoState::TooBig(1), PhotoState::Ready] {
+            preview.app.photos.insert(id.into(), Photo { state, ..failed() });
+            preview.lay_out(&mut tree, &renderer);
+        }
+
+        preview.app.photos.insert(id.into(), failed());
+        preview.lay_out(&mut tree, &renderer);
+
+        preview.store.delete_message("10@s.whatsapp.net", id, sender, sender == "me").unwrap();
+        preview.send(Message::WhatsApp(Update::ChatsChanged));
+        preview.lay_out(&mut tree, &renderer);
+    }
+
     preview.open("1@s.whatsapp.net");
     preview.lay_out(&mut tree, &renderer);
 
@@ -480,6 +520,9 @@ fn preview() {
         preview.open("2@s.whatsapp.net");
         preview.load_unfinished_photos();
         preview.save(&format!("{name}-unfinished"), Size::new(1100.0, 1600.0));
+        preview.open("10@s.whatsapp.net");
+        preview.load_unfinished_photos();
+        preview.save(&format!("{name}-files"), Size::new(1100.0, 1900.0));
         preview.open("100@g.us");
 
         preview.send(Message::Filter(Filter::Archived));

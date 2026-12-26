@@ -2,7 +2,7 @@ mod expired;
 mod file;
 mod line;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
@@ -23,6 +23,15 @@ static LINE: Line = Line::new(4);
 
 // downloads of the same file share a lock, so a file is never read half written
 static DOWNLOADS: [Mutex<()>; 64] = [const { Mutex::const_new(()) }; 64];
+
+// a file that is not complete yet, it goes away unless it gets its real name
+struct Part(PathBuf);
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 // the file of one message
 #[derive(Clone)]
@@ -95,11 +104,14 @@ impl MediaRequest {
             return Err(MediaProblem::Offline);
         };
 
-        let bytes = self.fetch(client, &file, source.sent_at).await?;
-        let path = paths::media_file(&self.chat, &self.id, file.extension());
+        let path = paths::media_file(&self.chat, &self.id, &file.extension());
+        let part = Part(path.with_extension("part"));
+
+        self.fetch(client, &file, &part.0, source.sent_at).await?;
+
         let _account = self.store.hold_account(account).await?;
 
-        tokio::fs::write(&path, bytes)
+        tokio::fs::rename(&part.0, &path)
             .await
             .map_err(|error| error.to_string())?;
 
@@ -114,14 +126,15 @@ impl MediaRequest {
         &self,
         client: &Client,
         file: &MediaFile,
+        to: &Path,
         sent_at: i64,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(), String> {
         let largest = file.largest();
         let media_key = file.reference().media_key().unwrap_or_default();
 
         // the phone can take a minute, others go on in the meantime
         fetch_or_ask(
-            download(client, file.reference(), largest, sent_at),
+            download(client, file.reference(), to, largest, sent_at),
             ask_phone(
                 client,
                 &self.store,
@@ -133,7 +146,7 @@ impl MediaRequest {
             |new_place| async move {
                 let moved = file.moved_to(new_place).map_err(FetchProblem::Other)?;
 
-                download(client, &moved, largest, sent_at).await
+                download(client, &moved, to, largest, sent_at).await
             },
         )
         .await
@@ -143,14 +156,17 @@ impl MediaRequest {
 async fn download(
     client: &Client,
     file: &dyn Downloadable,
+    to: &Path,
     largest: u64,
     sent_at: i64,
-) -> Result<Vec<u8>, FetchProblem> {
+) -> Result<(), FetchProblem> {
     let _turn = LINE.wait(sent_at).await;
+    let part = std::fs::File::create(to).map_err(|error| FetchProblem::Other(error.to_string()))?;
 
     client
-        .download(file, DownloadLimits::new(largest, largest))
+        .download_to_writer(file, part, DownloadLimits::new(largest, largest))
         .await
+        .map(|_part| ())
         .map_err(|error| match error {
             ClientDownloadError::ReferenceRejected(_) => FetchProblem::Expired,
             other => FetchProblem::Other(other.to_string()),

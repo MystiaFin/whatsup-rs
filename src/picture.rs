@@ -399,6 +399,7 @@ pub mod tests {
                 size,
                 scale: 2.0,
                 is_shaded: true,
+                is_round: false,
             };
             let photo = decode_photo(&file, place).unwrap();
             assert_eq!((photo.width, photo.height), (330.0, 165.0));

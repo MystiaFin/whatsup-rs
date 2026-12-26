@@ -34,7 +34,8 @@ impl Store {
     pub fn original(&self, chat: &str, id: &str) -> Result<Option<Original>> {
         self.lock()
             .query_row(
-                "SELECT address, sender, from_me, sent_at, text, kind, status, edited, proto,
+                "SELECT address, sender, from_me, sent_at,
+                        COALESCE(NULLIF(text, ''), file_name, ''), kind, status, edited, proto,
                         image, media_width, media_height, image_path
                  FROM messages WHERE chat = ?1 AND id = ?2",
                 [chat, id],
@@ -45,6 +46,7 @@ impl Store {
                         proto: row.get(9)?,
                         width: row.get(10)?,
                         height: row.get(11)?,
+                        ..Media::default()
                     };
 
                     Ok(Original {
@@ -122,7 +124,7 @@ impl Store {
         let now = chrono::Utc::now().timestamp();
 
         let mut statement = connection.prepare_cached(
-            "SELECT id, text, kind FROM messages
+            "SELECT id, COALESCE(NULLIF(text, ''), file_name, ''), kind FROM messages
              WHERE chat = ?1 AND hidden = 0 AND pinned_until > ?2
              ORDER BY pinned_until DESC, rowid DESC",
         )?;

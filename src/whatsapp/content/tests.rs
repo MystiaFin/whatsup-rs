@@ -108,12 +108,15 @@ fn reads_delete_and_edit() {
 }
 
 #[test]
-fn describes_a_video_message() {
+fn reads_a_video_message() {
     let message = build(|message| {
         message.ptv_message = MessageField::some(wa::message::VideoMessage::default());
     });
 
-    assert_eq!(read(&message), show_text("[video message]"));
+    let Content::Show(shown) = read(&message) else {
+        panic!("it is shown");
+    };
+    assert_eq!(shown.kind, Kind::VideoNote);
 }
 
 #[test]

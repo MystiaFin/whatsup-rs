@@ -374,6 +374,14 @@ pub fn photo_box(theme: &Theme) -> container::Style {
         .border(border::rounded(6))
 }
 
+// the length of a video, on top of its picture
+pub fn photo_mark(_theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(Color::BLACK.scale_alpha(0.55))
+        .color(PHOTO_TEXT)
+        .border(border::rounded(10))
+}
+
 pub fn photo_text(_colors: &Colors) -> Color {
     PHOTO_TEXT
 }

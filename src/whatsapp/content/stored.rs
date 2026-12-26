@@ -22,6 +22,18 @@ pub fn to_store(message: &wa::Message, shown: Shown, sent_at: i64) -> NewMessage
     }
 }
 
+// none unless it is a video, a sound or a document
+pub fn read_stored_file(proto: &[u8]) -> Option<NewMessage> {
+    let message = wa::Message::decode_from_slice(proto).ok()?;
+
+    match read(&message) {
+        Content::Show(shown) if shown.kind.has_file() && shown.kind != Kind::Photo => {
+            Some(to_store(&message, shown, 0))
+        }
+        _ => None,
+    }
+}
+
 // the timer of the chat as this message knows it, none when it stays for ever
 pub fn read_timer(message: &wa::Message) -> Option<Timer> {
     let seconds = message.get_base_message().get_ephemeral_expiration()?;
@@ -55,7 +67,7 @@ fn read_quote(message: &wa::Message) -> Option<Quote> {
     let quoted = context.quoted_message.as_option()?;
 
     let text = match read(quoted) {
-        Content::Show(shown) => quote_text(&shown.text, shown.kind),
+        Content::Show(shown) => quote_text(shown.words(), shown.kind),
         _ => String::new(),
     };
 

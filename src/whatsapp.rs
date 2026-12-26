@@ -18,7 +18,7 @@ mod write;
 
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar};
 pub use chat_change::ChatChange;
-pub use content::{notice, preview, quote_text};
+pub use content::{notice, preview, quote_text, read_stored_file};
 pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};

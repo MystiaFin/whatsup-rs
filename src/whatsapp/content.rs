@@ -1,15 +1,17 @@
 mod describe;
+mod file;
 mod preview;
 mod stored;
 
 pub use preview::{notice, preview, quote_text};
-pub use stored::{mentions_any, read_timer, to_store};
+pub use stored::{mentions_any, read_stored_file, read_timer, to_store};
 
 use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};
 
 use crate::store::{Kind, Media};
 
 use self::describe::describe;
+use self::file::read_file;
 
 const DAY_SECONDS: i64 = 24 * 60 * 60;
 // what whatsapp uses when a pin does not say how long it stays
@@ -54,6 +56,16 @@ pub struct Shown {
     pub media: Option<Media>,
 }
 
+impl Shown {
+    // a document without a caption at least has a name
+    pub fn words(&self) -> &str {
+        let media = self.media.as_ref();
+        let name = media.and_then(|media| media.facts.name.as_deref());
+
+        name.filter(|_| self.text.is_empty()).unwrap_or(&self.text)
+    }
+}
+
 // how long new messages stay in a chat
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timer {
@@ -92,6 +104,7 @@ pub fn read(message: &wa::Message) -> Content {
                 proto: photo.media_key.is_some().then(|| photo.encode_to_vec()),
                 width: photo.width,
                 height: photo.height,
+                ..Media::default()
             }),
         });
     }
@@ -112,8 +125,13 @@ pub fn read(message: &wa::Message) -> Content {
                 proto: Some(sticker.encode_to_vec()),
                 width: sticker.width,
                 height: sticker.height,
+                ..Media::default()
             }),
         });
+    }
+
+    if let Some(file) = read_file(base) {
+        return Content::Show(file);
     }
 
     if let Some(text) = describe(base) {

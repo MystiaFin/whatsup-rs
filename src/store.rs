@@ -16,7 +16,7 @@ pub use avatars::SavedAvatar;
 pub use chats::{Chat, LastMessage};
 pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use messages::{
-    DELETED, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
+    DELETED, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
     Sent, Status, Target, UnreadMessage,
 };
 pub use reactions::{Reaction, Reactor};

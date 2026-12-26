@@ -31,6 +31,7 @@ pub enum Icon {
     Close,
     Copy,
     Delete,
+    Document,
     Dots,
     Down,
     Edit,
@@ -39,6 +40,7 @@ pub enum Icon {
     Group,
     Info,
     Leave,
+    Microphone,
     Moon,
     Muted,
     Next,
@@ -54,10 +56,12 @@ pub enum Icon {
     Select,
     Send,
     Smile,
+    Sound,
     Star,
     StarLine,
     Sticker,
     Sun,
+    Video,
     TailIn,
     TailOut,
     Tick,
@@ -125,6 +129,25 @@ impl Icon {
             Icon::Previous => {
                 outline!("0 0 24 24", "<path d='M14.5 5.5L8 12l6.5 6.500'/>")
             }
+            Icon::Document => outline!(
+                "0 0 24 24",
+                "<path d='M6.5 3.5h7l4 4v13h-11zM13.5 3.500v4h4M9.5 12.500h5M9.5 16h5'/>"
+            ),
+            Icon::Microphone => outline!(
+                "0 0 24 24",
+                "<rect x='9' y='3.5' width='6' height='11' rx='3'/>
+                 <path d='M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v3'/>"
+            ),
+            Icon::Sound => outline!(
+                "0 0 24 24",
+                "<circle cx='7.5' cy='17' r='2.5'/><circle cx='16.5' cy='15.5' r='2.5'/>
+                 <path d='M10 17V6.500l9-2v11'/>"
+            ),
+            Icon::Video => outline!(
+                "0 0 24 24",
+                "<rect x='3.5' y='6.5' width='11.5' height='11' rx='2.5'/>
+                 <path d='M15 10.500l5.5-3v9l-5.500-3z'/>"
+            ),
             Icon::Photo => outline!(
                 "0 0 24 24",
                 "<rect x='4' y='4' width='16' height='16' rx='2'/>

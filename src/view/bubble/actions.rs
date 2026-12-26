@@ -7,7 +7,7 @@ use super::super::icon::{Icon, icon};
 use super::super::over::over;
 use super::super::style;
 use crate::app::{Menu, Message, MessageAction, can_be_answered, open_menu};
-use crate::store::{self, Kind};
+use crate::store;
 
 const BUTTON_SIZE: f32 = 30.0;
 // two buttons and a little air
@@ -44,7 +44,7 @@ pub fn beside<'a>(message: &store::Message) -> Element<'a, Message> {
 
     let mut buttons = row![].align_y(Center);
 
-    if message.kind == Kind::Photo {
+    if message.kind.has_file() {
         buttons = buttons.push(forward_button(message));
     }
 

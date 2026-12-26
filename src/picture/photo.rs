@@ -43,6 +43,8 @@ pub enum PhotoPlace {
         scale: f32,
         // white text at the lower edge can be read
         is_shaded: bool,
+        // a video recorded inside the chat
+        is_round: bool,
     },
     // all of it, the renderer makes it fit
     Viewer,
@@ -84,6 +86,7 @@ fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
         size,
         scale,
         is_shaded,
+        is_round,
     } = place
     else {
         let is_too_big = own_size.0.max(own_size.1) > LONGEST_VIEWED_SIDE;
@@ -111,7 +114,13 @@ fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
         shade_end(&mut photo, SHADE_HEIGHT * scale);
     }
 
-    round_corners(&mut photo, PHOTO_RADIUS * scale);
+    let radius = if is_round {
+        pixel_width.min(pixel_height) as f32 / 2.0
+    } else {
+        PHOTO_RADIUS * scale
+    };
+
+    round_corners(&mut photo, radius);
 
     ShownPhoto {
         handle: to_handle(photo),

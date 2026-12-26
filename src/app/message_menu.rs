@@ -35,7 +35,7 @@ pub enum MessageAction {
 }
 
 pub fn has_words(message: &store::Message) -> bool {
-    let can_have_words = matches!(message.kind, Kind::Text | Kind::Photo);
+    let can_have_words = message.kind == Kind::Text || message.kind.has_file();
 
     can_have_words && !message.text.is_empty() && !message.is_deleted()
 }
@@ -80,7 +80,7 @@ pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<Me
         actions.push(Copy);
     }
 
-    if message.kind == Kind::Photo && !message.has_no_file() {
+    if message.kind.has_file() && !message.has_no_file() {
         actions.push(SaveAs);
     }
 
@@ -210,23 +210,6 @@ impl App {
         Task::batch([opened, self.start_answer(answer)])
     }
 
-    fn save_as(&self, id: &str) -> Task<Message> {
-        let Some(request) = self.media_request(id, true) else {
-            return Task::none();
-        };
-
-        let load = async move { request.load_file().await };
-
-        Task::perform(load, |result| match result {
-            Ok(path) => Message::SaveCopy(path),
-            Err(problem) => {
-                log::warn!("failed to load a photo to save it: {problem:?}");
-
-                Message::Toast(String::from("Could not load the photo"))
-            }
-        })
-    }
-
     fn show_reactors(&mut self, id: String, at: Point) {
         let Some(chat) = &self.open_chat else {
             return;
@@ -343,6 +326,10 @@ impl App {
 }
 
 fn answer_to(message: &store::Message, chat: &str) -> Answer {
+    // a document without a caption at least has a name
+    let name = message.facts.name.as_deref();
+    let words = name.filter(|_| message.text.is_empty()).unwrap_or(&message.text);
+
     Answer {
         place: MessagePlace {
             chat: String::from(chat),
@@ -350,7 +337,7 @@ fn answer_to(message: &store::Message, chat: &str) -> Answer {
         },
         sender_name: message.sender_name.clone(),
         from_me: message.from_me,
-        text: quote_text(&message.text, message.kind),
+        text: quote_text(words, message.kind),
     }
 }
 
@@ -381,6 +368,7 @@ pub mod tests {
             has_media: false,
             media_path: None,
             media_size: None,
+            facts: store::FileFacts::default(),
             is_starred: false,
             is_edited: false,
             is_pinned: false,

@@ -8,7 +8,13 @@ pub fn preview(text: &str, kind: Kind) -> &str {
         // stickers from before the keys were stored still have a label as text
         Kind::Sticker | Kind::LottieSticker => "Sticker",
         Kind::Photo if first_line.is_empty() => "Photo",
-        Kind::Photo | Kind::Text => first_line,
+        Kind::Video if first_line.is_empty() => "Video",
+        Kind::Gif if first_line.is_empty() => "GIF",
+        Kind::Document if first_line.is_empty() => "Document",
+        Kind::VideoNote => "Video message",
+        Kind::Voice => "Voice message",
+        Kind::Audio => "Audio",
+        Kind::Photo | Kind::Video | Kind::Gif | Kind::Document | Kind::Text => first_line,
         Kind::Unsupported => "Message not supported here",
         Kind::ViewOnce => "View once message",
         Kind::Waiting => "Waiting for this message",
@@ -21,7 +27,7 @@ pub fn quote_text(text: &str, kind: Kind) -> String {
 
     let words = match kind {
         Kind::Text => text,
-        Kind::Photo if !text.is_empty() => text,
+        kind if kind.has_file() && !text.is_empty() => text,
         _ => preview(text, kind),
     };
 
@@ -34,6 +40,6 @@ pub fn notice(kind: Kind) -> Option<&'static str> {
         Kind::Unsupported => Some("This message is not supported here. Open it on your phone."),
         Kind::ViewOnce => Some("View once message. Open it on your phone."),
         Kind::Waiting => Some("Waiting for this message. This may take a while."),
-        Kind::Text | Kind::Photo | Kind::Sticker | Kind::LottieSticker => None,
+        _ => None,
     }
 }

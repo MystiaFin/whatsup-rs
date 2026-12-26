@@ -26,13 +26,15 @@ impl Store {
         let mut statement = connection.prepare_cached(
             "SELECT m.chat, c.name, p.full_name, p.push_name,
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
-                    m.from_me, m.id, m.text, m.sent_at
+                    m.from_me, m.id,
+                    CASE WHEN m.text LIKE ?1 ESCAPE '\\' THEN m.text ELSE m.file_name END,
+                    m.sent_at
              FROM messages m
              LEFT JOIN chats c ON c.id = m.chat
              LEFT JOIN contacts p ON p.id = m.chat
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts s ON s.id = COALESCE(l.phone, m.sender)
-             WHERE m.text LIKE ?1 ESCAPE '\\'
+             WHERE (m.text LIKE ?1 ESCAPE '\\' OR m.file_name LIKE ?1 ESCAPE '\\')
                AND (?2 IS NULL OR m.chat = ?2)
                AND m.hidden = 0
                AND m.kind NOT IN (2, 3)

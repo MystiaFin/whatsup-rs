@@ -320,6 +320,7 @@ mod tests {
                     proto: Some(Vec::new()),
                     width: Some(40),
                     height: Some(30),
+                    ..Media::default()
                 }),
                 ..NewMessage::default()
             };

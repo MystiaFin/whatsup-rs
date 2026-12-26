@@ -18,7 +18,7 @@ use super::over::over;
 use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
-use super::{photo, sticker, time};
+use super::{file, photo, sticker, time};
 use crate::app::{App, InfoMessage, Message, OpenChat, SearchMessage, split_links};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
@@ -32,6 +32,8 @@ const TEXT_SIZE: f32 = 14.2;
 const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
 const PHOTO_PADDING: f32 = 3.0;
+// for the time below a file
+const FOOTER_ROOM: f32 = 18.0;
 
 /// what the shadow sticks out below a bubble
 pub const SHADOW: f32 = 1.0;
@@ -126,20 +128,23 @@ fn framed<'a>(
     names_sender: bool,
     has_tail: bool,
 ) -> Element<'a, Message> {
-    let is_photo = message.kind == Kind::Photo;
+    let is_photo = message.kind.is_picture();
+    let is_file = message.kind.is_file();
     let has_text = !words_of(message).is_empty();
     let photo_state = app.photos.get(&message.id);
 
     // a long caption must not make the bubble wider than its photo
     let widest = if is_photo {
         photo::size_of(message, photo_state).0
+    } else if is_file {
+        file::WIDTH
     } else {
         WIDEST
     };
     let mut content = Column::new().max_width(widest);
 
     // text is further from the edge than a photo
-    let (edge, inset) = if is_photo {
+    let (edge, inset) = if is_photo || is_file {
         (Padding::new(PHOTO_PADDING), Padding::from([4, 5]))
     } else {
         (Padding::new(7.0).bottom(5).left(9), Padding::ZERO)
@@ -149,11 +154,22 @@ fn framed<'a>(
         content = content.push(photo::view(message, photo_state));
     }
 
+    if is_file {
+        content = content.push(file::view(message, photo_state));
+    }
+
+    // the corners of a round video are empty, the time could not be read there
+    let is_round = message.kind == Kind::VideoNote;
+
+    if (is_file || is_round) && !has_text {
+        content = content.push(Space::new().height(FOOTER_ROOM));
+    }
+
     if has_text {
         content = content.push(container(body(message, style::colors(&app.theme()).link)).padding(inset));
     }
 
-    let is_on_photo = !has_text && photo_state.is_some_and(|photo| photo.picture.is_some());
+    let is_on_photo = is_photo && !is_round && !has_text && photo_state.is_some_and(|photo| photo.picture.is_some());
     let (time_color, time_inset): (Pick, Padding) = if is_on_photo {
         (style::photo_text, padding::right(7).bottom(4))
     } else if has_text {

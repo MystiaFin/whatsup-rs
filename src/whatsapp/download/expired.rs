@@ -19,16 +19,16 @@ pub enum FetchProblem {
 }
 
 // a file that expired is asked for once more, everything else is a failure
-pub async fn fetch_or_ask<Again>(
-    fetch: impl Future<Output = Result<Vec<u8>, FetchProblem>>,
+pub async fn fetch_or_ask<Found, Again>(
+    fetch: impl Future<Output = Result<Found, FetchProblem>>,
     ask_phone: impl Future<Output = Result<String, String>>,
     fetch_from: impl FnOnce(String) -> Again,
-) -> Result<Vec<u8>, String>
+) -> Result<Found, String>
 where
-    Again: Future<Output = Result<Vec<u8>, FetchProblem>>,
+    Again: Future<Output = Result<Found, FetchProblem>>,
 {
     match fetch.await {
-        Ok(bytes) => return Ok(bytes),
+        Ok(found) => return Ok(found),
         Err(FetchProblem::Other(problem)) => return Err(problem),
         Err(FetchProblem::Expired) => {}
     }

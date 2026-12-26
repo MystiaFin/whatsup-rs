@@ -205,6 +205,7 @@ pub fn mark_deleted(connection: &Connection, row: i64) -> Result<Option<PathBuf>
          WHERE rowid = ?1",
         params![row, DELETED],
     )?;
+    forget_file_facts(connection, row)?;
 
     Ok(path)
 }
@@ -217,6 +218,17 @@ fn read_path(connection: &Connection, row: i64) -> Result<Option<PathBuf>> {
         })?;
 
     Ok(path.map(PathBuf::from))
+}
+
+// apart from the rest, an earlier migration forgets files before these columns exist
+pub fn forget_file_facts(connection: &Connection, row: i64) -> Result<()> {
+    connection.execute(
+        "UPDATE messages SET file_name = NULL, file_size = NULL, seconds = NULL, pages = NULL
+         WHERE rowid = ?1",
+        [row],
+    )?;
+
+    Ok(())
 }
 
 pub fn forget_view_once(connection: &Connection, row: i64) -> Result<()> {
