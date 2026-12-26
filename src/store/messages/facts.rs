@@ -9,4 +9,6 @@ pub struct FileFacts {
     pub seconds: Option<u32>,
     // of a document
     pub pages: Option<u32>,
+    // of a voice message, how loud it is from its start to its end. 0 to 100 each
+    pub wave: Option<Vec<u8>>,
 }

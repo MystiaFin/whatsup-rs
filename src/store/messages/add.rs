@@ -32,9 +32,10 @@ impl Store {
             "INSERT OR IGNORE INTO messages
                  (chat, id, address, sender, from_me, text, sent_at, status,
                   image, kind, media_width, media_height, proto, starred, edited, expires_at,
-                  quote_id, quote_sender, quote_text, file_name, file_size, seconds, pages)
+                  quote_id, quote_sender, quote_text, file_name, file_size, seconds, pages,
+                  wave, played)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 chat,
                 message.id,
@@ -59,6 +60,8 @@ impl Store {
                 facts.and_then(|facts| facts.size),
                 facts.and_then(|facts| facts.seconds),
                 facts.and_then(|facts| facts.pages),
+                facts.and_then(|facts| facts.wave.as_ref()),
+                message.is_played,
             ],
         )?;
 
@@ -153,6 +156,7 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
         "UPDATE messages
          SET proto = COALESCE(proto, ?2), image = COALESCE(image, ?3),
              starred = MAX(starred, ?4), edited = MAX(edited, ?5),
+             played = MAX(played, ?12),
              expires_at = CASE WHEN ?11 THEN NULL ELSE COALESCE(expires_at, ?6) END, quote_id = COALESCE(quote_id, ?7),
              quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9),
              status = CASE WHEN from_me = 1 THEN MAX(status, ?10) ELSE status END
@@ -169,6 +173,7 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
             quote.map(|quote| &quote.text),
             message.status.to_number(),
             message.is_kept,
+            message.is_played,
         ],
     )?;
 
@@ -185,7 +190,7 @@ pub fn set_file(connection: &Connection, row: i64, message: &NewMessage) -> Resu
         "UPDATE messages
          SET kind = ?2, text = CASE WHEN edited = 1 THEN text ELSE ?3 END,
              image = COALESCE(image, ?4), media_width = ?5, media_height = ?6,
-             file_name = ?7, file_size = ?8, seconds = ?9, pages = ?10
+             file_name = ?7, file_size = ?8, seconds = ?9, pages = ?10, wave = ?11
          WHERE rowid = ?1",
         params![
             row,
@@ -198,6 +203,7 @@ pub fn set_file(connection: &Connection, row: i64, message: &NewMessage) -> Resu
             media.facts.size,
             media.facts.seconds,
             media.facts.pages,
+            media.facts.wave,
         ],
     )?;
 

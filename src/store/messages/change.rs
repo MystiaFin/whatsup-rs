@@ -21,6 +21,19 @@ impl Store {
         Ok(())
     }
 
+    // a voice message was heard
+    pub fn set_played(&self, chat: &str, id: &str, from_me: bool) -> Result<()> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.execute(
+            "UPDATE messages SET played = 1 WHERE chat = ?1 AND id = ?2 AND from_me = ?3",
+            params![chat, id, from_me],
+        )?;
+
+        Ok(())
+    }
+
     /// Does nothing unless the change comes from the author of the message.
     pub fn edit_message(
         &self,

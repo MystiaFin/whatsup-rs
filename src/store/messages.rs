@@ -182,6 +182,7 @@ pub struct NewMessage {
     pub quote: Option<Quote>,
     pub is_starred: bool,
     pub is_edited: bool,
+    pub is_played: bool,
     /// unix seconds, only for disappearing messages
     pub expires_at: Option<i64>,
     // someone keeps it, so it does not disappear any more
@@ -206,6 +207,8 @@ pub struct Message {
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
     pub facts: FileFacts,
+    // a voice message, by me when i got it and by the other side when i sent it
+    pub is_played: bool,
     pub is_starred: bool,
     pub is_edited: bool,
     pub is_pinned: bool,
@@ -261,7 +264,8 @@ impl Store {
                     m.quote_text, q.full_name, q.push_name,
                     COALESCE((SELECT from_me FROM messages
                               WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0),
-                    m.file_name, m.file_size, m.seconds, m.pages
+                    m.file_name, m.file_size, m.seconds, m.pages, m.wave,
+                    m.played
              FROM messages m
              LEFT JOIN id_links l ON l.lid = m.sender
              LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
@@ -316,7 +320,9 @@ impl Store {
                     size: row.get(24)?,
                     seconds: row.get(25)?,
                     pages: row.get(26)?,
+                    wave: row.get(27)?,
                 },
+                is_played: row.get(28)?,
                 is_starred: row.get(14)?,
                 is_edited: row.get(15)?,
                 is_pinned: row.get(16)?,

@@ -96,7 +96,7 @@ mod tests {
             name: Some(String::from("Plan.pdf")),
             size: Some(2048),
             pages: Some(12),
-            seconds: None,
+            ..FileFacts::default()
         };
 
         assert_eq!(details(&document), "PDF · 12 pages · 2 kB");

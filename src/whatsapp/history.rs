@@ -279,6 +279,7 @@ fn import_message(chat: &str, info: &wa::WebMessageInfo, store: &Store) -> Resul
         sender: String::from(sender),
         from_me,
         status: read_status(info),
+        is_played: info.status == Some(wa::web_message_info::Status::PLAYED),
         is_starred: info.starred == Some(true),
         ..message
     })?;

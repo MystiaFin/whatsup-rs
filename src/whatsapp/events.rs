@@ -134,6 +134,15 @@ fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
         return Ok(Some(Update::ChatsChanged));
     }
 
+    // heard on the phone
+    if receipt.r#type == ReceiptType::PlayedSelf {
+        for id in &receipt.message_ids {
+            store.set_played(&chat, id.as_ref(), false)?;
+        }
+
+        return Ok(Some(Update::ChatsChanged));
+    }
+
     let received_at = Some(receipt.timestamp.as_secs());
     let mut seen = Seen::default();
 
@@ -165,6 +174,11 @@ fn apply_receipt(receipt: &Receipt, store: &Store) -> Outcome {
 
     for id in &receipt.message_ids {
         store.add_receipt(&chat, id.as_ref(), &reader, seen)?;
+
+        if seen.played_at.is_some() {
+            store.set_played(&chat, id.as_ref(), true)?;
+            has_changed = true;
+        }
 
         if is_group {
             has_changed |= store.raise_group_status(&chat, id.as_ref())?;

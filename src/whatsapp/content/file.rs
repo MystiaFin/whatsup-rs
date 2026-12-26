@@ -27,6 +27,7 @@ pub fn read_file(message: &wa::Message) -> Option<Shown> {
                 facts: FileFacts {
                     size: audio.file_length.and_then(|size| size.try_into().ok()),
                     seconds: audio.seconds,
+                    wave: read_wave(audio),
                     ..FileFacts::default()
                 },
                 ..Media::default()
@@ -51,6 +52,21 @@ pub fn read_file(message: &wa::Message) -> Option<Shown> {
             ..Media::default()
         }),
     })
+}
+
+// it comes from the sender, so only what can be drawn is kept
+pub fn read_wave(audio: &wa::message::AudioMessage) -> Option<Vec<u8>> {
+    const LONGEST: usize = 64;
+    const HIGHEST: u8 = 100;
+
+    let mut wave = audio.waveform.as_ref()?.to_vec();
+    wave.truncate(LONGEST);
+
+    for height in &mut wave {
+        *height = u8::min(*height, HIGHEST);
+    }
+
+    (!wave.is_empty()).then_some(wave)
 }
 
 fn read_video(video: &wa::message::VideoMessage, kind: Kind) -> Shown {

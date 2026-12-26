@@ -1,9 +1,9 @@
-use rusqlite::{Connection, Result};
+use rusqlite::{Connection, Result, params};
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
 use super::messages::add::set_file;
 use super::removal::forget_view_once;
-use crate::whatsapp::read_stored_file;
+use crate::whatsapp::{read_stored_file, read_wave};
 
 /// Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
@@ -149,7 +149,17 @@ UPDATE messages SET quote_text = CASE quote_text
 WHERE quote_text IN ('[video]', '[GIF]', '[audio]', '[video message]', '[voice message]');
 ";
 
-const NEWEST: i64 = 6;
+const VERSION_7: &str = "
+-- how loud a voice message is from its start to its end
+ALTER TABLE messages ADD COLUMN wave BLOB;
+-- a voice message was heard, by me when i got it and by the other side when i sent it
+ALTER TABLE messages ADD COLUMN played INTEGER NOT NULL DEFAULT 0;
+UPDATE messages SET played = 1 WHERE from_me = 1 AND EXISTS (
+    SELECT 1 FROM receipts
+    WHERE chat = messages.chat AND message = messages.id AND played_at IS NOT NULL);
+";
+
+const NEWEST: i64 = 7;
 
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -182,8 +192,18 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(VERSION_5)?;
     }
 
-    transaction.execute_batch(VERSION_6)?;
-    replace_labels(&transaction)?;
+    if version < 6 {
+        transaction.execute_batch(VERSION_6)?;
+    }
+
+    transaction.execute_batch(VERSION_7)?;
+
+    // needs all columns
+    if version < 6 {
+        replace_labels(&transaction)?;
+    }
+
+    add_waves(&transaction)?;
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
@@ -234,6 +254,30 @@ fn replace_labels(connection: &Connection) -> Result<()> {
 
     for (row, file) in found {
         set_file(connection, row, &file)?;
+    }
+
+    Ok(())
+}
+
+// earlier versions kept the whole message, but only looked at its length
+fn add_waves(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, image FROM messages WHERE kind = 6 AND image IS NOT NULL AND wave IS NULL",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        let proto: Vec<u8> = row.get(1)?;
+        let audio = wa::message::AudioMessage::decode_from_slice(&proto).ok();
+
+        if let Some(wave) = audio.and_then(|audio| read_wave(&audio)) {
+            found.push((row.get::<_, i64>(0)?, wave));
+        }
+    }
+
+    for (row, wave) in found {
+        connection.execute("UPDATE messages SET wave = ?2 WHERE rowid = ?1", params![row, wave])?;
     }
 
     Ok(())
@@ -416,6 +460,34 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, (8, String::new(), "Plan.pdf".into(), 2048, true));
+    }
+
+    #[test]
+    fn an_old_voice_message_gets_its_wave() {
+        let mut audio = wa::message::AudioMessage::default();
+        audio.waveform = Some(vec![0, 50, 255].into());
+
+        let mut connection = old_database();
+        let versions = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6];
+
+        for version in versions {
+            connection.execute_batch(version).unwrap();
+        }
+
+        connection.pragma_update(None, "user_version", 6).unwrap();
+        connection
+            .execute(
+                "UPDATE messages SET kind = 6, image = ?1 WHERE id = 'B'",
+                [audio.encode_to_vec()],
+            )
+            .unwrap();
+
+        run(&mut connection).unwrap();
+
+        let wave: Vec<u8> = connection
+            .query_row("SELECT wave FROM messages WHERE id = 'B'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(wave, [0, 50, 100]);
     }
 
     #[test]

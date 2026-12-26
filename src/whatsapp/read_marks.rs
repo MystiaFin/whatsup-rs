@@ -6,6 +6,7 @@ use whatsapp_rust::Client;
 use whatsapp_rust::prelude::Jid;
 use whatsapp_rust::wacore_binary::JidExt;
 
+use super::message::load_original;
 use crate::store::{Store, UnreadMessage};
 
 type Problem = Box<dyn Error + Send + Sync>;
@@ -16,6 +17,31 @@ pub async fn mark_read(client: Arc<Client>, store: Arc<Store>, chat: String) {
     if let Err(error) = mark_read_inner(&client, &store, &chat).await {
         log::warn!("failed to mark a chat as read: {error}");
     }
+}
+
+// tells the sender that a voice message was heard, as far as the account allows it
+pub async fn mark_played(client: Arc<Client>, store: Arc<Store>, chat: String, id: String) {
+    if let Err(error) = mark_played_inner(&client, &store, &chat, &id).await {
+        log::warn!("failed to mark a voice message as played: {error}");
+    }
+}
+
+async fn mark_played_inner(
+    client: &Client,
+    store: &Store,
+    chat: &str,
+    id: &str,
+) -> Result<(), Problem> {
+    let target = load_original(store, chat, id)?.target;
+    let address: Jid = target.address.parse()?;
+    let sender: Jid = target.sender.parse()?;
+
+    // only groups need to know whose message it was
+    let author = address.is_group().then_some(&sender);
+
+    client.mark_as_played(&address, author, &[id]).await?;
+
+    Ok(())
 }
 
 async fn mark_read_inner(client: &Client, store: &Store, chat: &str) -> Result<(), Problem> {

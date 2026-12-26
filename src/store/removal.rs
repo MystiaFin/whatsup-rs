@@ -223,7 +223,8 @@ fn read_path(connection: &Connection, row: i64) -> Result<Option<PathBuf>> {
 // apart from the rest, an earlier migration forgets files before these columns exist
 pub fn forget_file_facts(connection: &Connection, row: i64) -> Result<()> {
     connection.execute(
-        "UPDATE messages SET file_name = NULL, file_size = NULL, seconds = NULL, pages = NULL
+        "UPDATE messages SET file_name = NULL, file_size = NULL, seconds = NULL, pages = NULL,
+             wave = NULL
          WHERE rowid = ?1",
         [row],
     )?;

@@ -11,6 +11,7 @@ use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};
 use crate::store::{Kind, Media};
 
 use self::describe::describe;
+pub use self::file::read_wave;
 use self::file::read_file;
 
 const DAY_SECONDS: i64 = 24 * 60 * 60;

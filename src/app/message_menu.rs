@@ -367,6 +367,7 @@ pub mod tests {
             kind: Kind::Text,
             has_media: false,
             media_path: None,
+            is_played: false,
             media_size: None,
             facts: store::FileFacts::default(),
             is_starred: false,
