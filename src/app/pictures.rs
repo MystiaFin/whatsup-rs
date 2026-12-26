@@ -97,7 +97,7 @@ impl PicturePage {
 impl App {
     // none while no pictures are about to be sent
     pub fn picture_page(&self) -> Option<&PicturePage> {
-        self.open_chat.as_ref()?.pictures.as_ref()
+        self.draft()?.pictures.as_ref()
     }
 
     pub(super) fn update_pictures(&mut self, message: PicturesMessage) -> Task<Message> {
@@ -134,14 +134,13 @@ impl App {
     }
 
     fn picture_page_mut(&mut self) -> Option<&mut PicturePage> {
-        self.open_chat.as_mut()?.pictures.as_mut()
+        self.draft_mut()?.pictures.as_mut()
     }
 
     // returns false when there was no page
     pub(super) fn close_pictures(&mut self) -> bool {
-        self.open_chat
-            .as_mut()
-            .is_some_and(|chat| chat.pictures.take().is_some())
+        self.draft_mut()
+            .is_some_and(|draft| draft.pictures.take().is_some())
     }
 
     fn close_empty_page(&mut self) {
@@ -173,16 +172,16 @@ impl App {
         let opened = if is_open {
             Task::none()
         } else {
-            self.open(chat)
+            self.open(chat.clone())
         };
         self.layer = None;
         self.viewer = None;
 
-        let Some(chat) = &mut self.open_chat else {
+        let Some(draft) = self.drafts.get_mut(&chat) else {
             return opened;
         };
 
-        let page = chat.pictures.get_or_insert_default();
+        let page = draft.pictures.get_or_insert_default();
         let room = MOST_PICTURES.saturating_sub(page.pictures.len());
         let are_too_many = sources.len() > room;
         sources.truncate(room);
@@ -219,16 +218,23 @@ impl App {
     }
 
     fn finish_picture(&mut self, number: u64, result: Result<ReadyPicture, String>) {
-        // the page can be closed by now
-        let Some(page) = self.picture_page_mut() else {
+        let is_wanted = |picture: &NewPicture| picture.number == number;
+        let has_it = |draft: &&mut Draft| {
+            let page = draft.pictures.as_ref();
+
+            page.is_some_and(|page| page.pictures.iter().any(is_wanted))
+        };
+
+        // another chat can be open by now, and the page can be closed
+        let Some(draft) = self.drafts.values_mut().find(has_it) else {
             return;
         };
 
-        let Some(place) = page
-            .pictures
-            .iter()
-            .position(|picture| picture.number == number)
-        else {
+        let Some(page) = &mut draft.pictures else {
+            return;
+        };
+
+        let Some(place) = page.pictures.iter().position(is_wanted) else {
             return;
         };
 
@@ -236,7 +242,11 @@ impl App {
             Ok(ready) => page.pictures[place].ready = Some(ready),
             Err(error) => {
                 page.remove(place);
-                self.close_empty_page();
+
+                if page.pictures.is_empty() {
+                    draft.pictures = None;
+                }
+
                 self.show_failure("This file could not be added", error);
             }
         }
@@ -245,28 +255,29 @@ impl App {
     // everything is stored before this returns, so nothing written later can overtake it
     // and nothing is lost when the app is closed
     fn send_pictures(&mut self) -> Task<Message> {
-        let Some(chat) = self.open_chat.as_mut() else {
+        let Some(chat_id) = self.open_chat.as_ref().map(|chat| chat.id.clone()) else {
             return Task::none();
         };
 
-        let Some(page) = chat.pictures.as_mut().filter(|page| page.is_ready()) else {
+        let Some(draft) = self.drafts.get_mut(&chat_id) else {
             return Task::none();
         };
 
-        let chat_id = chat.id.clone();
+        if !draft.pictures.as_ref().is_some_and(PicturePage::is_ready) {
+            return Task::none();
+        }
+
         let mut failure = None;
 
-        while let Some(picture) = page.pictures.first() {
-            let Some(ready) = &picture.ready else {
-                break;
-            };
-
-            let draft = self.drafts.get(&chat_id);
+        while let Some(page) = &draft.pictures
+            && let Some(picture) = page.pictures.first()
+            && let Some(ready) = &picture.ready
+        {
             let outgoing = FileToSend {
                 chat: chat_id.clone(),
                 file: ready.prepared.clone(),
                 caption: String::from(picture.caption.text().trim()),
-                answers: draft.and_then(Draft::answered_place),
+                answers: draft.answered_place(),
             };
 
             if let Err(error) = whatsapp::write_file(&self.store, outgoing) {
@@ -274,12 +285,12 @@ impl App {
                 break;
             }
 
-            page.remove(0);
+            if let Some(page) = &mut draft.pictures {
+                page.remove(0);
+            }
 
             // only the first one is the answer
-            if let Some(draft) = self.drafts.get_mut(&chat_id)
-                && matches!(draft.purpose, Purpose::Answer(_))
-            {
+            if matches!(draft.purpose, Purpose::Answer(_)) {
                 draft.purpose = Purpose::NewMessage;
             }
         }
@@ -322,6 +333,7 @@ fn show(jpeg: &[u8]) -> Result<ShownPicture, String> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::app::ChatMessage;
     use crate::app::layers::tests::{FRIEND, app_with_open_chat};
 
     fn update(app: &mut App, message: PicturesMessage) {
@@ -371,6 +383,25 @@ pub mod tests {
         assert!(app.picture_page().is_none());
         assert!(app.open_chat.is_some());
         assert_eq!(count(&app), before);
+    }
+
+    #[test]
+    fn pictures_wait_in_their_chat() {
+        let mut app = app_with_open_chat();
+        let open = |id: &str| Message::Chat(ChatMessage::Open(id.into()));
+        add(&mut app, 2);
+        type_letter(&mut app, 'a');
+
+        let _ = app.update(open("2@s.whatsapp.net"));
+        assert!(app.picture_page().is_none());
+
+        // one of them fails in the meantime
+        update(&mut app, PicturesMessage::Prepared(2, Err(String::from("no"))));
+
+        let _ = app.update(open(FRIEND));
+        let page = app.picture_page().expect("they are still there");
+        assert_eq!(page.pictures.len(), 1);
+        assert_eq!(page.pictures[0].caption.text().trim(), "a");
     }
 
     #[test]

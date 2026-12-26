@@ -3,7 +3,7 @@ use std::sync::Arc;
 use iced::Task;
 use iced::widget::{operation, text_editor};
 
-use super::{App, COMPOSER, Message};
+use super::{App, COMPOSER, Message, PicturePage};
 use crate::whatsapp::{self, MessagePlace, TextToSend};
 
 #[derive(Debug, Clone)]
@@ -20,6 +20,8 @@ pub enum DraftMessage {
 pub struct Draft {
     pub content: text_editor::Content,
     pub purpose: Purpose,
+    // none when no pictures are about to be sent
+    pub pictures: Option<PicturePage>,
 }
 
 #[derive(Default)]
@@ -97,7 +99,7 @@ impl App {
         self.drafts.get(&chat.id)
     }
 
-    fn draft_mut(&mut self) -> Option<&mut Draft> {
+    pub(super) fn draft_mut(&mut self) -> Option<&mut Draft> {
         let chat = self.open_chat.as_ref()?;
 
         self.drafts.get_mut(&chat.id)
