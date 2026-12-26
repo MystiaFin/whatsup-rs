@@ -58,8 +58,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
     let bottom = if chat.selection.is_some() {
         selection::bar(app)
-    } else {
+    } else if app.can_write() {
         composer(app)
+    } else {
+        left_notice()
     };
     let body = stack![background, column![messages, bottom]];
 
@@ -135,7 +137,7 @@ fn message_area<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         } else {
             Point::new(0.0, f32::MAX)
         };
-        let content = message_menu::hover_bar(message);
+        let content = message_menu::hover_bar(app, message);
 
         Bar {
             bubble: bubble_id(&message.id),
@@ -184,7 +186,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         let bubble = if selected_rows.is_some() {
             selectable(message, is_selected, bubble)
         } else {
-            answers_on_double_click(message, bubble)
+            answers_on_double_click(message, bubble, app.can_write())
         };
 
         let mut row = container(bubble).padding(padding::top(gap));
@@ -261,10 +263,11 @@ fn loading_sign() -> Element<'static, Message> {
 fn answers_on_double_click<'a>(
     message: &store::Message,
     bubble: Element<'a, Message>,
+    can_write: bool,
 ) -> Element<'a, Message> {
     let mut area = mouse_area(bubble);
 
-    if can_be_answered(message) {
+    if can_write && can_be_answered(message) {
         area = area.on_double_click(Message::Act(message.id.clone(), MessageAction::Reply));
     }
 
@@ -384,6 +387,21 @@ fn open_emojis(point: Point) -> Message {
     };
 
     Message::OpenMenu(Menu::Emojis, at)
+}
+
+// stands in the place of the field
+fn left_notice() -> Element<'static, Message> {
+    let words = "You can't send messages to this group because you're no longer a member.";
+    let words = text(words)
+        .size(14)
+        .align_x(Center)
+        .style(style::ink(|colors| colors.secondary));
+
+    container(words)
+        .center_x(Fill)
+        .padding([20, 16])
+        .style(style::fill(|colors| colors.surface))
+        .into()
 }
 
 // what the text is for, above the field

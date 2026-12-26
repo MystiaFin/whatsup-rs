@@ -25,12 +25,18 @@ const DIVIDER_HEIGHT: f32 = 21.0;
 const REACTOR_AVATAR: f32 = 32.0;
 
 // two boxes, their edges are level on the side of the bubble
-pub fn view<'a>(message: &store::Message, is_group: bool, opens_left: bool) -> Element<'a, Message> {
+pub fn view<'a>(app: &App, message: &store::Message, opens_left: bool) -> Element<'a, Message> {
+    let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
+    let can_write = app.can_write();
     let now = chrono::Utc::now().timestamp();
     let mut entries = Vec::new();
     let mut last_entries = Vec::new();
 
     for action in actions_for(message, is_group, now) {
+        if action.writes() && !can_write {
+            continue;
+        }
+
         let is_last = matches!(action, MessageAction::AskReport | MessageAction::Delete);
         let group = if is_last { &mut last_entries } else { &mut entries };
 
@@ -39,7 +45,7 @@ pub fn view<'a>(message: &store::Message, is_group: bool, opens_left: bool) -> E
 
     let menu = popup::menu(vec![entries, last_entries]);
 
-    if !can_be_answered(message) {
+    if !can_be_answered(message) || !can_write {
         return menu;
     }
 
@@ -66,11 +72,11 @@ fn open_picker(message: &store::Message) -> impl Fn(Point) -> Message + use<> {
 }
 
 // above the bubble under the pointer
-pub fn hover_bar<'a>(message: &store::Message) -> Element<'a, Message> {
+pub fn hover_bar<'a>(app: &App, message: &store::Message) -> Element<'a, Message> {
     let menu = Menu::Message(message.id.clone());
     let dots = over(cell(Icon::Dots), on_press_right(open_menu_to(menu, message.from_me)));
 
-    if !can_be_answered(message) {
+    if !can_be_answered(message) || !app.can_write() {
         return pill(row![dots]);
     }
 

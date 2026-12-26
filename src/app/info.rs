@@ -54,11 +54,14 @@ impl App {
             return Task::none();
         };
 
+        // it can have moved to a new id since it was asked for
+        let is_shown = |id: &str| self.store.resolve(id).is_ok_and(|id| id == info.id);
+
         match message {
             InfoMessage::Open(_) => {}
             // another page can be open by now
             InfoMessage::AboutLoaded(id, _) | InfoMessage::PictureLoaded(id, _)
-                if id != info.id => {}
+                if !is_shown(&id) => {}
             InfoMessage::AboutLoaded(_, Ok(about)) => info.about = about,
             InfoMessage::PictureLoaded(_, Ok(picture)) => info.picture = picture,
             InfoMessage::AboutLoaded(_, Err(error)) | InfoMessage::PictureLoaded(_, Err(error)) => {
@@ -197,5 +200,31 @@ impl App {
             Some(Panel::Info(info)) => info.edit.take().is_some(),
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::layers::tests::{FRIEND, app_with_open_chat};
+    use crate::whatsapp::Update;
+
+    #[test]
+    fn the_page_follows_someone_to_the_phone_number() {
+        let mut app = app_with_open_chat();
+        let _ = app.update(Message::Info(InfoMessage::Open("7@lid".into())));
+
+        app.store.link_ids("7@lid", FRIEND).expect("failed to link");
+        let _ = app.update(Message::WhatsApp(Update::ChatsChanged));
+
+        // asked for with the old id
+        let about = Ok(Some(String::from("Climbing")));
+        let _ = app.update(Message::Info(InfoMessage::AboutLoaded("7@lid".into(), about)));
+
+        let Some(Panel::Info(info)) = &app.panel else {
+            panic!("the page is open");
+        };
+        assert_eq!(info.id, FRIEND);
+        assert_eq!(info.about.as_deref(), Some("Climbing"));
     }
 }

@@ -818,6 +818,15 @@ fn preview() {
         preview.send(Message::Escape);
         preview.open("100@g.us");
 
+        for has_left in [true, false] {
+            preview.store.set_left("100@g.us", has_left).unwrap();
+            preview.send(Message::WhatsApp(Update::ChatsChanged));
+
+            if has_left {
+                preview.save(&format!("{name}-left"), WIDE);
+            }
+        }
+
         preview.send(Message::Filter(Filter::Archived));
         preview.save(&format!("{name}-archive"), WIDE);
         preview.send(Message::ShowAllChats);

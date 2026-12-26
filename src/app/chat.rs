@@ -66,6 +66,15 @@ impl OpenChat {
 }
 
 impl App {
+    // not in a group i have left
+    pub fn can_write(&self) -> bool {
+        let Some(open) = &self.open_chat else {
+            return false;
+        };
+
+        !self.chat(&open.id).is_some_and(|chat| chat.is_group() && chat.has_left)
+    }
+
     pub(super) fn update_chat(&mut self, message: ChatMessage) -> Task<Message> {
         match message {
             ChatMessage::Open(id) => self.open(id),
@@ -270,5 +279,35 @@ impl App {
             .retain(|id, _| messages.iter().any(|message| message.id == *id));
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::layers::tests::app_with_open_chat;
+    use crate::store::{NewMessage, Status};
+
+    #[test]
+    fn nothing_is_written_to_a_group_i_left() {
+        let mut app = app_with_open_chat();
+        assert!(app.can_write());
+
+        app.store
+            .add_message(&NewMessage {
+                chat: "5@g.us".into(),
+                id: "left".into(),
+                sender: "1@s.whatsapp.net".into(),
+                text: "halo".into(),
+                status: Status::Sent,
+                ..NewMessage::default()
+            })
+            .expect("failed to add");
+        let _ = app.update(Message::Chat(ChatMessage::Open("5@g.us".into())));
+        assert!(app.can_write());
+
+        app.store.set_left("5@g.us", true).expect("failed to leave");
+        app.reload();
+        assert!(!app.can_write());
     }
 }

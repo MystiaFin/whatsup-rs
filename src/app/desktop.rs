@@ -37,7 +37,7 @@ impl App {
         self.files_are_hovered = false;
 
         // nothing opens below a question that still waits for its answer
-        if self.layer.is_some() {
+        if self.layer.is_some() || !self.can_write() {
             return Task::none();
         }
 

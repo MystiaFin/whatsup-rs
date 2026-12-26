@@ -53,6 +53,15 @@ fn can_be_edited(message: &store::Message, now: i64) -> bool {
     message.from_me && message.kind == Kind::Text && can_be_answered(message) && is_young
 }
 
+impl MessageAction {
+    // everyone in the chat would see it
+    pub fn writes(&self) -> bool {
+        use MessageAction::*;
+
+        matches!(self, SendAgain | Reply | React(_) | ChoosePinTime | Pin(_) | Unpin | Edit)
+    }
+}
+
 // what the menu of a message offers, from top to bottom
 pub fn actions_for(message: &store::Message, is_group: bool, now: i64) -> Vec<MessageAction> {
     use MessageAction::*;

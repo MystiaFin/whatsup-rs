@@ -21,8 +21,6 @@ fn menu_content<'a>(
     menu: &'a Menu,
     opens_left: bool,
 ) -> Option<Element<'a, Message>> {
-    let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
-
     let content = match menu {
         Menu::Chats => chat_menu::all_chats(),
         Menu::Chat(id) => chat_menu::row(app, id)?,
@@ -33,7 +31,7 @@ fn menu_content<'a>(
 
             chat_menu::member(app.member(id)?, group.i_am_admin)
         }
-        Menu::Message(id) => message_menu::view(app.message(id)?, is_group, opens_left),
+        Menu::Message(id) => message_menu::view(app, app.message(id)?, opens_left),
         Menu::React(_) | Menu::Emojis => emoji_picker::view(app),
         Menu::PinTime(id) => message_menu::pin_times(id),
         Menu::Failed(id) => message_menu::unsent(app.message(id)?),

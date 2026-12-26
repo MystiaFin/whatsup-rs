@@ -32,7 +32,11 @@ impl App {
 
         match panel {
             Panel::Search(_) => {}
-            Panel::Info(info) => info.name = self.store.chat_name(&info.id)?,
+            Panel::Info(info) => {
+                // moves to a new id once the phone number is known, like the chat
+                info.id = self.store.resolve(&info.id)?;
+                info.name = self.store.chat_name(&info.id)?;
+            }
             Panel::MessageInfo { id, receivers } => {
                 *receivers = self.store.receivers(&chat.id, id)?;
             }

@@ -133,6 +133,8 @@ impl App {
     }
 
     pub(super) fn act_on_chat(&mut self, id: String, action: ChatAction) -> Task<Message> {
+        // it can have moved to a new id since the menu opened
+        let id = self.store.resolve(&id).unwrap_or(id);
         let layer = self.layer.take();
         let was_asked = matches!(layer, Some(Layer::Dialog(Dialog::Chat { .. })));
 
