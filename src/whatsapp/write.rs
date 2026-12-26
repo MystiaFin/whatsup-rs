@@ -86,7 +86,9 @@ pub fn write_file(store: &Store, outgoing: FileToSend) -> Result<(), Problem> {
         Prepared::File(file) => {
             let message = describe::file(file, caption, context);
             let path = paths::media_file(&chat, &id, &file.extension);
-            std::fs::rename(&file.copy.0, &path)?;
+            // the prepared one stays, for another try when the message cannot be stored
+            std::fs::hard_link(&file.copy.0, &path)
+                .or_else(|_| std::fs::copy(&file.copy.0, &path).map(|_size| ()))?;
 
             add_with_file(store, &chat, &id, &message, quote, &path)
         }
@@ -289,5 +291,38 @@ mod tests {
 
         let path = load_original(&store, FRIEND, &message.id).unwrap().media_path.unwrap();
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_file_can_be_sent_again_after_the_store_failed() {
+        crate::paths::create_data_dirs().unwrap();
+
+        let database = std::env::temp_dir().join(format!("wa-iced-full-{}", std::process::id()));
+        let store = Store::open(&database).unwrap();
+        let other = rusqlite::Connection::open(&database).unwrap();
+        let refuse = "CREATE TRIGGER full BEFORE INSERT ON messages
+                      BEGIN SELECT RAISE(ABORT, 'full'); END";
+        other.execute_batch(refuse).unwrap();
+
+        let file = Arc::new(prepare(PictureSource::File(sample("tone.mp3"))).unwrap());
+        let outgoing = || FileToSend {
+            chat: FRIEND.into(),
+            file: file.clone(),
+            caption: String::new(),
+            answers: None,
+        };
+        assert!(write_file(&store, outgoing()).is_err());
+
+        other.execute_batch("DROP TRIGGER full").unwrap();
+        write_file(&store, outgoing()).unwrap();
+
+        // the prepared copy goes away, the one of the message stays
+        drop(file);
+        let message = store.messages(FRIEND, 10, None).unwrap().pop().unwrap();
+        check_file(&store, &message, &sample("tone.mp3"));
+
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{end}", database.display()));
+        }
     }
 }
