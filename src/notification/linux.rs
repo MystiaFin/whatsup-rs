@@ -145,7 +145,7 @@ async fn show(
 
     desktop
         .notify(
-            "wa-iced",
+            "whatsup-rs",
             replaced,
             "",
             &notice.title,

@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 fn data_dir() -> PathBuf {
     // tests must never touch the real chats
     if cfg!(test) {
-        return std::env::temp_dir().join("wa-iced-test-data");
+        return std::env::temp_dir().join("whatsup-rs-test-data");
     }
 
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
 
-    base.join("wa-iced")
+    base.join("whatsup-rs")
 }
 
 /// Keys and login of the linked device.

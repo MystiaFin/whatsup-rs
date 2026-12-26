@@ -302,7 +302,7 @@ pub mod tests {
     fn big_samples_without_a_picture_are_given_up_earlier() {
         const SIZE: u32 = 8 * 1024 * 1024;
 
-        let path = std::env::temp_dir().join(format!("wa-iced-zeros-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("whatsup-rs-zeros-{}", std::process::id()));
         std::fs::File::create(&path).unwrap().set_len(u64::from(SIZE) * 2).unwrap();
         let file = File::open(&path).unwrap();
         std::fs::remove_file(path).unwrap();

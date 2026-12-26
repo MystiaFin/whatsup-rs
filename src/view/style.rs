@@ -207,9 +207,9 @@ const PHOTO_TEXT: Color = Color::WHITE;
 
 pub fn theme(is_dark: bool) -> Theme {
     let (name, colors) = if is_dark {
-        ("wa-iced dark", &DARK)
+        ("whatsup-rs dark", &DARK)
     } else {
-        ("wa-iced light", &LIGHT)
+        ("whatsup-rs light", &LIGHT)
     };
 
     Theme::custom(

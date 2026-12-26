@@ -80,7 +80,7 @@ async fn start(store: &Arc<Store>, updates: &Sender<Update>) -> Result<Session, 
     let bot = Bot::builder()
         .with_backend(session)
         // the name shown on the phone under linked devices
-        .with_device_props(DevicePropsOverride::new().with_os("wa-iced-client"))
+        .with_device_props(DevicePropsOverride::new().with_os("whatsup-rs"))
         // while this device counts as available, the phone does not ring
         .with_presence_policy(PresencePolicy::Manual)
         // an edit must not overtake the message it edits

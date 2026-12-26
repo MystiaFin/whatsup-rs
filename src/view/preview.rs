@@ -1,6 +1,6 @@
 //! Draws the app without a window, with made-up chats. To look at the result:
-//! `WA_ICED_SHOTS=/some/folder cargo test preview -- --ignored`
-//! With `WA_ICED_ONLY=menu` only the pictures with this in their name.
+//! `WHATSUP_SHOTS=/some/folder cargo test preview -- --ignored`
+//! With `WHATSUP_ONLY=menu` only the pictures with this in their name.
 
 mod made_up;
 mod side;
@@ -405,7 +405,7 @@ impl Preview {
     }
 
     fn save(&mut self, name: &str, size: Size) {
-        if std::env::var("WA_ICED_ONLY").is_ok_and(|wanted| !name.contains(&wanted)) {
+        if std::env::var("WHATSUP_ONLY").is_ok_and(|wanted| !name.contains(&wanted)) {
             return;
         }
 
@@ -585,7 +585,7 @@ impl Pointed {
 
 #[test]
 fn the_bar_belongs_to_the_bubble_under_the_pointer() {
-    let folder = std::env::temp_dir().join(format!("wa-iced-hover-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("whatsup-rs-hover-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut preview = Preview::new(folder.clone());
     preview.open("100@g.us");
@@ -646,7 +646,7 @@ fn the_bar_belongs_to_the_bubble_under_the_pointer() {
 // what can be pressed in these bubbles still works with the bar there
 #[test]
 fn the_bar_leaves_sounds_and_videos_alone() {
-    let folder = std::env::temp_dir().join(format!("wa-iced-sounds-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("whatsup-rs-sounds-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut preview = Preview::new(folder.clone());
     preview.open("10@s.whatsapp.net");
@@ -719,7 +719,7 @@ fn the_bar_leaves_sounds_and_videos_alone() {
 /// iced keeps the state of what was drawn before, and panics when it does not fit.
 #[test]
 fn messages_can_change_their_shape() {
-    let folder = std::env::temp_dir().join(format!("wa-iced-shapes-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("whatsup-rs-shapes-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut preview = Preview::new(folder.clone());
     preview.open("100@g.us");
@@ -912,7 +912,7 @@ fn messages_can_change_their_shape() {
 #[test]
 #[ignore = "writes pictures to look at, see the top of the file"]
 fn preview() {
-    let folder = PathBuf::from(std::env::var("WA_ICED_SHOTS").expect("set WA_ICED_SHOTS"));
+    let folder = PathBuf::from(std::env::var("WHATSUP_SHOTS").expect("set WHATSUP_SHOTS"));
     let mut preview = Preview::new(folder);
 
     for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {

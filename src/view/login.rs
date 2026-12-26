@@ -24,7 +24,7 @@ pub fn qr(data: &qr_code::Data) -> Element<'_, Message> {
     .spacing(6);
 
     let warning = text(
-        "wa-iced is not made by WhatsApp and breaks its terms of service. \
+        "whatsup-rs is not made by WhatsApp and breaks its terms of service. \
          WhatsApp can ban accounts that use it, so link a number you can afford to lose.",
     )
     .size(13)

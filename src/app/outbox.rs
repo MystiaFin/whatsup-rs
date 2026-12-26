@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_message_written_offline_arrives_once_also_after_a_restart() {
-        let file = std::env::temp_dir().join(format!("wa-iced-outbox-{}.db", std::process::id()));
+        let file = std::env::temp_dir().join(format!("whatsup-rs-outbox-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let mut phones = Phones::default();
 
@@ -333,7 +333,7 @@ mod tests {
     // a client that was never connected, so the whole way is used except for the network
     #[tokio::test]
     async fn without_a_connection_messages_and_read_marks_keep_waiting() {
-        let session = std::env::temp_dir().join(format!("wa-iced-line-{}.db", std::process::id()));
+        let session = std::env::temp_dir().join(format!("whatsup-rs-line-{}.db", std::process::id()));
         let backend = whatsapp_rust::prelude::SqliteStore::open(&session.to_string_lossy())
             .await
             .expect("failed to open a session");

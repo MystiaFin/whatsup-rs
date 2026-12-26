@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn big_transparent_png_becomes_a_small_white_jpeg() {
-        let path = std::env::temp_dir().join("wa-iced-test.png");
+        let path = std::env::temp_dir().join("whatsup-rs-test.png");
         RgbaImage::from_pixel(4096, 1024, Rgba([0, 0, 0, 0]))
             .save(&path)
             .unwrap();

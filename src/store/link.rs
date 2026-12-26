@@ -283,7 +283,7 @@ mod tests {
     }
 
     fn write_file(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("wa-iced-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("whatsup-rs-{}-{name}", std::process::id()));
         std::fs::write(&path, "photo").expect("failed to write");
 
         path
@@ -338,7 +338,7 @@ mod tests {
         let messages = store.messages(PHONE, 9, None).expect("failed to read");
         assert_eq!(messages.len(), 2);
         assert!(messages.iter().all(|message| message.is_deleted()));
-        assert!(!std::env::temp_dir().join(format!("wa-iced-{}-deleted", std::process::id())).exists());
+        assert!(!std::env::temp_dir().join(format!("whatsup-rs-{}-deleted", std::process::id())).exists());
     }
 
     #[test]

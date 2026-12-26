@@ -14,7 +14,7 @@ pub struct Device(PlaybackStream);
 
 impl Device {
     pub fn open(rate: u32, mut fill: impl Fill) -> Result<Self, String> {
-        let client = Client::from_env(c"wa-iced").map_err(|error| error.to_string())?;
+        let client = Client::from_env(c"whatsup-rs").map_err(|error| error.to_string())?;
         let waiting = (LATENCY.as_secs_f32() * rate as f32) as u32 * FRAME_SIZE as u32;
 
         let parameters = PlaybackStreamParams {

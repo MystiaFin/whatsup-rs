@@ -48,7 +48,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_another_number_starts_empty() {
-        let folder = std::env::temp_dir().join(format!("wa-iced-link-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("whatsup-rs-link-{}", std::process::id()));
         fs::create_dir_all(&folder).expect("failed to create the folder");
         let photo = folder.join("photo.jpg");
         fs::write(&photo, "photo").expect("failed to write");

@@ -8,8 +8,8 @@ impl App {
     // of the window, with how many chats are unread
     pub fn title(&self) -> String {
         match self.unread_chats() {
-            0 => String::from("wa-iced"),
-            count => format!("({count}) wa-iced"),
+            0 => String::from("whatsup-rs"),
+            count => format!("({count}) whatsup-rs"),
         }
     }
 
@@ -61,7 +61,7 @@ mod tests {
         let mut app = app_with_open_chat();
         app.store.set_unread(FRIEND, 2).expect("failed to write");
         app.reload();
-        assert_eq!(app.title(), "(1) wa-iced");
+        assert_eq!(app.title(), "(1) whatsup-rs");
 
         app.notify(Incoming {
             chat: FRIEND.into(),
@@ -75,6 +75,6 @@ mod tests {
         app.store.set_unread(FRIEND, 0).expect("failed to write");
         app.reload();
         assert!(app.notified_chats.is_empty());
-        assert_eq!(app.title(), "wa-iced");
+        assert_eq!(app.title(), "whatsup-rs");
     }
 }

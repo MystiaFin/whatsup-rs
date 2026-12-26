@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn version_1_gets_the_new_columns_and_loses_view_once_photos() {
-        let file = std::env::temp_dir().join(format!("wa-iced-once-{}.jpg", std::process::id()));
+        let file = std::env::temp_dir().join(format!("whatsup-rs-once-{}.jpg", std::process::id()));
         std::fs::write(&file, "secret").unwrap();
 
         let mut photo = wa::message::ImageMessage::default();

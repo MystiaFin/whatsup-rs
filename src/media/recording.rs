@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(voice.wave.len(), 64);
         assert!(voice.wave[5] < 30 && voice.wave[40] > 80, "{:?}", voice.wave);
 
-        let path = std::env::temp_dir().join("wa-iced-test-voice.ogg");
+        let path = std::env::temp_dir().join("whatsup-rs-test-voice.ogg");
         std::fs::write(&path, &voice.file).unwrap();
 
         let mut sound = Sound::open(&path).unwrap();

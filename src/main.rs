@@ -27,7 +27,7 @@ fn main() -> iced::Result {
 
     // two instances on one session would corrupt the encryption state
     let Some(_lock) = paths::lock_instance() else {
-        eprintln!("wa-iced is already running");
+        eprintln!("whatsup-rs is already running");
         std::process::exit(1);
     };
 
@@ -60,7 +60,7 @@ fn window_settings() -> window::Settings {
         // the desktop finds the name and the icon of the window with it
         #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
-            application_id: String::from("wa-iced"),
+            application_id: String::from("whatsup-rs"),
             ..Default::default()
         },
         ..window::Settings::default()

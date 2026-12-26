@@ -74,7 +74,7 @@ fn try_damaged(count: usize) {
 
     for name in SAMPLES {
         let whole = fs::read(sample(name)).unwrap();
-        let path: PathBuf = std::env::temp_dir().join(format!("wa-iced-damaged-{name}"));
+        let path: PathBuf = std::env::temp_dir().join(format!("whatsup-rs-damaged-{name}"));
 
         for _ in 0..count {
             let mut file = whole.clone();
@@ -100,7 +100,7 @@ fn many_damaged_files_do_no_harm() {
 #[test]
 fn a_huge_video_is_refused_before_it_is_decoded() {
     let mut file = fs::read(sample("clip.mp4")).unwrap();
-    let path = std::env::temp_dir().join("wa-iced-huge.mp4");
+    let path = std::env::temp_dir().join("whatsup-rs-huge.mp4");
 
     // the width in the parameters, behind the profile and three short numbers
     let start = file.windows(4).position(|name| name == b"avcC").unwrap() + 4;

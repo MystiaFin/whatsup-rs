@@ -193,7 +193,7 @@ const BIMA: &str = "2@s.whatsapp.net";
 
 // a file of its own for one test, gone when the store removes it
 fn temporary_file(name: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("wa-iced-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("whatsup-rs-{name}-{}", std::process::id()));
     std::fs::write(&path, "made up").expect("failed to write a test file");
 
     path

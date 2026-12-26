@@ -5160,38 +5160,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "wa-iced"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clipboard-win",
- "cpal",
- "dirs",
- "emojis",
- "env_logger",
- "gif 0.14.2",
- "iced",
- "image",
- "libc",
- "log",
- "notify-rust",
- "open",
- "openh264",
- "pulseaudio",
- "rfd",
- "rusqlite",
- "symphonia",
- "tiny-skia",
- "tokio",
- "unsafe-libopus",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "whatsapp-rust",
- "zbus 5.19.0",
-]
-
-[[package]]
 name = "wacore"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5801,6 +5769,38 @@ dependencies = [
  "tokio",
  "ureq",
  "wacore",
+]
+
+[[package]]
+name = "whatsup-rs"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clipboard-win",
+ "cpal",
+ "dirs",
+ "emojis",
+ "env_logger",
+ "gif 0.14.2",
+ "iced",
+ "image",
+ "libc",
+ "log",
+ "notify-rust",
+ "open",
+ "openh264",
+ "pulseaudio",
+ "rfd",
+ "rusqlite",
+ "symphonia",
+ "tiny-skia",
+ "tokio",
+ "unsafe-libopus",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "whatsapp-rust",
+ "zbus 5.19.0",
 ]
 
 [[package]]

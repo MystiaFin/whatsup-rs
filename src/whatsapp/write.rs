@@ -253,7 +253,7 @@ mod tests {
         check_file(&store, &sound, &sample("tone.mp3"));
 
         // cut off, so nobody could play it
-        let folder = std::env::temp_dir().join(format!("wa-iced-send-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("whatsup-rs-send-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let broken = folder.join("Broken film.mp4");
         std::fs::write(&broken, b"nothing").unwrap();
@@ -297,7 +297,7 @@ mod tests {
     fn a_file_can_be_sent_again_after_the_store_failed() {
         crate::paths::create_data_dirs().unwrap();
 
-        let database = std::env::temp_dir().join(format!("wa-iced-full-{}", std::process::id()));
+        let database = std::env::temp_dir().join(format!("whatsup-rs-full-{}", std::process::id()));
         let store = Store::open(&database).unwrap();
         let other = rusqlite::Connection::open(&database).unwrap();
         let refuse = "CREATE TRIGGER full BEFORE INSERT ON messages

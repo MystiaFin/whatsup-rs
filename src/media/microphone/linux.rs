@@ -15,7 +15,7 @@ pub struct Microphone(#[allow(dead_code)] RecordStream);
 
 impl Microphone {
     pub fn open(rate: u32, mut take: impl Take) -> Result<Self, String> {
-        let client = Client::from_env(c"wa-iced").map_err(|error| error.to_string())?;
+        let client = Client::from_env(c"whatsup-rs").map_err(|error| error.to_string())?;
 
         let parameters = RecordStreamParams {
             sample_spec: SampleSpec {
