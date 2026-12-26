@@ -24,7 +24,7 @@ use iced::theme::Palette;
 use iced::widget::{container, qr_code, svg, text};
 use iced::{Border, Color, Theme, color};
 
-/// what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
+// what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
 pub const FONT: Font = Font::with_name("Roboto");
 pub const MEDIUM: Font = Font {
     weight: Weight::Medium,
@@ -39,13 +39,13 @@ pub const ITALIC: Font = Font {
     ..FONT
 };
 
-/// for text that only holds a place
+// for text that only holds a place
 pub const INVISIBLE: Color = Color::TRANSPARENT;
 
 const ROUND: f32 = 100.0;
 const BUBBLE_RADIUS: f32 = 7.5;
 
-/// Every colour of the app. Both themes fill in all of it.
+// Every colour of the app. Both themes fill in all of it.
 pub struct Colors {
     pub surface: Color,
     pub rail: Color,
@@ -89,7 +89,7 @@ pub struct Colors {
     pub chip_active_text: Color,
     pub chip_line: Color,
 
-    /// fill and letter of the round placeholders, the letter colour also names people in groups
+    // fill and letter of the round placeholders, the letter colour also names people in groups
     pub people: [(Color, Color); 8],
 }
 
@@ -202,7 +202,7 @@ const LIGHT: Colors = Colors {
     ],
 };
 
-/// Shows on top of a photo, so it is the same in both themes.
+// Shows on top of a photo, so it is the same in both themes.
 const PHOTO_TEXT: Color = Color::WHITE;
 
 pub fn theme(is_dark: bool) -> Theme {
@@ -233,7 +233,7 @@ pub fn colors(theme: &Theme) -> &'static Colors {
     }
 }
 
-/// Points at one colour, the theme is only known while drawing.
+// Points at one colour, the theme is only known while drawing.
 pub type Pick = fn(&Colors) -> Color;
 
 pub fn ink(pick: Pick) -> impl Fn(&Theme) -> text::Style {
@@ -252,7 +252,7 @@ pub fn fill(pick: Pick) -> impl Fn(&Theme) -> container::Style {
     move |theme| container::Style::default().background(pick(colors(theme)))
 }
 
-/// Dark-on-light with a margin, phone cameras struggle with inverted codes.
+// Dark-on-light with a margin, phone cameras struggle with inverted codes.
 pub fn qr_frame(_theme: &Theme) -> container::Style {
     container::Style::default()
         .background(Color::WHITE)
@@ -320,7 +320,7 @@ pub fn reaction_pill(theme: &Theme) -> container::Style {
         .border(border::rounded(ROUND).width(1).color(colors.chip_line))
 }
 
-/// Lies behind a bubble and sticks out below it.
+// Lies behind a bubble and sticks out below it.
 pub fn shadow(theme: &Theme) -> container::Style {
     let color = colors(theme).shadow;
 
@@ -333,7 +333,7 @@ pub fn shadow(theme: &Theme) -> container::Style {
         .border(border::rounded(BUBBLE_RADIUS))
 }
 
-/// The corner next to the tail is square.
+// The corner next to the tail is square.
 pub fn bubble(from_me: bool, has_tail: bool) -> impl Fn(&Theme) -> container::Style {
     move |theme| {
         let radius = match (has_tail, from_me) {
@@ -364,7 +364,7 @@ pub fn time_color(from_me: bool) -> Pick {
     }
 }
 
-/// Behind the whole row of a message a search led to.
+// Behind the whole row of a message a search led to.
 pub fn found(theme: &Theme) -> container::Style {
     container::Style::default().background(colors(theme).accent.scale_alpha(0.2))
 }
@@ -378,7 +378,7 @@ pub fn date_chip(theme: &Theme) -> container::Style {
         .border(border::rounded(BUBBLE_RADIUS))
 }
 
-/// Box of a photo that is not here yet.
+// Box of a photo that is not here yet.
 pub fn photo_box(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(colors(theme).text.scale_alpha(0.08))

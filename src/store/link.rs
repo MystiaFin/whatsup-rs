@@ -20,7 +20,7 @@ struct Twins {
 }
 
 impl Store {
-    /// Records that both ids are the same person and joins what was stored apart.
+    // Records that both ids are the same person and joins what was stored apart.
     pub fn link_ids(&self, lid: &str, phone: &str) -> Result<()> {
         let mut connection = self.lock();
 

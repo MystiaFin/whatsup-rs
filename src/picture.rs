@@ -25,8 +25,8 @@ use image::{
 use gif::GifFrames;
 use source::Source;
 
-/// Webp and still pictures cannot be read in pieces, they need all of their size in memory.
-/// A small file can claim a huge one, so this is checked before decoding.
+// Webp and still pictures cannot be read in pieces, they need all of their size in memory.
+// A small file can claim a huge one, so this is checked before decoding.
 const LONGEST_SIDE: u32 = 2048;
 const STICKER_SIDE: u32 = 256;
 const AVATAR_SIDE: u32 = 96;
@@ -41,17 +41,17 @@ pub struct Frame {
     pub delay: Duration,
 }
 
-/// Each one is decoded when it is asked for.
+// Each one is decoded when it is asked for.
 type Frames = Box<dyn Iterator<Item = Result<Frame, String>>>;
 
-/// The picture itself, or the start of an animation.
+// The picture itself, or the start of an animation.
 pub fn decode_first(file: Vec<u8>) -> Result<Frame, String> {
     let mut frames = open(file.into(), Arc::default())?;
 
     frames.next().ok_or("the picture is empty")?
 }
 
-/// One frame for a still picture, more for an animation. The flag ends it early.
+// One frame for a still picture, more for an animation. The flag ends it early.
 fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
     let format = image::guess_format(&file).map_err(|error| error.to_string())?;
     let source = Source::new(file.clone(), stop);
@@ -83,7 +83,7 @@ fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
     Ok(Box::new(std::iter::once(Ok(frame))))
 }
 
-/// A small circle from the middle.
+// A small circle from the middle.
 pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
     decode_circle(bytes, AVATAR_SIDE)
 }
@@ -143,7 +143,7 @@ fn to_handle(picture: RgbaImage) -> Handle {
     Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())
 }
 
-/// The renderer draws pictures with square corners only.
+// The renderer draws pictures with square corners only.
 fn round_corners(picture: &mut RgbaImage, radius: f32) {
     let (width, height) = (picture.width() as f32, picture.height() as f32);
 
@@ -325,7 +325,7 @@ pub mod tests {
         bytes
     }
 
-    /// The image crate cannot write animated webp, so still ones are packed by hand.
+    // The image crate cannot write animated webp, so still ones are packed by hand.
     fn animated_webp(side: u32, delays: &[u32]) -> Vec<u8> {
         let size = (side - 1).to_le_bytes();
         let size = [&size[..3], &size[..3]].concat();
@@ -352,7 +352,7 @@ pub mod tests {
         open(file.into(), Arc::default())?.collect()
     }
 
-    /// The red of its first pixel.
+    // The red of its first pixel.
     pub fn shade_of(frame: &Frame) -> u8 {
         let Handle::Rgba { pixels, .. } = &frame.handle else {
             panic!("expected decoded pixels");

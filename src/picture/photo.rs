@@ -4,7 +4,7 @@ use image::{DynamicImage, RgbaImage};
 
 use super::{decode_still, fill, round_corners, to_handle};
 
-/// twelve megapixels is what a phone takes
+// twelve megapixels is what a phone takes
 const LONGEST_PHOTO_SIDE: u32 = 6000;
 // enough to look closer, three of them are in memory
 const LONGEST_VIEWED_SIDE: u32 = 2560;
@@ -15,13 +15,13 @@ const THUMBNAIL_BLUR: f32 = 1.5;
 
 pub const LARGEST_PHOTO: f32 = 330.0;
 const SMALLEST_PHOTO: f32 = 100.0;
-/// logical, like the two above
+// logical, like the two above
 const PHOTO_RADIUS: f32 = 6.0;
-/// how far the shade behind the time reaches up, and how dark it is at the edge
+// how far the shade behind the time reaches up, and how dark it is at the edge
 const SHADE_HEIGHT: f32 = 40.0;
 const SHADE_STRENGTH: f32 = 0.55;
 
-/// As big as the bubble allows, known before the file is here so nothing moves later.
+// As big as the bubble allows, known before the file is here so nothing moves later.
 pub fn fit_photo((width, height): (u32, u32)) -> (f32, f32) {
     let width = width.max(1) as f32;
     let height = height.max(1) as f32;

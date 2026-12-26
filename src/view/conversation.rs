@@ -457,7 +457,7 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
     Some(container(line).padding(Padding::new(6.0).bottom(8)).into())
 }
 
-/// Enter sends, shift+enter starts a new line.
+// Enter sends, shift+enter starts a new line.
 pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message>> {
     let is_focused = matches!(press.status, EditorStatus::Focused { .. });
     let is_enter = press.key == Key::Named(key::Named::Enter);

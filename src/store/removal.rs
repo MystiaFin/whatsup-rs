@@ -7,7 +7,7 @@ use super::contacts::resolve_id;
 use super::messages::{DELETED, Kind, Status};
 
 impl Store {
-    /// Disappearing messages whose time is over. Returns how many there were.
+    // Disappearing messages whose time is over. Returns how many there were.
     pub fn remove_expired(&self, now: i64) -> Result<usize> {
         remove(&self.lock(), "expires_at <= ?1", [now])
     }
@@ -75,7 +75,7 @@ impl Store {
         Ok(removed_count > 0)
     }
 
-    /// Everything in a chat up to that second, the chat itself keeps its name and settings.
+    // Everything in a chat up to that second, the chat itself keeps its name and settings.
     pub fn clear_chat(&self, chat: &str, until: i64, with_starred: bool) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;

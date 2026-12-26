@@ -48,20 +48,20 @@ impl Status {
     }
 }
 
-/// Text of a message its author took back.
+// Text of a message its author took back.
 pub const DELETED: &str = "This message was deleted";
 
 // stands in for my own id as the sender of messages and reactions
 pub const ME: &str = "me";
 
-/// What a message is made of.
+// What a message is made of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
     Text,
     Photo,
     Sticker,
-    /// a vector animation the app has no renderer for
+    // a vector animation the app has no renderer for
     LottieSticker,
     Video,
     // a short video without sound that repeats
@@ -72,11 +72,11 @@ pub enum Kind {
     Voice,
     Audio,
     Document,
-    /// something this version cannot show, the whole message is stored for a later one
+    // something this version cannot show, the whole message is stored for a later one
     Unsupported,
-    /// may be opened once and only on the phone, so nothing of it is stored
+    // may be opened once and only on the phone, so nothing of it is stored
     ViewOnce,
-    /// it could not be decrypted yet
+    // it could not be decrypted yet
     Waiting,
 }
 
@@ -137,17 +137,17 @@ impl Kind {
     }
 }
 
-/// A file that belongs to a message.
+// A file that belongs to a message.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Media {
-    /// protobuf with the keys needed to download the file, None for one sent from here
+    // protobuf with the keys needed to download the file, None for one sent from here
     pub proto: Option<Vec<u8>>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub facts: FileFacts,
 }
 
-/// The message another one answers.
+// The message another one answers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quote {
     pub id: String,
@@ -165,7 +165,7 @@ pub struct ShownQuote {
     pub text: String,
 }
 
-/// A message on its way into the store.
+// A message on its way into the store.
 #[derive(Debug, Clone, Default)]
 pub struct NewMessage {
     pub chat: String,
@@ -177,22 +177,22 @@ pub struct NewMessage {
     pub status: Status,
     pub kind: Kind,
     pub media: Option<Media>,
-    /// the whole message as protobuf
+    // the whole message as protobuf
     pub proto: Option<Vec<u8>>,
     pub quote: Option<Quote>,
     pub is_starred: bool,
     pub is_edited: bool,
     pub is_played: bool,
-    /// unix seconds, only for disappearing messages
+    // unix seconds, only for disappearing messages
     pub expires_at: Option<i64>,
     // someone keeps it, so it does not disappear any more
     pub is_kept: bool,
 }
 
-/// A message as the UI shows it.
+// A message as the UI shows it.
 #[derive(Debug, Clone)]
 pub struct Message {
-    /// stays the same when the message gets its final id
+    // stays the same when the message gets its final id
     pub row: i64,
     pub id: String,
     pub sender: String,
@@ -202,7 +202,7 @@ pub struct Message {
     pub sent_at: i64,
     pub status: Status,
     pub kind: Kind,
-    /// false when there are no keys, so the file can never be downloaded
+    // false when there are no keys, so the file can never be downloaded
     pub has_media: bool,
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
@@ -214,7 +214,7 @@ pub struct Message {
     pub is_pinned: bool,
     // the message this one answers
     pub quote: Option<ShownQuote>,
-    /// most frequent first
+    // most frequent first
     pub reactions: Vec<Reaction>,
 }
 
@@ -229,7 +229,7 @@ impl Message {
     }
 }
 
-/// What a read receipt needs to point at a message.
+// What a read receipt needs to point at a message.
 #[derive(Debug, Clone)]
 pub struct UnreadMessage {
     pub id: String,
@@ -237,7 +237,7 @@ pub struct UnreadMessage {
     pub sender: String,
 }
 
-/// Where the file of a message can come from.
+// Where the file of a message can come from.
 #[derive(Debug)]
 pub struct MediaSource {
     pub kind: Kind,
@@ -246,13 +246,13 @@ pub struct MediaSource {
     pub sent_at: i64,
 }
 
-/// Ids are chosen by the sender, so a message only changes for the one who wrote it.
-/// Expects that person as ?3.
+// Ids are chosen by the sender, so a message only changes for the one who wrote it.
+// Expects that person as ?3.
 const SAME_AUTHOR: &str = "(from_me = 1 OR ?3 = COALESCE(
     (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))";
 
 impl Store {
-    /// The newest `limit` messages, oldest first. With a row they end there instead.
+    // The newest `limit` messages, oldest first. With a row they end there instead.
     pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
         let connection = self.lock();
 
@@ -410,7 +410,7 @@ impl Store {
             .filter(|message| message.kind == Kind::Voice))
     }
 
-    /// The row that many messages later, None when the newest message is not further away.
+    // The row that many messages later, None when the newest message is not further away.
     pub fn later_row(&self, chat: &str, row: i64, count: u32) -> Result<Option<i64>> {
         let connection = self.lock();
 
@@ -450,7 +450,7 @@ impl Store {
         protos.collect()
     }
 
-    /// The newest incoming messages, as many as the chat counts as unread.
+    // The newest incoming messages, as many as the chat counts as unread.
     pub fn unread_messages(&self, chat: &str) -> Result<Vec<UnreadMessage>> {
         let connection = self.lock();
 

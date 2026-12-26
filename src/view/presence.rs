@@ -2,23 +2,23 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::{Element, Event, Fill, Length, Rectangle, Renderer, Size, Theme, window};
 
-/// How far a place is from what can be seen.
+// How far a place is from what can be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Distance {
     Visible,
-    /// about one screen away
+    // about one screen away
     Close,
     Far,
 }
 
-/// Tells on every frame how far the place it lies on is from the screen.
-/// iced's `sensor` remembers what it told, and the list of messages moves that memory
-/// to another message when new ones arrive.
+// Tells on every frame how far the place it lies on is from the screen.
+// iced's `sensor` remembers what it told, and the list of messages moves that memory
+// to another message when new ones arrive.
 pub struct Presence<F> {
     tell: F,
 }
 
-/// `tell` returns a message only when something has to change.
+// `tell` returns a message only when something has to change.
 pub fn presence<F>(tell: F) -> Presence<F> {
     Presence { tell }
 }

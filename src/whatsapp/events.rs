@@ -87,7 +87,7 @@ async fn report(outcome: Outcome, updates: &mut Sender<Update>) {
     }
 }
 
-/// Events that need no network and no waiting.
+// Events that need no network and no waiting.
 fn apply(event: &Event, store: &Store) -> Outcome {
     let update = match event {
         Event::PairingQrCode(qr) => Update::QrCode(qr.code.clone()),

@@ -2,7 +2,7 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 
-/// The only setting that stays when another account is linked.
+// The only setting that stays when another account is linked.
 pub const THEME: &str = "theme";
 // the phone number of the account the chats belong to
 pub const OWN_NUMBER: &str = "own_number";

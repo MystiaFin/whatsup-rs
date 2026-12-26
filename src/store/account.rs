@@ -2,14 +2,14 @@ use tokio::sync::{RwLockReadGuard, RwLockWriteGuard};
 
 use super::Store;
 
-/// Downloads can end after the device was linked again. They remember the account they
-/// started with and hold it while they save, so nothing of the old one comes back.
+// Downloads can end after the device was linked again. They remember the account they
+// started with and hold it while they save, so nothing of the old one comes back.
 impl Store {
     pub async fn account(&self) -> u64 {
         *self.account.read().await
     }
 
-    /// An error means that the account is gone.
+    // An error means that the account is gone.
     pub async fn hold_account(&self, account: u64) -> Result<RwLockReadGuard<'_, u64>, String> {
         let current = self.account.read().await;
 
@@ -20,7 +20,7 @@ impl Store {
         Ok(current)
     }
 
-    /// Waits for what is being saved. Nothing else is until the guard is dropped.
+    // Waits for what is being saved. Nothing else is until the guard is dropped.
     pub async fn change_account(&self) -> RwLockWriteGuard<'_, u64> {
         let mut account = self.account.write().await;
         *account += 1;

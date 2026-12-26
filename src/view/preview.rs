@@ -1,6 +1,6 @@
-//! Draws the app without a window, with made-up chats. To look at the result:
-//! `WHATSUP_SHOTS=/some/folder cargo test preview -- --ignored`
-//! With `WHATSUP_ONLY=menu` only the pictures with this in their name.
+// Draws the app without a window, with made-up chats. To look at the result:
+// `WHATSUP_SHOTS=/some/folder cargo test preview -- --ignored`
+// With `WHATSUP_ONLY=menu` only the pictures with this in their name.
 
 mod made_up;
 mod side;
@@ -65,7 +65,7 @@ impl Preview {
         preview
     }
 
-    /// Follows the theme and the open chat, the app does this on other threads.
+    // Follows the theme and the open chat, the app does this on other threads.
     fn load_pictures(&mut self) {
         let pattern = Pattern::draw(self.app.is_dark(), SCALE);
         self.send(Message::Appearance(AppearanceMessage::Drawn(pattern)));
@@ -359,7 +359,7 @@ impl Preview {
         self.send(Message::Select(SelectionMessage::Stop));
     }
 
-    /// The search itself waits for a pause in typing, which nobody runs here.
+    // The search itself waits for a pause in typing, which nobody runs here.
     fn search(&mut self, chat: Option<&str>, text: &str) {
         let hits = self.store.search(text, chat, 50).unwrap();
         let typed = match chat {
@@ -379,7 +379,7 @@ impl Preview {
         drop(self.app.update(message));
     }
 
-    /// What iced does when something changed: the old state meets the new view.
+    // What iced does when something changed: the old state meets the new view.
     fn lay_out(&self, tree: &mut Tree, renderer: &Renderer) {
         let mut element = super::view(&self.app);
         let limits = layout::Limits::new(Size::ZERO, Size::new(1510.0, 800.0));
@@ -716,7 +716,7 @@ fn the_bar_leaves_sounds_and_videos_alone() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// iced keeps the state of what was drawn before, and panics when it does not fit.
+// iced keeps the state of what was drawn before, and panics when it does not fit.
 #[test]
 fn messages_can_change_their_shape() {
     let folder = std::env::temp_dir().join(format!("whatsup-rs-shapes-{}", std::process::id()));

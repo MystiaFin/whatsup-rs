@@ -6,32 +6,32 @@ use image::{Rgba, RgbaImage};
 use super::source::Source;
 use super::{Frame, to_frame};
 
-/// More than is shown, so shrinking the result still looks smooth.
-/// Stickers are drawn at 512 pixels, they keep all of theirs.
+// More than is shown, so shrinking the result still looks smooth.
+// Stickers are drawn at 512 pixels, they keep all of theirs.
 const CANVAS_SIDE: u32 = 512;
-/// pixels read at once, a row can claim to have 65535 of them
+// pixels read at once, a row can claim to have 65535 of them
 const CHUNK: usize = 4096;
 
-/// Reads a gif piece by piece into a canvas of a fixed size.
-/// What the file claims about its own size costs time but never memory.
+// Reads a gif piece by piece into a canvas of a fixed size.
+// What the file claims about its own size costs time but never memory.
 pub struct GifFrames {
     decoder: Decoder<Source>,
     canvas: RgbaImage,
-    /// for every column and row of the canvas, the one of the screen it shows
+    // for every column and row of the canvas, the one of the screen it shows
     columns: Vec<u32>,
     rows: Vec<u32>,
     last: Option<Drawn>,
 }
 
-/// The place of the previous frame, and how it wants to be removed.
+// The place of the previous frame, and how it wants to be removed.
 struct Drawn {
     area: Area,
     disposal: DisposalMethod,
-    /// the canvas from before, only for frames that ask for it
+    // the canvas from before, only for frames that ask for it
     before: Option<RgbaImage>,
 }
 
-/// In pixels of the screen. Can reach over its edge.
+// In pixels of the screen. Can reach over its edge.
 #[derive(Clone, Copy)]
 struct Area {
     left: u32,
@@ -122,7 +122,7 @@ impl GifFrames {
         Ok(Some(to_frame(&self.canvas, delay)))
     }
 
-    /// Copies the pixels that the canvas shows, everything outside the screen has no place there.
+    // Copies the pixels that the canvas shows, everything outside the screen has no place there.
     fn draw(
         &mut self,
         left: u32,
@@ -194,7 +194,7 @@ impl Iterator for GifFrames {
     }
 }
 
-/// The middle of every step when `length` pixels have to fit into `count`.
+// The middle of every step when `length` pixels have to fit into `count`.
 fn pick_evenly(length: u32, count: u32) -> Vec<u32> {
     let count = count.max(1);
 
@@ -203,7 +203,7 @@ fn pick_evenly(length: u32, count: u32) -> Vec<u32> {
         .collect()
 }
 
-/// An interlaced frame sends every eighth row first and fills the gaps after that.
+// An interlaced frame sends every eighth row first and fills the gaps after that.
 fn row_order(height: u32, is_interlaced: bool) -> Box<dyn Iterator<Item = u32>> {
     if !is_interlaced {
         return Box::new(0..height);
@@ -228,7 +228,7 @@ pub mod tests {
     const BLUE: [u8; 4] = [0, 0, 255, 255];
     const NOTHING: [u8; 4] = [0; 4];
 
-    /// colour 0 is red, 1 is blue and 2 is see-through
+    // colour 0 is red, 1 is blue and 2 is see-through
     const PALETTE: [u8; 9] = [255, 0, 0, 0, 0, 255, 9, 9, 9];
 
     fn frame(left: u16, top: u16, width: u16, pixels: &[u8]) -> gif::Frame<'static> {
@@ -266,8 +266,8 @@ pub mod tests {
         open(file).map(|frame| pixels(&frame.unwrap())).collect()
     }
 
-    /// One plain red frame of any size on a screen of one pixel, packed like a hostile file:
-    /// each code stands for a run one longer than the code before it.
+    // One plain red frame of any size on a screen of one pixel, packed like a hostile file:
+    // each code stands for a run one longer than the code before it.
     pub fn huge_frame(side: u16) -> Vec<u8> {
         const CLEAR: u32 = 4;
         const END: u32 = 5;

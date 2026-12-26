@@ -29,7 +29,7 @@ impl Store {
         Ok(())
     }
 
-    /// Does nothing unless the change comes from the author of the message.
+    // Does nothing unless the change comes from the author of the message.
     pub fn edit_message(
         &self,
         chat: &str,
@@ -53,7 +53,7 @@ impl Store {
         Ok(())
     }
 
-    /// Same author rule as edit_message, also drops the file.
+    // Same author rule as edit_message, also drops the file.
     pub fn delete_message(&self, chat: &str, id: &str, sender: &str, from_me: bool) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
@@ -93,7 +93,7 @@ impl Store {
         Ok(())
     }
 
-    /// Unix seconds, 0 takes the pin away.
+    // Unix seconds, 0 takes the pin away.
     pub fn set_pinned_until(&self, chat: &str, id: &str, until: i64) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
@@ -106,7 +106,7 @@ impl Store {
         Ok(())
     }
 
-    /// A disappearing message that someone kept stays until they take that back.
+    // A disappearing message that someone kept stays until they take that back.
     pub fn set_kept(&self, chat: &str, id: &str, is_kept: bool) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;

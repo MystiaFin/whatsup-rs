@@ -14,7 +14,7 @@ use crate::store::Hit;
 
 const AVATAR_SIZE: f32 = 48.0;
 
-/// a match further in would be cut off
+// a match further in would be cut off
 const LETTERS_BEFORE_MATCH: usize = 20;
 
 pub fn field<'a>(
@@ -51,7 +51,7 @@ pub fn field<'a>(
     over(input, container(around).center_y(Fill).padding([0, 8])).into()
 }
 
-/// Looks through the open chat, next to it.
+// Looks through the open chat, next to it.
 pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message> {
     let header = page::closed_by("Search messages", None);
 
@@ -109,7 +109,7 @@ fn panel_row<'a>(hit: &'a Hit, wanted: &str, is_group: bool) -> Element<'a, Mess
     list_row(column![date, words].spacing(4), false, open(hit))
 }
 
-/// A found message in the chat list, with the chat it is from.
+// A found message in the chat list, with the chat it is from.
 pub fn hit_row<'a>(app: &'a App, hit: &'a Hit, wanted: &str) -> Element<'a, Message> {
     let is_group = hit.chat.ends_with("@g.us");
 
@@ -148,7 +148,7 @@ fn summary(hit: &Hit, wanted: &str, is_group: bool) -> String {
     }
 }
 
-/// One line that starts close enough to the match to show it.
+// One line that starts close enough to the match to show it.
 fn snippet(text: &str, wanted: &str) -> String {
     let line = text.replace(['\n', '\r'], " ");
 

@@ -9,7 +9,7 @@ use iced::{
 
 use crate::picture::Player;
 
-/// Plays by itself, without a message or a new view per frame.
+// Plays by itself, without a message or a new view per frame.
 pub struct Animation<'a> {
     player: &'a Mutex<Player>,
     size: Size,

@@ -30,7 +30,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Result};
 
-/// The first version of the file, migrate.rs adds the rest.
+// The first version of the file, migrate.rs adds the rest.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS chats (
     id          TEXT PRIMARY KEY,
@@ -68,10 +68,10 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_by_time ON messages (chat, sent_at);
 ";
 
-/// Local copy of the chats. WhatsApp only sends history once, at pairing.
+// Local copy of the chats. WhatsApp only sends history once, at pairing.
 pub struct Store {
     connection: Mutex<Connection>,
-    /// counts up when the device is linked again
+    // counts up when the device is linked again
     account: tokio::sync::RwLock<u64>,
 }
 

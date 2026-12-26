@@ -5,12 +5,12 @@ use rusqlite::{OptionalExtension, Result, params};
 use super::Store;
 use super::contacts::resolve_id;
 
-/// The last answer about a profile picture, no path means there is none to see.
+// The last answer about a profile picture, no path means there is none to see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedAvatar {
     pub picture_id: Option<String>,
     pub path: Option<PathBuf>,
-    /// unix seconds, 0 when the picture is known to be outdated
+    // unix seconds, 0 when the picture is known to be outdated
     pub checked_at: i64,
 }
 
@@ -48,7 +48,7 @@ impl Store {
         Ok(())
     }
 
-    /// Keeps the old picture until the new one is here.
+    // Keeps the old picture until the new one is here.
     pub fn expire_avatar(&self, id: &str) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;

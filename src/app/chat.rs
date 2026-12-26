@@ -6,7 +6,7 @@ use crate::store::{self, PinnedMessage};
 use crate::whatsapp::{self, Group};
 
 pub(super) const PAGE_SIZE: u32 = 100;
-/// this close to the end the newest message is on screen
+// this close to the end the newest message is on screen
 const NEAR_END: f32 = 20.0;
 // this close to an end of what is loaded the next messages are loaded
 const NEAR_LOADED: f32 = 800.0;
@@ -36,9 +36,9 @@ pub struct OpenChat {
     pub messages: Vec<store::Message>,
     pub has_older: bool,
     pub(super) limit: u32,
-    /// row of the last message shown, None shows everything up to the newest
+    // row of the last message shown, None shows everything up to the newest
     pub until: Option<i64>,
-    /// false while the newest message is out of sight, then nothing counts as read
+    // false while the newest message is out of sight, then nothing counts as read
     pub sees_newest: bool,
     // newest pin first
     pub pinned: Vec<PinnedMessage>,
@@ -200,7 +200,7 @@ impl App {
         self.mark_open_chat_read()
     }
 
-    /// Returns false when nothing changed. The messages are there after a reload.
+    // Returns false when nothing changed. The messages are there after a reload.
     pub(super) fn switch_chat(&mut self, id: &str) -> bool {
         // the stickers on screen would not ask for their pictures a second time
         if self.open_chat.as_ref().is_some_and(|open| open.id == id) {

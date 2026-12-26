@@ -55,7 +55,7 @@ impl Store {
         Ok(())
     }
 
-    /// The name people pick for themselves, used when they are not in the address book.
+    // The name people pick for themselves, used when they are not in the address book.
     pub fn set_push_name(&self, id: &str, name: &str) -> Result<()> {
         if name.is_empty() {
             return Ok(());
@@ -73,7 +73,7 @@ impl Store {
         Ok(())
     }
 
-    /// Phone id when it is known, otherwise the id itself.
+    // Phone id when it is known, otherwise the id itself.
     pub fn resolve(&self, id: &str) -> Result<String> {
         resolve_id(&self.lock(), id)
     }

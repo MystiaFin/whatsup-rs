@@ -27,7 +27,7 @@ pub fn full_label(seconds: i64) -> String {
     format!("{day} at {}", clock(seconds))
 }
 
-/// Clock time for today, the day for anything older.
+// Clock time for today, the day for anything older.
 pub fn list_label(seconds: i64) -> String {
     local(seconds)
         .map(|time| format_for_list(time.naive_local(), today()))

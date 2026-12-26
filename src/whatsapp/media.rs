@@ -17,7 +17,7 @@ pub enum PictureSource {
     Bytes(Vec<u8>),
 }
 
-/// A picture ready to upload.
+// A picture ready to upload.
 #[derive(Debug)]
 pub struct PreparedImage {
     pub jpeg: Vec<u8>,
@@ -26,7 +26,7 @@ pub struct PreparedImage {
     pub height: u32,
 }
 
-/// Re-encoding also drops hidden data such as the GPS position.
+// Re-encoding also drops hidden data such as the GPS position.
 pub fn prepare_image(source: PictureSource) -> Result<PreparedImage, String> {
     let picture = load_upright(source).map_err(|error| error.to_string())?;
 
@@ -86,7 +86,7 @@ pub(super) fn encode_jpeg(picture: &DynamicImage) -> image::ImageResult<Vec<u8>>
     Ok(jpeg.into_inner())
 }
 
-/// JPEG has no transparency, see-through pixels would turn black.
+// JPEG has no transparency, see-through pixels would turn black.
 fn place_on_white(picture: &DynamicImage) -> RgbImage {
     let source = picture.to_rgba8();
     let mut flat = RgbImage::new(source.width(), source.height());

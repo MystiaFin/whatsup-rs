@@ -67,8 +67,8 @@ use style::Pick;
 const SMALLEST_CHAT: f32 = 360.0;
 const PANEL_WIDTH: f32 = 340.0;
 
-/// The window itself has the colour of a surface. Another fill on top of it is paid for again
-/// with every small part that is redrawn.
+// The window itself has the colour of a surface. Another fill on top of it is paid for again
+// with every small part that is redrawn.
 pub fn view(app: &App) -> Element<'_, Message> {
     let screen = match &app.screen {
         Screen::Waiting => login::waiting(),
@@ -140,7 +140,7 @@ fn chats(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-/// A small window has no room for the panel next to the chat.
+// A small window has no room for the panel next to the chat.
 pub fn panel_covers_chat(app: &App) -> bool {
     let left = app.window_width - nav::WIDTH - sidebar::width(app);
 

@@ -156,13 +156,13 @@ pub struct App {
     // none while the list of chats is there
     pub side: Option<SidePage>,
     pub panel: Option<Panel>,
-    /// id of the message a search led to, tinted for a moment
+    // id of the message a search led to, tinted for a moment
     pub found: Option<String>,
     pub filter: Filter,
     // none when no marks can be set in the list
     pub chat_selection: Option<BTreeSet<String>>,
     pub open_chat: Option<OpenChat>,
-    /// kept per chat, so switching away does not lose a half-written message
+    // kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, Draft>,
     // none unless a voice message is recorded
     pub new_voice: Option<NewVoice>,
@@ -172,13 +172,13 @@ pub struct App {
     pub sound: Option<PlayingSound>,
     // of voice messages, it stays until the app ends
     pub sound_speed: f32,
-    /// by message id, only for the open chat
+    // by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
-    /// by message id, only for the open chat
+    // by message id, only for the open chat
     pub photos: HashMap<String, Photo>,
-    /// by chat or contact id
+    // by chat or contact id
     pub avatars: HashMap<String, Avatar>,
-    /// asked for while offline
+    // asked for while offline
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
     // by contact id, none until whatsapp told

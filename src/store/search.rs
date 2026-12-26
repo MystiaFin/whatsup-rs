@@ -4,7 +4,7 @@ use super::Store;
 use super::contacts::{choose_name, resolve_id};
 use super::messages::DELETED;
 
-/// A message that contains the text someone looked for.
+// A message that contains the text someone looked for.
 #[derive(Debug, Clone)]
 pub struct Hit {
     pub chat: String,
@@ -17,7 +17,7 @@ pub struct Hit {
 }
 
 impl Store {
-    /// The newest messages with this text, in one chat or in all of them.
+    // The newest messages with this text, in one chat or in all of them.
     pub fn search(&self, text: &str, chat: Option<&str>, limit: u32) -> Result<Vec<Hit>> {
         let connection = self.lock();
         let chat = chat.map(|chat| resolve_id(&connection, chat)).transpose()?;
@@ -62,7 +62,7 @@ impl Store {
     }
 }
 
-/// Matches the text anywhere, with the wildcards of sqlite as plain characters.
+// Matches the text anywhere, with the wildcards of sqlite as plain characters.
 fn pattern(text: &str) -> String {
     let mut pattern = String::from("%");
 

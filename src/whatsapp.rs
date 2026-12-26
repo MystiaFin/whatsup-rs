@@ -44,10 +44,10 @@ use std::sync::Arc;
 
 use whatsapp_rust::Client;
 
-/// What the connection tells the UI.
+// What the connection tells the UI.
 #[derive(Clone)]
 pub enum Update {
-    /// first thing sent, lets the ui talk back
+    // first thing sent, lets the ui talk back
     Ready(tokio::sync::mpsc::Sender<Command>),
     Client(Arc<Client>),
     QrCode(String),
@@ -58,14 +58,14 @@ pub enum Update {
     Disconnected,
     // whatsapp takes no presence without the name of the account
     OwnNameKnown,
-    /// something in the store is different now
+    // something in the store is different now
     ChatsChanged,
     // a part of the chats arrives, with how much is there in percent when the phone tells
     HistoryStarted(Option<u32>),
     HistoryImported { is_complete: bool },
-    /// the phone sent older messages for the request with this id
+    // the phone sent older messages for the request with this id
     HistoryAnswered(String),
-    /// the profile picture of this id is new or gone
+    // the profile picture of this id is new or gone
     AvatarChanged(String),
     // someone writes or records, or stopped doing so
     Activity(ActivityChange),
@@ -95,7 +95,7 @@ impl std::fmt::Debug for Update {
     }
 }
 
-/// A message that just arrived live, as opposed to history.
+// A message that just arrived live, as opposed to history.
 #[derive(Debug, Clone)]
 pub struct Incoming {
     pub chat: String,

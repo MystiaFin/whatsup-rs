@@ -14,10 +14,10 @@ pub const CHAT_SEARCH: &str = "chat search";
 pub const JUMP_TARGET: &str = "jump target";
 
 const MOST_HITS: u32 = 50;
-/// nobody reads the results for half a word
+// nobody reads the results for half a word
 const TYPING_PAUSE: Duration = Duration::from_millis(200);
 const TINT_TIME: Duration = Duration::from_secs(2);
-/// messages before and after the found one
+// messages before and after the found one
 const SHOWN_AROUND: u32 = 50;
 
 #[derive(Debug, Clone)]
@@ -34,14 +34,14 @@ pub enum SearchMessage {
     HideTint(String),
 }
 
-/// A search field and the messages it found.
+// A search field and the messages it found.
 #[derive(Default)]
 pub struct Search {
     pub text: String,
     pub hits: Vec<Hit>,
-    /// false until the first answer is here
+    // false until the first answer is here
     pub is_done: bool,
-    /// dropping it stops a search that is still waiting
+    // dropping it stops a search that is still waiting
     running: Option<task::Handle>,
 }
 
@@ -124,7 +124,7 @@ impl App {
         task
     }
 
-    /// The panel when a chat is given, as long as that chat is still open.
+    // The panel when a chat is given, as long as that chat is still open.
     fn search_in(&mut self, chat: Option<&str>) -> Option<&mut Search> {
         let Some(chat) = chat else {
             return Some(&mut self.search);
@@ -201,7 +201,7 @@ impl App {
         self.jump_to(id)
     }
 
-    /// The chat of a message, and the last row to show with it.
+    // The chat of a message, and the last row to show with it.
     fn find_place(&self, chat: &str, id: &str) -> rusqlite::Result<Option<(String, Option<i64>)>> {
         let chat = self.store.resolve(chat)?;
 
@@ -214,7 +214,7 @@ impl App {
         Ok(Some((chat, until)))
     }
 
-    /// Moves on from an old message, the same number of messages stays loaded.
+    // Moves on from an old message, the same number of messages stays loaded.
     pub(super) fn load_newer(&mut self, from_end: f32) -> Task<Message> {
         let Some(open) = &mut self.open_chat else {
             return Task::none();
@@ -288,14 +288,14 @@ enum Aim {
     FromEnd(f32),
 }
 
-/// Moves the list to the message it should jump to and tells where that is.
+// Moves the list to the message it should jump to and tells where that is.
 #[derive(Default)]
 pub struct ScrollToMessage {
     aim: Aim,
     window: Rectangle,
     content: Rectangle,
     found: Option<Rectangle>,
-    /// known after the first round, the second one scrolls there
+    // known after the first round, the second one scrolls there
     from_end: Option<f32>,
 }
 
@@ -350,7 +350,7 @@ impl Operation<Message> for ScrollToMessage {
     }
 }
 
-/// The list is anchored to the bottom, so it counts from there.
+// The list is anchored to the bottom, so it counts from there.
 fn offset_from_end(window: Rectangle, content: Rectangle, target: Rectangle, aim: Aim) -> f32 {
     let furthest = f32::max(content.height - window.height, 0.0);
 

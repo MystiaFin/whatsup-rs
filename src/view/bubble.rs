@@ -35,17 +35,17 @@ const PHOTO_PADDING: f32 = 3.0;
 // for the time below a file
 const FOOTER_ROOM: f32 = 23.0;
 
-/// what the shadow sticks out below a bubble
+// what the shadow sticks out below a bubble
 pub const SHADOW: f32 = 1.0;
-/// from the edge of the chat to the tail
+// from the edge of the chat to the tail
 const SIDE_MARGIN: f32 = 48.0;
-/// one more than what sticks out, a gap would show at some screen scales
+// one more than what sticks out, a gap would show at some screen scales
 const TAIL_WIDTH: f32 = 9.0;
 const TAIL_OVERLAP: f32 = 1.0;
 const TAIL_HEIGHT: f32 = 13.0;
 const SENDER_AVATAR: f32 = 28.0;
 
-/// The first of several bubbles in a row, on the same side and day from the same person.
+// The first of several bubbles in a row, on the same side and day from the same person.
 pub fn starts_run(previous: Option<&store::Message>, message: &store::Message) -> bool {
     let Some(previous) = previous else {
         return true;
@@ -249,7 +249,7 @@ fn quote_button<'a>(chat: &OpenChat, shown_quote: &'a ShownQuote) -> Element<'a,
         .into()
 }
 
-/// A strip below. The renderer needs a millisecond for each soft shadow.
+// A strip below. The renderer needs a millisecond for each soft shadow.
 pub fn with_shadow<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .padding(padding::bottom(SHADOW))
@@ -323,7 +323,7 @@ fn body(message: &store::Message, link_color: Color) -> Element<'_, Message> {
     words.into()
 }
 
-/// Hebrew and Arabic lines end on the left, the room for the time would be on the wrong side.
+// Hebrew and Arabic lines end on the left, the room for the time would be on the wrong side.
 fn is_right_to_left(text: &str) -> bool {
     text.chars()
         .any(|letter| matches!(letter, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}'))

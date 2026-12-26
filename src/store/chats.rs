@@ -142,7 +142,7 @@ impl Store {
         Ok(())
     }
 
-    /// Reading the chat also takes back what was marked by hand.
+    // Reading the chat also takes back what was marked by hand.
     pub fn set_unread(&self, id: &str, unread: u32) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
@@ -183,12 +183,12 @@ impl Store {
         Ok(())
     }
 
-    /// Unix seconds. 0 means not muted, i64::MAX means forever.
+    // Unix seconds. 0 means not muted, i64::MAX means forever.
     pub fn set_muted_until(&self, id: &str, muted_until: i64) -> Result<()> {
         self.set_chat_value(id, "muted_until", muted_until)
     }
 
-    /// Unix seconds of the pin, 0 takes it away.
+    // Unix seconds of the pin, 0 takes it away.
     pub fn set_pinned(&self, id: &str, pinned_at: i64) -> Result<()> {
         self.set_chat_value(id, "pinned", pinned_at)
     }

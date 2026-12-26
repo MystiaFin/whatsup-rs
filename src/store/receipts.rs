@@ -3,7 +3,7 @@ use rusqlite::{Connection, Result, params};
 use super::{Status, Store};
 use super::contacts::{choose_name, resolve_id};
 
-/// What someone did with my message, and when, in unix seconds.
+// What someone did with my message, and when, in unix seconds.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Seen {
     pub delivered_at: Option<i64>,

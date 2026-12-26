@@ -13,7 +13,7 @@ use super::style::{self, Pick};
 
 pub type Paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph;
 
-/// One line of text that ends in "…" when it does not fit, iced cannot do that itself.
+// One line of text that ends in "…" when it does not fit, iced cannot do that itself.
 pub struct Ellipsis<'a> {
     line: Cow<'a, str>,
     size: f32,
@@ -52,7 +52,7 @@ impl<'a> Ellipsis<'a> {
         self
     }
 
-    /// Takes the room of the text instead of all there is.
+    // Takes the room of the text instead of all there is.
     pub fn shrink(mut self) -> Self {
         self.width = Length::Shrink;
         self

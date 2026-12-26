@@ -11,8 +11,8 @@ use crate::store::{Store, UnreadMessage};
 
 type Problem = Box<dyn Error + Send + Sync>;
 
-/// Clears the unread count here and tells WhatsApp, which follows the
-/// read receipt setting of the account.
+// Clears the unread count here and tells WhatsApp, which follows the
+// read receipt setting of the account.
 pub async fn mark_read(client: Arc<Client>, store: Arc<Store>, chat: String) {
     if let Err(error) = mark_read_inner(&client, &store, &chat).await {
         log::warn!("failed to mark a chat as read: {error}");

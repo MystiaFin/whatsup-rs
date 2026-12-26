@@ -39,7 +39,7 @@ pub struct Line<'a> {
     pub chat: &'a str,
     pub sender: &'a str,
     pub text: &'a str,
-    /// minutes before now
+    // minutes before now
     pub age: i64,
     pub status: Status,
     pub kind: Kind,

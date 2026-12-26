@@ -144,7 +144,7 @@ impl App {
         self.reload();
     }
 
-    /// Unknown until this device is linked.
+    // Unknown until this device is linked.
     fn learn_own_id(&mut self) {
         let phone = self.client.as_ref().and_then(|client| client.pn());
 

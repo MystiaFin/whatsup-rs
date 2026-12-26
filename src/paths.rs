@@ -13,12 +13,12 @@ fn data_dir() -> PathBuf {
     base.join("whatsup-rs")
 }
 
-/// Keys and login of the linked device.
+// Keys and login of the linked device.
 pub fn session_file() -> PathBuf {
     data_dir().join("session.db")
 }
 
-/// Chats and messages shown in the UI.
+// Chats and messages shown in the UI.
 pub fn chats_file() -> PathBuf {
     data_dir().join("chats.db")
 }
@@ -41,7 +41,7 @@ pub fn create_data_dirs() -> io::Result<()> {
     Ok(())
 }
 
-/// Returns None when another instance holds the lock.
+// Returns None when another instance holds the lock.
 pub fn lock_instance() -> Option<File> {
     let file = File::create(data_dir().join("lock")).ok()?;
 
@@ -50,7 +50,7 @@ pub fn lock_instance() -> Option<File> {
     Some(file)
 }
 
-/// The message id comes from the sender, so only letters and digits are kept.
+// The message id comes from the sender, so only letters and digits are kept.
 pub fn media_file(chat: &str, message_id: &str, extension: &str) -> PathBuf {
     let chat = keep_letters_and_digits(chat);
     let message_id = keep_letters_and_digits(message_id);

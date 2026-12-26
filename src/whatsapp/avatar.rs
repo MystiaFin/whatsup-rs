@@ -21,7 +21,7 @@ const LARGEST_FILE: u64 = 2 * 1024 * 1024;
 const DAY: i64 = 24 * 60 * 60;
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30);
 
-/// a burst of lookups is what whatsapp slows down or bans for
+// a burst of lookups is what whatsapp slows down or bans for
 static LOOKUPS: Semaphore = Semaphore::const_new(2);
 const PAUSE_BETWEEN: Duration = Duration::from_millis(200);
 
@@ -29,11 +29,11 @@ static BLOCKED_UNTIL: Mutex<Option<Instant>> = Mutex::const_new(None);
 const DEFAULT_BLOCK: Duration = Duration::from_secs(15 * 60);
 const TOO_MANY_REQUESTS: u16 = 429;
 
-/// What is stored on this computer.
+// What is stored on this computer.
 #[derive(Debug, Clone)]
 pub struct CachedAvatar {
     pub picture: Option<Handle>,
-    /// false when whatsapp should be asked again
+    // false when whatsapp should be asked again
     pub is_fresh: bool,
 }
 
@@ -41,7 +41,7 @@ pub struct CachedAvatar {
 pub enum FetchedAvatar {
     New(Handle),
     Unchanged,
-    /// there is none or it is hidden from me
+    // there is none or it is hidden from me
     Missing,
 }
 
@@ -92,7 +92,7 @@ pub async fn load_avatar(store: Arc<Store>, id: String) -> CachedAvatar {
         })
 }
 
-/// Someone took their picture down, so there is nothing to ask for.
+// Someone took their picture down, so there is nothing to ask for.
 pub fn forget_avatar(store: &Store, id: &str) -> rusqlite::Result<()> {
     let old_path = store.avatar(id)?.and_then(|saved| saved.path);
 
@@ -110,7 +110,7 @@ pub fn forget_avatar(store: &Store, id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// An error means "ask again later", it is never stored as missing.
+// An error means "ask again later", it is never stored as missing.
 pub async fn fetch_avatar(
     client: Arc<Client>,
     store: Arc<Store>,

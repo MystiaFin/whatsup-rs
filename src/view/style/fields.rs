@@ -10,7 +10,7 @@ pub fn search_field(theme: &Theme) -> container::Style {
         .border(border::rounded(ROUND))
 }
 
-/// Has the colour of the field around it, a see-through one is slower to draw.
+// Has the colour of the field around it, a see-through one is slower to draw.
 pub fn search_input(theme: &Theme, _status: text_input::Status) -> text_input::Style {
     let colors = colors(theme);
 
@@ -89,7 +89,7 @@ pub fn composer_input(theme: &Theme, _status: text_editor::Status) -> text_edito
     }
 }
 
-/// The margin makes a thin one easier to grab.
+// The margin makes a thin one easier to grab.
 pub fn scrollbar_of(width: f32) -> scrollable::Direction {
     let bar = scrollable::Scrollbar::new()
         .width(width)
@@ -119,7 +119,7 @@ pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style
     scrollbar_in(thumb, theme, status)
 }
 
-/// Out of the way until the mouse is over the list.
+// Out of the way until the mouse is over the list.
 pub fn hidden_scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
     if matches!(status, scrollable::Status::Active { .. }) {
         return scrollbar_in(Color::TRANSPARENT, theme, status);

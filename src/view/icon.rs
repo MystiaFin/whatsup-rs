@@ -2,7 +2,7 @@ use iced::widget::svg::{Handle, Svg};
 
 use super::style::{self, Pick};
 
-/// Drawn for this app. The colour in the file does not matter, the theme replaces it.
+// Drawn for this app. The colour in the file does not matter, the theme replaces it.
 macro_rules! outline {
     ($box:literal, $shapes:literal) => {
         concat!(

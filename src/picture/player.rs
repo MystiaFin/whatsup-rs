@@ -9,15 +9,15 @@ use tokio::sync::mpsc::{Receiver, Sender, channel};
 use super::packed::Packed;
 use super::{Frame, Frames, open};
 
-/// One waits here, the decoder has another one in its hands. It pauses until there is room.
+// One waits here, the decoder has another one in its hands. It pauses until there is room.
 const FRAMES_AHEAD: usize = 1;
-/// the decoder can be slower than the animation, this is how long to wait for it
+// the decoder can be slower than the animation, this is how long to wait for it
 const LATE_PAUSE: Duration = Duration::from_millis(30);
 // a frame may come this much early, so animations next to each other share a repaint
 const EARLY: Duration = Duration::from_millis(15);
 
-/// Shows an animation while it is being decoded, so its length takes no memory.
-/// Dropping it ends the decoder, even in the middle of a frame.
+// Shows an animation while it is being decoded, so its length takes no memory.
+// Dropping it ends the decoder, even in the middle of a frame.
 #[derive(Debug)]
 pub struct Player {
     pub frame: Frame,
@@ -39,7 +39,7 @@ impl Drop for Decoding {
 }
 
 impl Player {
-    /// Ready once there is something to show.
+    // Ready once there is something to show.
     pub async fn open(file: Vec<u8>) -> Result<Self, String> {
         let file: Arc<[u8]> = file.into();
 
@@ -71,7 +71,7 @@ impl Player {
         })
     }
 
-    /// Moves on when it is time to. Returns when to look again, None for a still picture.
+    // Moves on when it is time to. Returns when to look again, None for a still picture.
     pub fn advance(&mut self, now: Instant) -> Option<Instant> {
         if self.is_over {
             return None;
@@ -107,7 +107,7 @@ impl Player {
     }
 }
 
-/// Runs on its own thread, over and over until the player is gone.
+// Runs on its own thread, over and over until the player is gone.
 fn decode(
     open: impl Fn(&Arc<AtomicBool>) -> Result<Frames, String>,
     stop: &Arc<AtomicBool>,
@@ -177,7 +177,7 @@ mod tests {
     use std::sync::Weak;
     use std::sync::atomic::AtomicUsize;
 
-    /// The thread holds the flag for as long as it runs.
+    // The thread holds the flag for as long as it runs.
     fn wait_for_end(thread: &Weak<AtomicBool>) -> bool {
         for _ in 0..200 {
             if thread.upgrade().is_none() {
@@ -190,7 +190,7 @@ mod tests {
         false
     }
 
-    /// Lets time pass without waiting for it, except for a slow decoder.
+    // Lets time pass without waiting for it, except for a slow decoder.
     fn play(player: &mut Player, now: &mut Instant, count: usize) -> Vec<u8> {
         let mut shades = vec![shade_of(&player.frame)];
 

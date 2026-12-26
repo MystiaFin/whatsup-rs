@@ -215,7 +215,7 @@ async fn link_ids(info: &MessageInfo, client: &Client, store: &Store) -> Result<
     Ok(())
 }
 
-/// Learns the phone number behind a private id, so one person stays one chat.
+// Learns the phone number behind a private id, so one person stays one chat.
 async fn link(
     id: &Jid,
     other_id: Option<&Jid>,

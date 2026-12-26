@@ -12,14 +12,14 @@ const LONGEST_EMOJI: usize = 8;
 
 #[derive(Debug, Clone)]
 pub enum Sticker {
-    /// the still picture stays visible until the decoder has started again.
-    /// dropping the handle ends a decoder that is still at the first frame
+    // the still picture stays visible until the decoder has started again.
+    // dropping the handle ends a decoder that is still at the first frame
     Loading(Option<Frame>, #[allow(dead_code)] task::Handle),
-    /// only the thread that draws uses it, the lock is for iced's messages
+    // only the thread that draws uses it, the lock is for iced's messages
     Playing(Arc<Mutex<Player>>),
-    /// scrolled away, nothing is decoded
+    // scrolled away, nothing is decoded
     Paused(Frame),
-    /// a vector animation, there is only a small picture or an emoji to show
+    // a vector animation, there is only a small picture or an emoji to show
     Lottie {
         picture: Option<Frame>,
         emoji: Option<String>,
@@ -75,7 +75,7 @@ impl App {
         task
     }
 
-    /// Only visible stickers are decoded, the others keep the picture they stopped at.
+    // Only visible stickers are decoded, the others keep the picture they stopped at.
     fn hide_sticker(&mut self, id: &str) {
         let still = match self.stickers.get(id) {
             Some(Sticker::Playing(player)) => Some(still_of(player)),

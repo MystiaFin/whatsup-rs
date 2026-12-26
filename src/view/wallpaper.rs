@@ -10,23 +10,23 @@ use super::style;
 static DRAWING: &[u8] = include_bytes!("../../assets/wallpaper.svg");
 
 const DRAWING_SIDE: f32 = 640.0;
-/// Pieces per side. The renderer pays for a whole picture even when it shows a corner of it,
-/// so a sticker that moves would cost as much as the whole window with a single big one.
+// Pieces per side. The renderer pays for a whole picture even when it shows a corner of it,
+// so a sticker that moves would cost as much as the whole window with a single big one.
 const PIECES: u32 = 8;
 
-/// The drawing in the colours of a theme, drawn once and kept as pixels.
+// The drawing in the colours of a theme, drawn once and kept as pixels.
 #[derive(Debug, Clone)]
 pub struct Pattern {
-    /// row by row
+    // row by row
     pieces: Vec<Handle>,
-    /// pixels of the screen
+    // pixels of the screen
     side: u32,
     scale: f32,
     is_dark: bool,
 }
 
 impl Pattern {
-    /// Takes about a tenth of a second.
+    // Takes about a tenth of a second.
     pub fn draw(is_dark: bool, scale: f32) -> Self {
         let side = (DRAWING_SIDE * scale / PIECES as f32).round().max(1.0) as u32;
         let whole = side * PIECES;
@@ -61,8 +61,8 @@ impl Pattern {
         self.is_dark == is_dark && self.scale == scale
     }
 
-    /// The logical size that comes out as whole pixels. Anything else would be scaled,
-    /// which is slow and blurs the lines.
+    // The logical size that comes out as whole pixels. Anything else would be scaled,
+    // which is slow and blurs the lines.
     fn logical_side(&self) -> f32 {
         let side = self.side as f32;
         let about = side / self.scale;
@@ -119,7 +119,7 @@ fn cut(pixels: &[u8], whole: u32, left: u32, top: u32, side: u32) -> Handle {
     Handle::from_rgba(side, side, piece)
 }
 
-/// Fills its place with the pattern.
+// Fills its place with the pattern.
 pub struct Wallpaper<'a> {
     pattern: &'a Pattern,
 }

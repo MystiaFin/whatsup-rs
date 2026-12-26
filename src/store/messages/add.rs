@@ -7,7 +7,7 @@ use super::super::removal::{forget_file_facts, forget_view_once, mark_deleted, r
 use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
 
 impl Store {
-    /// Returns false when the message was already stored.
+    // Returns false when the message was already stored.
     pub fn add_message(&self, message: &NewMessage) -> Result<bool> {
         let connection = self.lock();
         let chat = resolve_id(&connection, &message.chat)?;
@@ -76,7 +76,7 @@ impl Store {
     }
 }
 
-/// The same message came again, from the history. It fills what an earlier version threw away.
+// The same message came again, from the history. It fills what an earlier version threw away.
 fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMessage) -> Result<()> {
     let stored: Option<(i64, i64, String)> = connection
         .query_row(

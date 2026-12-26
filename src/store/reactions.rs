@@ -5,7 +5,7 @@ use rusqlite::{Connection, Result, params};
 use super::contacts::{choose_name, resolve_id};
 use super::{ME, Store};
 
-/// How often an emoji was given to one message.
+// How often an emoji was given to one message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reaction {
     pub emoji: String,
@@ -24,7 +24,7 @@ pub struct Reactor {
 }
 
 impl Store {
-    /// One person has one reaction per message, no emoji takes it back.
+    // One person has one reaction per message, no emoji takes it back.
     pub fn set_reaction(&self, chat: &str, message: &str, sender: &str, emoji: &str) -> Result<()> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
@@ -73,7 +73,7 @@ impl Store {
     }
 }
 
-/// By message id.
+// By message id.
 pub fn reactions_in(
     connection: &Connection,
     chat: &str,

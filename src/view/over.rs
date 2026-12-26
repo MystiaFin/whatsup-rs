@@ -2,11 +2,11 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-/// Puts one thing on top of another that sets the size, like a stack. A stack gives each part
-/// a layer of its own, which costs time in every frame. Without it the renderer decides what is
-/// on top: text over pictures over backgrounds.
+// Puts one thing on top of another that sets the size, like a stack. A stack gives each part
+// a layer of its own, which costs time in every frame. Without it the renderer decides what is
+// on top: text over pictures over backgrounds.
 pub struct Over<'a, Message> {
-    /// the lower one first
+    // the lower one first
     parts: [Element<'a, Message>; 2],
     // the part that sets the size
     main: usize,

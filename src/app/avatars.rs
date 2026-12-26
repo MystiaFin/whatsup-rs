@@ -6,13 +6,13 @@ use iced::widget::image::Handle;
 use super::{App, Connection, Message};
 use crate::whatsapp::{self, CachedAvatar, FetchedAvatar};
 
-/// as long as the pause after too many questions, a broken picture is not asked for all the time
+// as long as the pause after too many questions, a broken picture is not asked for all the time
 const RETRY_PAUSE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone)]
 pub enum Avatar {
     Loading,
-    /// none is set or it is hidden from me, the first letter stays
+    // none is set or it is hidden from me, the first letter stays
     Missing,
     Ready(Handle),
 }
@@ -35,7 +35,7 @@ impl App {
         }
     }
 
-    /// Asked once per person, when the picture scrolls into view.
+    // Asked once per person, when the picture scrolls into view.
     fn show_avatar(&mut self, id: String) -> Task<Message> {
         if self.avatars.contains_key(&id) {
             return Task::none();
@@ -120,7 +120,7 @@ impl App {
         Task::none()
     }
 
-    /// Does nothing when a new connection was faster.
+    // Does nothing when a new connection was faster.
     fn retry_avatar(&mut self, id: String) -> Task<Message> {
         if !self.waiting_avatars.remove(&id) {
             return Task::none();
@@ -140,7 +140,7 @@ impl App {
         Task::batch(fetches)
     }
 
-    /// Only a picture that was on screen before is worth loading right now.
+    // Only a picture that was on screen before is worth loading right now.
     pub(super) fn reload_avatar(&mut self, id: String) -> Task<Message> {
         if self.avatars.remove(&id).is_none() {
             return Task::none();

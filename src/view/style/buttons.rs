@@ -68,7 +68,7 @@ pub fn chip(is_active: bool) -> impl Fn(&Theme, button::Status) -> button::Style
     }
 }
 
-/// The part of the app that is open.
+// The part of the app that is open.
 pub fn rail_button(theme: &Theme, _status: button::Status) -> button::Style {
     button::Style {
         background: Some(Background::Color(colors(theme).rail_active)),
@@ -77,7 +77,7 @@ pub fn rail_button(theme: &Theme, _status: button::Status) -> button::Style {
     }
 }
 
-/// A word that can be clicked.
+// A word that can be clicked.
 pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
     let colors = colors(theme);
 
@@ -93,7 +93,7 @@ pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-/// Used around photos, where any background would show as a frame.
+// Used around photos, where any background would show as a frame.
 pub fn bare_button(theme: &Theme, _status: button::Status) -> button::Style {
     button::Style {
         text_color: colors(theme).text,
@@ -101,7 +101,7 @@ pub fn bare_button(theme: &Theme, _status: button::Status) -> button::Style {
     }
 }
 
-/// An icon that lights up in a circle.
+// An icon that lights up in a circle.
 pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
     let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
     let light = colors(theme).text.scale_alpha(0.1);

@@ -26,7 +26,7 @@ struct Session {
     is_leaving: Arc<AtomicBool>,
 }
 
-/// Keeps one linked device running until the UI asks to quit.
+// Keeps one linked device running until the UI asks to quit.
 pub async fn run(store: Arc<Store>, mut updates: Sender<Update>) {
     let (commands, mut inbox) = mpsc::channel(WAITING_COMMANDS);
 

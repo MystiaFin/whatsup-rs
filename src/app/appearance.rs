@@ -96,7 +96,7 @@ impl App {
         style::theme(self.is_dark())
     }
 
-    /// Dark unless the user or the desktop says otherwise.
+    // Dark unless the user or the desktop says otherwise.
     pub fn is_dark(&self) -> bool {
         self.appearance.chosen.unwrap_or(self.appearance.system) != Mode::Light
     }

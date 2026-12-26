@@ -5,7 +5,7 @@ use super::icon::Icon;
 use super::style;
 use crate::app::{App, Avatar, AvatarMessage, Message};
 
-/// A round profile picture, asked for when it is seen for the first time.
+// A round profile picture, asked for when it is seen for the first time.
 pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Message> {
     let picture = match app.avatars.get(id) {
         Some(Avatar::Ready(handle)) => image(handle).width(size).height(size).into(),
@@ -20,7 +20,7 @@ pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Mes
         .into()
 }
 
-/// Someone in a colour of their own, or two people for a group.
+// Someone in a colour of their own, or two people for a group.
 fn placeholder<'a>(id: &str, name: &str, size: f32) -> Element<'a, Message> {
     let is_group = id.ends_with("@g.us");
 

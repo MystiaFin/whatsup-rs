@@ -5,7 +5,7 @@ use super::messages::add::set_file;
 use super::removal::forget_view_once;
 use crate::whatsapp::{read_stored_file, read_wave};
 
-/// Only adds things, so an older build can still open the file.
+// Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
 ALTER TABLE messages ADD COLUMN kind INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE messages ADD COLUMN media_width INTEGER;
@@ -161,7 +161,7 @@ UPDATE messages SET played = 1 WHERE from_me = 1 AND EXISTS (
 
 const NEWEST: i64 = 7;
 
-/// Brings a file from an earlier build up to date, all of it or nothing.
+// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
 
@@ -209,7 +209,7 @@ pub fn run(connection: &mut Connection) -> Result<()> {
     transaction.commit()
 }
 
-/// Earlier versions kept photos that were meant to be seen once.
+// Earlier versions kept photos that were meant to be seen once.
 fn forget_old_view_once(connection: &Connection) -> Result<()> {
     let mut statement = connection.prepare(
         "SELECT rowid, image FROM messages WHERE kind IN (0, 1) AND image IS NOT NULL",
@@ -283,8 +283,8 @@ fn add_waves(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// An older build can still use the file, but it stores photos without their kind.
-/// The index holds only such rows, so looking for them costs nothing.
+// An older build can still use the file, but it stores photos without their kind.
+// The index holds only such rows, so looking for them costs nothing.
 pub fn repair_photos(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         "CREATE INDEX IF NOT EXISTS photos_without_kind ON messages (kind)
