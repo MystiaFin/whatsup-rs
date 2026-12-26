@@ -113,6 +113,32 @@ pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+pub fn film_button(_theme: &Theme, status: button::Status) -> button::Style {
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+
+    button::Style {
+        background: is_lit.then_some(Background::Color(Color::BLACK.scale_alpha(0.35))),
+        text_color: Color::WHITE,
+        border: border::rounded(ROUND),
+        ..button::Style::default()
+    }
+}
+
+// to the photo before and after
+pub fn arrow_button(theme: &Theme, status: button::Status) -> button::Style {
+    let strength = match status {
+        button::Status::Active => 0.65,
+        button::Status::Hovered | button::Status::Pressed => 0.8,
+        button::Status::Disabled => 0.25,
+    };
+
+    button::Style {
+        background: Some(Background::Color(colors(theme).text.scale_alpha(strength))),
+        border: border::rounded(ROUND),
+        ..button::Style::default()
+    }
+}
+
 // around a button that is not one of iced, lit while its menu is open
 pub fn round_box(is_lit: bool) -> impl Fn(&Theme) -> container::Style {
     move |theme| {

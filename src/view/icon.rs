@@ -42,6 +42,7 @@ pub enum Icon {
     Edit,
     Failed,
     Forward,
+    Fullscreen,
     Group,
     Info,
     Leave,
@@ -206,6 +207,10 @@ impl Icon {
                 "0 0 24 24",
                 "<rect x='3.5' y='6.5' width='11.5' height='11' rx='2.5'/>
                  <path d='M15 10.5l5.5-3v9l-5.5-3z'/>"
+            ),
+            Icon::Fullscreen => outline!(
+                "0 0 24 24",
+                "<path d='M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15'/>"
             ),
             Icon::Loud => outline!(
                 "0 0 24 24",

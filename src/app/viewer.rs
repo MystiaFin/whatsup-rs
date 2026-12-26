@@ -14,17 +14,17 @@ use iced::widget::image::Handle;
 use super::photos::{start_fetch, start_load};
 use super::{App, Message, Photo, PhotoMessage, PhotoState};
 use crate::picture::{self, PhotoPlace};
-use crate::store::{self, Kind};
+use crate::store::{self, Kind, Viewable};
 use crate::whatsapp::MediaRequest;
 
 // to each side of the open photo
 pub const MOST_THUMBNAILS: usize = 10;
-pub const THUMBNAIL_SIDE: f32 = 52.0;
+pub const THUMBNAIL_SIDE: f32 = 68.0;
 
 // shows the photos and videos of the open chat over the whole window
 pub struct Viewer {
-    // ids of all photos and videos in the chat, the oldest first
-    ids: Vec<String>,
+    // all photos and videos in the chat, the oldest first
+    all: Vec<Viewable>,
     // which of them is open
     pub place: usize,
     // the open one, it can be older than the messages that are loaded
@@ -45,6 +45,8 @@ pub enum ViewerMessage {
     Next,
     Previous,
     Close,
+    // leaves the viewer for the place in the chat
+    ShowInChat,
     Zoom(Zoom),
     Film(FilmMessage),
     Photo(String, PhotoMessage),
@@ -57,7 +59,7 @@ impl Viewer {
     }
 
     pub fn has_next(&self) -> bool {
-        self.place + 1 < self.ids.len()
+        self.place + 1 < self.all.len()
     }
 
     pub fn has_previous(&self) -> bool {
@@ -65,14 +67,14 @@ impl Viewer {
     }
 
     // the strip below, as many to each side as there is room for
-    pub fn strip(&self, to_each_side: usize) -> impl Iterator<Item = (&str, Option<&Handle>)> {
+    pub fn strip(&self, to_each_side: usize) -> impl Iterator<Item = (&Viewable, Option<&Handle>)> {
         let start = self.place.saturating_sub(to_each_side);
-        let end = usize::min(self.place + to_each_side + 1, self.ids.len());
+        let end = usize::min(self.place + to_each_side + 1, self.all.len());
 
-        self.ids[start..end].iter().map(|id| {
-            let thumbnail = self.thumbnails.get(id).and_then(Option::as_ref);
+        self.all[start..end].iter().map(|viewable| {
+            let thumbnail = self.thumbnails.get(&viewable.id).and_then(Option::as_ref);
 
-            (id.as_str(), thumbnail)
+            (viewable, thumbnail)
         })
     }
 
@@ -84,9 +86,9 @@ impl Viewer {
 
     fn neighbours(&self) -> HashSet<String> {
         let start = self.place.saturating_sub(1);
-        let end = usize::min(self.place + 2, self.ids.len());
+        let end = usize::min(self.place + 2, self.all.len());
 
-        self.ids[start..end].iter().cloned().collect()
+        self.all[start..end].iter().map(|viewable| viewable.id.clone()).collect()
     }
 }
 
@@ -100,6 +102,13 @@ impl App {
                 self.viewer = None;
 
                 Task::none()
+            }
+            ViewerMessage::ShowInChat => {
+                let (Some(viewer), Some(chat)) = (self.viewer.take(), &self.open_chat) else {
+                    return Task::none();
+                };
+
+                self.open_hit(chat.id.clone(), viewer.message.id)
             }
             ViewerMessage::Zoom(zoom) => {
                 if let Some(viewer) = &mut self.viewer {
@@ -138,9 +147,10 @@ impl App {
         };
 
         let next = viewer.place.checked_add_signed(step);
-        let Some(id) = next.and_then(|place| viewer.ids.get(place)).cloned() else {
+        let Some(next) = next.and_then(|place| viewer.all.get(place)) else {
             return Task::none();
         };
+        let id = next.id.clone();
 
         self.open_viewer(&id)
     }
@@ -166,10 +176,10 @@ impl App {
             return Ok(false);
         };
 
-        let ids = self.store.viewable_ids(&chat.id)?;
+        let all = self.store.viewables(&chat.id)?;
         let message = self.store.message(&chat.id, id)?;
 
-        let (Some(message), Some(place)) = (message, ids.iter().position(|other| other == id))
+        let (Some(message), Some(place)) = (message, all.iter().position(|other| other.id == id))
         else {
             return Ok(false);
         };
@@ -181,7 +191,7 @@ impl App {
         };
 
         let mut viewer = Viewer {
-            ids,
+            all,
             place,
             message,
             photos,
@@ -263,9 +273,9 @@ impl App {
 
         let mut requests = Vec::new();
 
-        for (id, _) in viewer.strip(MOST_THUMBNAILS) {
-            if !viewer.thumbnails.contains_key(id) {
-                requests.extend(self.media_request(id, false));
+        for (viewable, _) in viewer.strip(MOST_THUMBNAILS) {
+            if !viewer.thumbnails.contains_key(&viewable.id) {
+                requests.extend(self.media_request(&viewable.id, false));
             }
         }
 

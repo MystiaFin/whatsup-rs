@@ -4,6 +4,7 @@ mod damaged;
 pub mod film;
 mod microphone;
 pub mod movie;
+mod mpv;
 mod ogg;
 mod opus;
 pub mod playback;

@@ -10,6 +10,8 @@ pub struct Over<'a, Message> {
     parts: [Element<'a, Message>; 2],
     // the part that sets the size
     main: usize,
+    // the upper one covers all of the lower one, which keeps its state but is not painted
+    hides_base: bool,
 }
 
 pub fn over<'a, Message>(
@@ -19,6 +21,26 @@ pub fn over<'a, Message>(
     Over {
         parts: [base.into(), top.into()],
         main: 0,
+        hides_base: false,
+    }
+}
+
+impl<Message> Over<'_, Message> {
+    pub fn hide_base(self, hides_base: bool) -> Self {
+        Self { hides_base, ..self }
+    }
+
+    // the lower one does not see the pointer while it is hidden
+    fn cursor_for(&self, part: usize, cursor: mouse::Cursor) -> mouse::Cursor {
+        if self.is_hidden(part) {
+            mouse::Cursor::Unavailable
+        } else {
+            cursor
+        }
+    }
+
+    fn is_hidden(&self, part: usize) -> bool {
+        self.hides_base && part == 0
     }
 }
 
@@ -107,10 +129,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let cursors = [0, 1].map(|part| self.cursor_for(part, cursor));
         let parts = self.parts.iter_mut().zip(&mut tree.children);
 
         // what lies on top is asked first
-        for ((part, tree), layout) in parts.zip(layout.children()).rev() {
+        for (((part, tree), layout), cursor) in parts.zip(layout.children()).zip(cursors).rev() {
             part.as_widget_mut().update(
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
             );
@@ -133,8 +156,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
             .iter()
             .zip(&tree.children)
             .zip(layout.children())
+            .enumerate()
             .rev()
-            .map(|((part, tree), layout)| {
+            .map(|(place, ((part, tree), layout))| {
+                let cursor = self.cursor_for(place, cursor);
+
                 part.as_widget()
                     .mouse_interaction(tree, layout, cursor, viewport, renderer)
             })
@@ -152,7 +178,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for ((part, tree), layout) in self.parts.iter().zip(&tree.children).zip(layout.children()) {
+        let parts = self.parts.iter().zip(&tree.children).zip(layout.children());
+
+        for (place, ((part, tree), layout)) in parts.enumerate() {
+            if self.is_hidden(place) {
+                continue;
+            }
+
             part.as_widget()
                 .draw(tree, renderer, theme, style, layout, cursor, viewport);
         }

@@ -88,6 +88,10 @@ impl App {
             return Task::none();
         }
 
+        if self.is_fullscreen {
+            return self.toggle_fullscreen();
+        }
+
         if self.viewer.take().is_some() {
             return Task::none();
         }

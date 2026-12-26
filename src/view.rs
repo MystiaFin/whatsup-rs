@@ -61,6 +61,7 @@ use iced::{Element, Fill};
 
 use crate::app::{App, Message, Panel, Screen, read_event};
 use events::with_events;
+use over::over;
 use soft_shadow::lifted;
 use style::Pick;
 
@@ -77,11 +78,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Screen::Chats => chats(app),
     };
 
-    let mut layers = stack![screen];
-
-    if let Some(viewer) = &app.viewer {
-        layers = layers.push(viewer::view(app, viewer));
-    }
+    let viewer = match &app.viewer {
+        Some(viewer) => viewer::view(app, viewer),
+        None => Space::new().into(),
+    };
+    let mut layers = stack![over(screen, viewer).hide_base(app.viewer.is_some())];
 
     if let Some(layer) = &app.layer {
         layers = layers.push(layer::view(app, layer));

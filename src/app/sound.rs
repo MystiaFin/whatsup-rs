@@ -12,6 +12,13 @@ use crate::whatsapp::{self, MediaProblem};
 const STEP: Duration = Duration::from_millis(100);
 const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];
 
+// the slowest again after the fastest
+pub(super) fn next_speed(speed: f32) -> f32 {
+    let place = SPEEDS.iter().position(|other| *other == speed);
+
+    SPEEDS[place.map_or(0, |place| (place + 1) % SPEEDS.len())]
+}
+
 // the one voice message or sound that plays, also while another chat is open
 pub struct PlayingSound {
     pub chat: String,
@@ -258,10 +265,7 @@ impl App {
     }
 
     fn change_speed(&mut self) {
-        let place = SPEEDS.iter().position(|speed| *speed == self.sound_speed);
-        let next = place.map_or(0, |place| (place + 1) % SPEEDS.len());
-
-        self.sound_speed = SPEEDS[next];
+        self.sound_speed = next_speed(self.sound_speed);
 
         if let Some(playback) = self.playback() {
             playback.set(Settings {

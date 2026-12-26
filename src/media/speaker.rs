@@ -25,7 +25,7 @@ impl<T: FnMut(&mut [Sample]) + Send + 'static> Fill for T {}
 // asks for samples as fast as they are played
 pub enum Speaker {
     Device(Device),
-    // for a video without sound, and for tests
+    // for tests
     Silent(Clock),
 }
 
@@ -33,14 +33,10 @@ impl Speaker {
     // starts paused
     pub fn open(rate: u32, fill: impl Fill) -> Result<Self, String> {
         if cfg!(test) {
-            return Self::silent(rate, fill);
+            return Clock::start(rate, fill).map(Self::Silent);
         }
 
         Device::open(rate, fill).map(Self::Device)
-    }
-
-    pub fn silent(rate: u32, fill: impl Fill) -> Result<Self, String> {
-        Clock::start(rate, fill).map(Self::Silent)
     }
 
     pub fn set_paused(&self, is_paused: bool) -> Result<(), String> {

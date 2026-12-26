@@ -1,81 +1,74 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use iced::advanced::image::{FilterMethod, Image, Renderer as _};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
-use iced::widget::{button, column, container, image, mouse_area, row, text};
-use iced::{
-    Center, ContentFit, Element, Event, Fill, Length, Rectangle, Renderer, Rotation, Size, Theme,
-    border, window,
-};
+use iced::widget::{Space, button, column, container, mouse_area, right, row, stack, text};
+use iced::{Center, Element, Event, Fill, Length, Rectangle, Renderer, Shrink, Size, Theme, window};
 
+use super::super::hover::on_hover;
 use super::super::icon::{Icon, icon};
-use super::super::photo::length_label;
 use super::super::seek_bar::seek_bar;
-use super::super::style::{self, Pick};
+use super::super::style;
 use crate::app::{FilmMessage, Message, ViewerMessage};
 use crate::media::film::Film;
-use crate::media::playback::State;
 
-const WIDEST_BAR: f32 = 900.0;
-const VOLUME_WIDTH: f32 = 90.0;
 const BAR_HEIGHT: f32 = 24.0;
 
-pub fn film(film: &Mutex<Film>, scale: f32, volume: f32) -> Element<'_, Message> {
-    let playback = &lock(film).playback;
-    let position = playback.position().seconds();
-    let seconds = playback.seconds().unwrap_or(0.0);
-    let is_playing = playback.state() == State::Playing;
+pub fn film(film: &Mutex<Film>, scale: f32, is_silent: bool) -> Element<'_, Message> {
+    let is_playing = lock(film).is_playing();
+    let pictures = mouse_area(Pictures { film, scale }).on_press(send(FilmMessage::Press));
+    let controls = controls(film, is_silent);
 
-    let send = |message| Message::Viewer(ViewerMessage::Film(message));
-    let sign = |shape, message| {
-        button(icon(shape, 26.0, |colors| colors.text))
-            .padding(6)
-            .style(style::round_button)
-            .on_press(send(message))
-    };
-    let time = |seconds: f64| {
-        text(length_label(seconds.round() as u32))
-            .size(13)
-            .style(style::ink(|colors| colors.secondary))
-    };
+    // they stay while it is paused
+    let controls = if is_playing { on_hover(controls).into() } else { controls };
 
-    let line: (Pick, Pick, Pick) = (
-        |colors| colors.accent,
-        |colors| colors.popup_line,
-        |colors| colors.accent,
-    );
-    let place = seek_bar(position / seconds, BAR_HEIGHT, move |share| {
+    // as large as the pictures, the controls lie on them
+    let film = stack![pictures, controls].width(Shrink).height(Shrink);
+
+    container(film).center(Fill).into()
+}
+
+fn controls(film: &Mutex<Film>, is_silent: bool) -> Element<'_, Message> {
+    let film = lock(film);
+    let play = if film.is_playing() { Icon::Pause } else { Icon::Play };
+    let speaker = if is_silent { Icon::Silent } else { Icon::Loud };
+
+    let place = seek_bar(film.position() / film.seconds, BAR_HEIGHT, |share| {
         send(FilmMessage::Seek(share))
     })
-    .colors(line.0, line.1, line.2);
-    let loudness = seek_bar(f64::from(volume), BAR_HEIGHT, move |volume| {
-        send(FilmMessage::SetVolume(volume))
-    })
-    .colors(line.0, line.1, line.2);
+    .colors(style::photo_text, style::film_line, style::photo_text);
+    let speed = button(text(format!("{:.1}×", film.speed)).size(14).font(style::MEDIUM))
+        .style(style::film_button)
+        .on_press(send(FilmMessage::ChangeSpeed));
 
-    let (play, speaker) = (
-        if is_playing { Icon::Pause } else { Icon::Play },
-        if volume > 0.0 { Icon::Loud } else { Icon::Silent },
-    );
     let bar = row![
         sign(play, FilmMessage::Press),
-        time(position),
         place,
-        time(seconds),
+        speed,
         sign(speaker, FilmMessage::ToggleSound),
-        container(loudness).width(VOLUME_WIDTH),
     ]
-    .spacing(10)
+    .spacing(12)
     .align_y(Center);
 
-    let pictures = mouse_area(Pictures { film, scale }).on_press(send(FilmMessage::Press));
-
     column![
-        pictures,
-        container(container(bar).max_width(WIDEST_BAR)).center_x(Fill)
+        right(sign(Icon::Fullscreen, FilmMessage::ToggleFullscreen)).padding(8),
+        Space::new().height(Fill),
+        container(bar).padding([10, 14]).style(style::film_shade),
     ]
-    .spacing(8)
     .into()
+}
+
+fn sign<'a>(shape: Icon, message: FilmMessage) -> Element<'a, Message> {
+    button(icon(shape, 24.0, style::photo_text))
+        .padding(4)
+        .style(style::film_button)
+        .on_press(send(message))
+        .into()
+}
+
+fn send(message: FilmMessage) -> Message {
+    Message::Viewer(ViewerMessage::Film(message))
 }
 
 fn lock(film: &Mutex<Film>) -> MutexGuard<'_, Film> {
@@ -91,7 +84,7 @@ struct Pictures<'a> {
 
 impl<Message> Widget<Message, Theme, Renderer> for Pictures<'_> {
     fn size(&self) -> Size<Length> {
-        Size::new(Fill, Fill)
+        Size::new(Shrink, Shrink)
     }
 
     fn layout(
@@ -100,7 +93,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Pictures<'_> {
         _renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::atomic(limits, Fill, Fill)
+        let (width, height) = lock(self.film).size;
+        let room = limits.max();
+        let share = f32::min(room.width / width, room.height / height);
+
+        layout::Node::new(Size::new(width * share, height * share))
     }
 
     fn update(
@@ -121,7 +118,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pictures<'_> {
         let room = layout.bounds().size() * self.scale;
         let mut film = lock(self.film);
 
-        film.set_room(room.width as u32, room.height as u32);
+        film.set_room(room.width.round() as u32, room.height.round() as u32);
 
         if let Some(wait) = film.advance() {
             shell.request_redraw_at(*now + wait);
@@ -138,18 +135,32 @@ impl<Message> Widget<Message, Theme, Renderer> for Pictures<'_> {
         _cursor: mouse::Cursor,
         _viewport: &Rectangle,
     ) {
-        image::draw(
-            renderer,
-            layout,
-            &lock(self.film).shown,
-            None,
-            border::Radius::default(),
-            ContentFit::Contain,
-            image::FilterMethod::Linear,
-            Rotation::default(),
-            1.0,
-            1.0,
-        );
+        let picture = lock(self.film).shown.clone();
+        let Some(size) = renderer.measure_image(&picture) else {
+            return;
+        };
+
+        let bounds = layout.bounds();
+        let width = size.width as f32 / self.scale;
+
+        // the window has a new size, and the picture for it is on its way
+        if (width - bounds.width).abs() > 1.0 {
+            renderer.draw_image(Image::new(picture), bounds, bounds);
+
+            return;
+        }
+
+        // on whole pixels it is copied, anywhere else each of them is computed again
+        let snap = |start: f32| ((start * self.scale).round() + 0.01) / self.scale;
+        let place = Rectangle {
+            x: snap(bounds.x),
+            y: snap(bounds.y),
+            width,
+            height: size.height as f32 / self.scale,
+        };
+        let picture = Image::new(picture).filter_method(FilterMethod::Nearest);
+
+        renderer.draw_image(picture, place, place);
     }
 }
 

@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Instant;
 
-use super::sound::{Piece, Sample, Sound};
+use super::sound::{Sample, Sound};
 use super::speaker::{LATENCY, Speaker};
 use super::stretch::Stretch;
 
@@ -60,8 +60,6 @@ struct Now {
     state: State,
     settings: Settings,
     wanted_place: Option<f64>,
-    // counts the jumps
-    jump: u64,
     is_stopped: bool,
 
     waiting: VecDeque<Waiting>,
@@ -93,28 +91,18 @@ enum Order {
 
 impl Playback {
     pub fn start(path: PathBuf, settings: Settings) -> Self {
-        Self::open(path, settings, None)
-    }
-
-    // it can be without sound, then only the time runs
-    pub fn start_video(path: PathBuf, settings: Settings, seconds: f64) -> Self {
-        Self::open(path, settings, Some(seconds))
-    }
-
-    fn open(path: PathBuf, settings: Settings, video_seconds: Option<f64>) -> Self {
         let shared = Arc::new(Shared {
             now: Mutex::new(Now {
                 state: State::Playing,
                 settings,
                 wanted_place: None,
-                jump: 0,
                 is_stopped: false,
                 waiting: VecDeque::new(),
                 is_decoded: false,
                 position: 0.0,
                 asked_at: Instant::now(),
                 asked_seconds: 0.0,
-                seconds: video_seconds,
+                seconds: None,
             }),
             changed: Condvar::new(),
         });
@@ -122,7 +110,7 @@ impl Playback {
 
         let run = move || {
             // a damaged file can make a decoder panic
-            let played = AssertUnwindSafe(|| play(&path, video_seconds, &inside));
+            let played = AssertUnwindSafe(|| play(&path, &inside));
             let result = catch_unwind(played).unwrap_or_else(|_| Err("the decoder failed".into()));
 
             if let Err(error) = result {
@@ -204,17 +192,6 @@ impl Position {
     // in seconds
     pub fn seconds(&self) -> f64 {
         self.0.lock().heard_at()
-    }
-
-    // a new number after each jump
-    pub fn jump(&self) -> (u64, f64) {
-        let now = self.0.lock();
-
-        (now.jump, now.position)
-    }
-
-    pub fn is_playing(&self) -> bool {
-        self.0.lock().state == State::Playing
     }
 }
 
@@ -308,7 +285,6 @@ impl Now {
         self.wanted_place = Some(seconds);
         self.position = seconds;
         self.asked_seconds = 0.0;
-        self.jump += 1;
         self.waiting.clear();
         self.is_decoded = false;
     }
@@ -337,108 +313,17 @@ impl Now {
 }
 
 // what is decoded
-struct Source {
-    // none for a video without sound
-    sound: Option<Sound>,
-    is_sound_over: bool,
-    // the end of what was read
-    at: f64,
-    // of the video, silence fills what the sound leaves. none when there is only sound
-    video_seconds: Option<f64>,
-}
-
-impl Source {
-    const SILENT_RATE: u32 = 8_000;
-
-    fn open(path: &Path, video_seconds: Option<f64>) -> Result<Self, String> {
-        let sound = match Sound::open(path) {
-            Ok(sound) => Some(sound),
-            Err(error) if video_seconds.is_some() => {
-                log::info!("a video plays without sound: {error}");
-
-                None
-            }
-            Err(error) => return Err(error),
-        };
-
-        Ok(Self {
-            is_sound_over: sound.is_none(),
-            sound,
-            at: 0.0,
-            video_seconds,
-        })
-    }
-
-    fn rate(&self) -> u32 {
-        self.sound.as_ref().map_or(Self::SILENT_RATE, |sound| sound.rate)
-    }
-
-    fn seek(&mut self, seconds: f64) -> Result<(), String> {
-        self.at = seconds;
-
-        let Some(sound) = &mut self.sound else {
-            return Ok(());
-        };
-
-        let found = sound.seek(seconds);
-        self.is_sound_over = found.is_err();
-
-        // the video can go on behind the end of its sound
-        if self.video_seconds.is_some() {
-            return Ok(());
-        }
-
-        found
-    }
-
-    fn read(&mut self) -> Option<Piece> {
-        if !self.is_sound_over
-            && let Some(sound) = &mut self.sound
-            && let Some(piece) = sound.read()
-        {
-            self.at = piece.at + piece.samples.len() as f64 / f64::from(sound.rate);
-
-            return Some(piece);
-        }
-
-        self.is_sound_over = true;
-
-        self.read_silence()
-    }
-
-    fn read_silence(&mut self) -> Option<Piece> {
-        const PIECE_SECONDS: f64 = 0.1;
-
-        let start = self.at;
-        let rest = self.video_seconds? - start;
-
-        if rest <= 0.0 {
-            return None;
-        }
-
-        let seconds = f64::min(rest, PIECE_SECONDS);
-        let count = (seconds * f64::from(self.rate())).ceil() as usize;
-        self.at += PIECE_SECONDS;
-
-        Some(Piece {
-            at: start,
-            samples: vec![[0.0; 2]; count],
-        })
-    }
-}
-
-fn play(path: &Path, video_seconds: Option<f64>, shared: &Arc<Shared>) -> Result<(), String> {
-    let mut source = Source::open(path, video_seconds)?;
-    let rate = source.rate();
+fn play(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
+    let mut sound = Sound::open(path)?;
+    let rate = sound.rate;
     let mut stretch = Stretch::new(rate);
 
-    if let Some(sound) = &source.sound
-        && video_seconds.is_none()
-    {
-        shared.lock().seconds = sound.seconds;
-    }
+    shared.lock().seconds = sound.seconds;
 
-    let speaker = open_speaker(&source, shared, video_seconds.is_some())?;
+    let for_speaker = shared.clone();
+    let speaker = Speaker::open(rate, move |samples: &mut [Sample]| {
+        for_speaker.fill(samples, rate);
+    })?;
     let mut is_paused = true;
 
     loop {
@@ -452,12 +337,12 @@ fn play(path: &Path, video_seconds: Option<f64>, shared: &Arc<Shared>) -> Result
                 stretch.forget();
 
                 // a place that cannot be found is behind the end
-                if source.seek(seconds).is_err() {
+                if sound.seek(seconds).is_err() {
                     shared.lock().is_decoded = true;
                 }
             }
             Order::Decode => {
-                let piece = source.read();
+                let piece = sound.read();
                 let mut now = shared.lock();
 
                 // it belongs to the old place
@@ -483,29 +368,6 @@ fn play(path: &Path, video_seconds: Option<f64>, shared: &Arc<Shared>) -> Result
                 }
             }
         }
-    }
-}
-
-// a video plays on without a sound card
-fn open_speaker(source: &Source, shared: &Arc<Shared>, is_video: bool) -> Result<Speaker, String> {
-    let rate = source.rate();
-    let fill = || {
-        let shared = shared.clone();
-
-        move |samples: &mut [Sample]| shared.fill(samples, rate)
-    };
-
-    if source.sound.is_none() {
-        return Speaker::silent(rate, fill());
-    }
-
-    match Speaker::open(rate, fill()) {
-        Err(error) if is_video => {
-            log::warn!("failed to open the speaker: {error}");
-
-            Speaker::silent(rate, fill())
-        }
-        speaker => speaker,
     }
 }
 
@@ -580,40 +442,9 @@ mod tests {
     }
 
     #[test]
-    fn only_a_video_can_be_silent() {
-        let path = sample("sideways.mp4");
-        let sound = Playback::start(path.clone(), Settings::default());
-        wait_until(|| matches!(sound.state(), State::Failed(_)));
+    fn a_file_without_sound_fails() {
+        let playback = Playback::start(sample("sideways.mp4"), Settings::default());
 
-        let video = Playback::start_video(path, Settings::default(), 0.4);
-        let position = video.position();
-        wait_until(|| position.seconds() > 0.2);
-        wait_until(|| video.state() == State::Finished);
-    }
-
-    #[test]
-    fn silence_follows_until_the_end_of_the_video() {
-        let count_seconds = |source: &mut Source| {
-            let mut count = 0;
-
-            while let Some(piece) = source.read() {
-                count += piece.samples.len();
-            }
-
-            count as f64 / f64::from(source.rate())
-        };
-
-        // its sound is one second long
-        let mut source = Source::open(&sample("voice.ogg"), Some(2.5)).unwrap();
-        let seconds = count_seconds(&mut source);
-        assert!((seconds - 2.5).abs() < 0.05, "{seconds}");
-
-        source.seek(1.8).unwrap();
-        let seconds = count_seconds(&mut source);
-        assert!((seconds - 0.7).abs() < 0.05, "{seconds}");
-
-        source.seek(0.5).unwrap();
-        let seconds = count_seconds(&mut source);
-        assert!((seconds - 2.0).abs() < 0.1, "{seconds}");
+        wait_until(|| matches!(playback.state(), State::Failed(_)));
     }
 }

@@ -14,8 +14,6 @@ pub struct Sample {
     pub size: u32,
     // when it is shown, in seconds
     pub at: f64,
-    // it needs no other picture
-    pub is_whole: bool,
 }
 
 // how far the pictures have to be turned to the right
@@ -65,19 +63,6 @@ impl Track {
         }
 
         last
-    }
-
-    // where decoding has to begin to show what is there at this time
-    pub fn start_for(&self, seconds: f64) -> usize {
-        let mut start = 0;
-
-        for (place, sample) in self.samples.iter().enumerate() {
-            if sample.is_whole && sample.at <= seconds {
-                start = place;
-            }
-        }
-
-        start
     }
 }
 
@@ -207,27 +192,11 @@ fn read_samples(media: &[u8], tables: &[u8]) -> Result<Vec<Sample>, String> {
             offset: 0,
             size,
             at: 0.0,
-            is_whole: true,
         });
     }
 
     place_samples(tables, &mut samples)?;
     time_samples(media, tables, &mut samples)?;
-
-    // without this table all of them are whole
-    if let Some(whole) = find(tables, b"stss") {
-        for sample in &mut samples {
-            sample.is_whole = false;
-        }
-
-        for place in 0..entry_count(whole, 4)? {
-            let sample = number(whole, 8 + place * 4)? as usize;
-
-            if let Some(sample) = samples.get_mut(sample.wrapping_sub(1)) {
-                sample.is_whole = true;
-            }
-        }
-    }
 
     Ok(samples)
 }

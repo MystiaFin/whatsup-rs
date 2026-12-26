@@ -5773,7 +5773,7 @@ dependencies = [
 
 [[package]]
 name = "whatsup-rs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "clipboard-win",
@@ -5785,6 +5785,7 @@ dependencies = [
  "iced",
  "image",
  "libc",
+ "libloading",
  "log",
  "notify-rust",
  "open",

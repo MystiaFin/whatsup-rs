@@ -1,12 +1,12 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use iced::{Subscription, Task, task};
+use iced::{Subscription, Task, task, window};
 
+use super::super::sound::next_speed;
 use super::super::{App, Message, PhotoState};
 use super::{Viewer, ViewerMessage};
 use crate::media::film::Film;
-use crate::media::playback::{Settings, State};
 
 // the time and the bar follow this often, the pictures come by themselves
 const STEP: Duration = Duration::from_millis(200);
@@ -29,8 +29,9 @@ pub enum FilmMessage {
     Press,
     // 0 to 1
     Seek(f32),
-    SetVolume(f32),
+    ChangeSpeed,
     ToggleSound,
+    ToggleFullscreen,
     Step,
 }
 
@@ -54,29 +55,32 @@ impl App {
         match message {
             FilmMessage::Opened(id, result) => return self.finish_opening_film(&id, result),
             FilmMessage::Press => {
-                if let Some(film) = self.film() {
-                    let playback = &film.playback;
-
-                    if playback.state() == State::Playing {
-                        playback.pause();
-                    } else {
-                        playback.play();
-                    }
+                if let Some(mut film) = self.film() {
+                    film.toggle();
                 }
             }
             FilmMessage::Seek(share) => {
-                if let Some(film) = self.film() {
-                    let seconds = film.playback.seconds().unwrap_or(0.0);
+                if let Some(mut film) = self.film() {
+                    let seconds = film.seconds;
 
-                    film.playback.seek(f64::from(share) * seconds);
+                    film.seek(f64::from(share) * seconds);
                 }
             }
-            FilmMessage::SetVolume(volume) => self.set_film_volume(volume),
-            FilmMessage::ToggleSound => {
-                let is_silent = self.film_volume == 0.0;
+            FilmMessage::ChangeSpeed => {
+                if let Some(mut film) = self.film() {
+                    let speed = next_speed(film.speed);
 
-                self.set_film_volume(if is_silent { 1.0 } else { 0.0 });
+                    film.set_speed(speed);
+                }
             }
+            FilmMessage::ToggleSound => {
+                self.films_are_silent = !self.films_are_silent;
+
+                if let Some(film) = self.film() {
+                    film.set_silent(self.films_are_silent);
+                }
+            }
+            FilmMessage::ToggleFullscreen => return self.toggle_fullscreen(),
             // the view is drawn again after every message
             FilmMessage::Step => {}
         }
@@ -103,14 +107,14 @@ impl App {
             return Task::none();
         };
 
-        let volume = self.film_volume;
+        let is_silent = self.films_are_silent;
         let open = async move {
             let path = request
                 .load_file()
                 .await
                 .map_err(|problem| format!("{problem:?}"))?;
 
-            Film::open(path, FIRST_ROOM, volume).await
+            Film::open(path, FIRST_ROOM, is_silent).await
         };
 
         self.pause_sound();
@@ -158,15 +162,16 @@ impl App {
         }
     }
 
-    fn set_film_volume(&mut self, volume: f32) {
-        self.film_volume = volume.clamp(0.0, 1.0);
+    pub(in crate::app) fn toggle_fullscreen(&mut self) -> Task<Message> {
+        self.is_fullscreen = !self.is_fullscreen;
 
-        if let Some(film) = self.film() {
-            film.playback.set(Settings {
-                volume: self.film_volume,
-                ..Settings::default()
-            });
-        }
+        let mode = if self.is_fullscreen {
+            window::Mode::Fullscreen
+        } else {
+            window::Mode::Windowed
+        };
+
+        window::latest().and_then(move |window| window::set_mode(window, mode))
     }
 
     fn film(&self) -> Option<MutexGuard<'_, Film>> {
@@ -176,7 +181,7 @@ impl App {
     pub(in crate::app) fn watch_film(&self) -> Subscription<Message> {
         let is_playing = self
             .film()
-            .is_some_and(|film| film.playback.state() == State::Playing);
+            .is_some_and(|film| film.is_playing());
 
         if !is_playing {
             return Subscription::none();
@@ -248,13 +253,12 @@ mod tests {
         arrive(&mut app);
         assert!(app.viewer.as_ref().is_some_and(|viewer| viewer.film.is_some()));
 
-        let film = block_on(Film::open(sample("clip.mp4"), FIRST_ROOM, 1.0)).unwrap();
+        let film = block_on(Film::open(sample("clip.mp4"), FIRST_ROOM, false)).unwrap();
         let film = ReadyFilm::new(film);
         send(&mut app, ViewerMessage::Film(FilmMessage::Opened("video".into(), Ok(film))));
         send(&mut app, ViewerMessage::Film(FilmMessage::Press));
 
-        let state = app.film().map(|film| film.playback.state());
-        assert_eq!(state, Some(State::Paused));
+        assert!(app.film().is_some_and(|film| !film.is_playing()));
 
         // closing ends it
         let _ = app.update(Message::Escape);

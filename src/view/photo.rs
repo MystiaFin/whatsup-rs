@@ -102,7 +102,7 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     };
 
     let sign = state_sign(message, photo, &download);
-    let mark: Element<'_, Message> = match video_label(message) {
+    let mark: Element<'_, Message> = match video_label(message.kind, message.facts.seconds) {
         Some(label) => container(video_mark(label))
             .height(height)
             .align_bottom(height)
@@ -161,17 +161,17 @@ pub fn play_sign<'a>() -> Element<'a, Message> {
 }
 
 // none for a photo
-fn video_label(message: &store::Message) -> Option<String> {
-    match message.kind {
+pub fn video_label(kind: Kind, seconds: Option<u32>) -> Option<String> {
+    match kind {
         Kind::Gif => Some(String::from("GIF")),
         Kind::Video | Kind::VideoNote => {
-            Some(message.facts.seconds.map(length_label).unwrap_or_default())
+            Some(seconds.map(length_label).unwrap_or_default())
         }
         _ => None,
     }
 }
 
-fn video_mark<'a>(label: String) -> Element<'a, Message> {
+pub fn video_mark<'a>(label: String) -> Element<'a, Message> {
     let mut content = row![].spacing(4).align_y(Center);
 
     if label != "GIF" {

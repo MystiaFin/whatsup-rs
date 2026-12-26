@@ -5,7 +5,7 @@ mod quote;
 
 pub use buttons::{
     accent_button, key, new_chat_button, row_corner, bare_button, chat_row, chip, empty_picture, floating_button, photo_button, plain_button,
-    rail_button, round_box, round_button,
+    arrow_button, film_button, rail_button, round_box, round_button,
 };
 pub use fields::{
     composer, composer_input, form_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
@@ -22,7 +22,8 @@ use iced::border::{self, Radius};
 use iced::font::{Font, Weight};
 use iced::theme::Palette;
 use iced::widget::{container, qr_code, svg, text};
-use iced::{Border, Color, Theme, color};
+use iced::gradient::Linear;
+use iced::{Border, Color, Radians, Theme, color};
 
 // what WhatsApp Web uses on linux, another sans-serif takes over when it is missing
 pub const FONT: Font = Font::with_name("Roboto");
@@ -400,6 +401,20 @@ pub fn photo_mark(_theme: &Theme) -> container::Style {
         .background(Color::BLACK.scale_alpha(0.55))
         .color(PHOTO_TEXT)
         .border(border::rounded(10))
+}
+
+// the part of a video that is still to come
+pub fn film_line(_colors: &Colors) -> Color {
+    PHOTO_TEXT.scale_alpha(0.4)
+}
+
+// behind the controls of a video, so they can be seen on any picture
+pub fn film_shade(_theme: &Theme) -> container::Style {
+    let shade = Linear::new(Radians::PI)
+        .add_stop(0.0, Color::TRANSPARENT)
+        .add_stop(1.0, Color::BLACK.scale_alpha(0.6));
+
+    container::Style::default().background(shade)
 }
 
 pub fn photo_text(_colors: &Colors) -> Color {

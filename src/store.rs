@@ -17,6 +17,7 @@ pub use chats::{Chat, LastMessage};
 pub use contacts::Contact;
 pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use messages::{
+    Viewable,
     DELETED, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
     Sent, Status, Target, UnreadMessage,
 };

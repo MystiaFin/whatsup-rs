@@ -229,8 +229,8 @@ impl Preview {
         let arrived = PhotoMessage::Arrived(Ok(()));
         self.send(Message::Viewer(ViewerMessage::Photo("video".into(), arrived)));
 
-        let film = block_on(Film::open(sample("clip.mp4"), (640, 480), 1.0)).unwrap();
-        film.playback.pause();
+        let mut film = block_on(Film::open(sample("clip.mp4"), (640, 480), false)).unwrap();
+        film.toggle();
         let opened = FilmMessage::Opened("video".into(), Ok(ReadyFilm::new(film)));
         self.send(Message::Viewer(ViewerMessage::Film(opened)));
     }

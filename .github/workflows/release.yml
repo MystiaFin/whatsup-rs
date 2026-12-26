@@ -37,6 +37,9 @@ jobs:
         with:
           cache-on-failure: true
           key: ${{ matrix.os }}
+      # the tests play a video
+      - run: sudo apt-get update && sudo apt-get install -y libmpv2
+        if: runner.os == 'Linux'
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: mkdir out

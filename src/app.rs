@@ -146,7 +146,9 @@ pub struct App {
     // below a dialog that was opened from it
     pub viewer: Option<Viewer>,
     // 0 to 1, stays the same for the next video
-    pub film_volume: f32,
+    pub films_are_silent: bool,
+    // a video covers the whole screen
+    pub is_fullscreen: bool,
     pending_deletion: Option<PendingDeletion>,
     // the keys that are held down
     modifiers: Modifiers,
@@ -298,7 +300,8 @@ impl App {
             layer: None,
             emoji_picker: EmojiPicker::default(),
             viewer: None,
-            film_volume: 1.0,
+            films_are_silent: false,
+            is_fullscreen: false,
             pending_deletion: None,
             modifiers: Modifiers::default(),
             chats: Vec::new(),

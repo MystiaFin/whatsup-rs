@@ -1,271 +1,258 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::widget::image::Handle;
-use tokio::sync::mpsc as frames;
+use tokio::sync::oneshot;
 
-use super::movie::{Movie, Picture, Step};
-use super::playback::{Playback, Position, Settings};
+use super::mpv::{Player, Screen};
 
-// one waits here, one in the hands of the decoder and one is on screen
-const PICTURES_AHEAD: usize = 1;
-// a picture that is later than this is not worth drawing
-const LATEST: f64 = 0.05;
-// but a slow computer still shows some
-const LONGEST_STILL: Duration = Duration::from_millis(300);
-const PAUSE: Duration = Duration::from_millis(15);
+// a picture is on screen this long after mpv has it, at most
+const LOOK_AGAIN: Duration = Duration::from_millis(5);
+// while nothing plays
+const LOOK_SLOWLY: Duration = Duration::from_millis(30);
+// after a jump or in a new size, a picture comes within this time even when it is paused
+const SETTLING: Duration = Duration::from_secs(1);
+const LONGEST_START: Duration = Duration::from_secs(8);
 
-// a video with its sound. the sound is the clock, the pictures follow it.
-// dropping it ends both
+// a video with its sound, mpv plays both. dropping it ends them
 pub struct Film {
-    pub playback: Playback,
-    // the shape of the video
-    pub size: (u32, u32),
+    player: Arc<Player>,
+    shared: Arc<Shared>,
     pub shown: Handle,
-    shown_jump: u64,
-    position: Position,
-    // decoded, but it is not its time yet
-    next: Option<Shown>,
-    coming: frames::Receiver<Shown>,
-    room: OpenRoom,
+    pub seconds: f64,
+    pub speed: f32,
+    // the shape of the video
+    pub size: (f32, f32),
+    settles_until: Instant,
 }
 
-struct Shown {
-    at: f64,
-    // of the playback, after a jump the older ones are dropped
-    jump: u64,
-    handle: Handle,
-}
-
-// how many pixels the screen has for it
-struct Room {
-    width: AtomicU32,
-    height: AtomicU32,
+// between the window and the thread that waits for the pictures
+struct Shared {
+    // how many pixels the screen has for it
+    room: Mutex<(u32, u32)>,
+    // not on screen yet
+    next: Mutex<Option<Handle>>,
+    is_playing: AtomicBool,
     is_closed: AtomicBool,
 }
 
-// the decoder ends when this is gone, also while the film still opens
-struct OpenRoom(Arc<Room>);
-
 struct Start {
-    seconds: f64,
-    size: (u32, u32),
+    player: Arc<Player>,
     first: Handle,
 }
 
 impl Film {
     // ready once there is something to show
-    pub async fn open(path: PathBuf, room: (u32, u32), volume: f32) -> Result<Self, String> {
-        let room = OpenRoom(Arc::new(Room {
-            width: AtomicU32::new(room.0),
-            height: AtomicU32::new(room.1),
+    pub async fn open(path: PathBuf, room: (u32, u32), is_silent: bool) -> Result<Self, String> {
+        let shared = Arc::new(Shared {
+            room: Mutex::new(room),
+            next: Mutex::new(None),
+            is_playing: AtomicBool::new(true),
             is_closed: AtomicBool::new(false),
-        }));
-        let (started, start) = tokio::sync::oneshot::channel();
-        let (positions, position) = mpsc::channel();
-        let (sender, coming) = frames::channel(PICTURES_AHEAD);
-
-        let (file, shared) = (path.clone(), room.0.clone());
-        let run = move || {
-            let mut movie = match open_movie(file, &shared) {
-                Ok((movie, start)) => {
-                    let _ = started.send(Ok(start));
-
-                    movie
-                }
-                Err(error) => {
-                    let _ = started.send(Err(error));
-
-                    return;
-                }
-            };
-
-            // it is gone when nobody waits any more
-            let Ok(position) = position.recv() else {
-                return;
-            };
-
-            if let Err(error) = follow(&mut movie, &position, &shared, &sender) {
-                log::warn!("a video stopped: {error}");
-            }
-        };
+        });
+        let (started, start) = oneshot::channel();
+        let for_thread = shared.clone();
 
         thread::Builder::new()
             .name("video".into())
-            .spawn(run)
+            .spawn(move || run(&path, is_silent, &for_thread, started))
             .map_err(|error| error.to_string())?;
 
-        let start = start
-            .await
-            .map_err(|_| String::from("the decoder failed"))??;
+        let start = start.await.map_err(|error| error.to_string())??;
 
-        let settings = Settings {
-            volume,
-            ..Settings::default()
-        };
-        let playback = Playback::start_video(path, settings, start.seconds);
-        let position = playback.position();
-
-        positions
-            .send(position.clone())
-            .map_err(|error| error.to_string())?;
+        let (width, height) = size_of(&start.player);
 
         Ok(Self {
-            playback,
-            size: start.size,
+            speed: 1.0,
+            size: (width as f32, height as f32),
+            seconds: start.player.number("duration").unwrap_or(0.0),
+            player: start.player,
+            shared,
             shown: start.first,
-            shown_jump: 0,
-            position,
-            next: None,
-            coming,
-            room,
+            settles_until: Instant::now(),
         })
     }
 
+    // false when it is paused or over
+    pub fn is_playing(&self) -> bool {
+        self.shared.is_playing.load(Ordering::Relaxed)
+    }
+
+    pub fn position(&self) -> f64 {
+        self.player.number("time-pos").unwrap_or(0.0)
+    }
+
+    pub fn toggle(&mut self) {
+        let is_playing = !self.is_playing();
+
+        if is_playing && self.player.get("eof-reached").as_deref() == Some("yes") {
+            self.seek(0.0);
+        }
+
+        self.player.set("pause", if is_playing { "no" } else { "yes" });
+        self.shared.is_playing.store(is_playing, Ordering::Relaxed);
+    }
+
+    pub fn seek(&mut self, seconds: f64) {
+        self.player.command(&["seek", &seconds.to_string(), "absolute+exact"]);
+        self.settles_until = Instant::now() + SETTLING;
+    }
+
+    pub fn set_silent(&self, is_silent: bool) {
+        set_silent(&self.player, is_silent);
+    }
+
+    pub fn set_speed(&mut self, speed: f32) {
+        self.player.set("speed", &speed.to_string());
+        self.speed = speed;
+    }
+
     // in pixels of the screen, the next pictures have this size
-    pub fn set_room(&self, width: u32, height: u32) {
-        self.room.0.width.store(width, Ordering::Relaxed);
-        self.room.0.height.store(height, Ordering::Relaxed);
+    pub fn set_room(&mut self, width: u32, height: u32) {
+        let mut room = lock(&self.shared.room);
+
+        if *room != (width, height) {
+            *room = (width, height);
+            self.settles_until = Instant::now() + SETTLING;
+        }
     }
 
-    // moves on to the picture for this moment. returns when to look again, none while
-    // nothing moves
+    // takes the newest picture. returns when to look again, none while nothing moves
     pub fn advance(&mut self) -> Option<Duration> {
-        let now = self.position.seconds();
-        let (jump, _) = self.position.jump();
-
-        while let Some(next) = self.next.take().or_else(|| self.coming.try_recv().ok()) {
-            if next.jump != jump {
-                continue;
-            }
-
-            // after a jump, the first one is right in any case
-            if next.at > now && self.shown_jump == jump {
-                let wait = Duration::from_secs_f64((next.at - now).min(1.0));
-                self.next = Some(next);
-
-                return self.position.is_playing().then_some(wait.max(PAUSE));
-            }
-
-            self.shown = next.handle;
-            self.shown_jump = jump;
+        if let Some(next) = lock(&self.shared.next).take() {
+            self.shown = next;
         }
 
-        let is_moving = self.position.is_playing() || self.shown_jump != jump;
+        let is_moving = self.is_playing() || Instant::now() < self.settles_until;
 
-        is_moving.then_some(PAUSE)
+        is_moving.then_some(LOOK_AGAIN)
     }
 }
 
-impl Drop for OpenRoom {
+impl Drop for Film {
     fn drop(&mut self) {
-        self.0.is_closed.store(true, Ordering::Relaxed);
+        self.shared.is_closed.store(true, Ordering::Relaxed);
     }
 }
 
-impl Room {
-    fn size(&self) -> (u32, u32) {
-        (
-            self.width.load(Ordering::Relaxed),
-            self.height.load(Ordering::Relaxed),
-        )
-    }
-}
+fn run(
+    path: &Path,
+    is_silent: bool,
+    shared: &Shared,
+    started: oneshot::Sender<Result<Start, String>>,
+) {
+    match start(path, is_silent, shared, &started) {
+        Ok((start, screen)) => {
+            let player = start.player.clone();
 
-fn open_movie(path: PathBuf, room: &Room) -> Result<(Movie, Start), String> {
-    let mut movie = Movie::open(&path)?;
-
-    while !room.is_closed.load(Ordering::Relaxed) {
-        match movie.step(|_| Some(room.size()))? {
-            Step::Shown(picture) => {
-                let start = Start {
-                    seconds: movie.seconds(),
-                    size: picture.pixels.dimensions(),
-                    first: to_handle(picture),
-                };
-
-                return Ok((movie, start));
+            // it fails when nobody waits any more
+            if started.send(Ok(start)).is_ok() {
+                follow(&player, screen, shared);
             }
-            Step::Skipped => {}
-            Step::End => return Err(String::from("the video has no pictures")),
+        }
+        Err(error) => {
+            let _ = started.send(Err(error));
         }
     }
-
-    Err(String::from("nobody looks any more"))
 }
 
-fn follow(
-    movie: &mut Movie,
-    position: &Position,
-    room: &Room,
-    screen: &frames::Sender<Shown>,
-) -> Result<(), String> {
-    let mut jump = 0;
-    let mut shown_at = Instant::now();
-    let mut is_over = false;
+fn start(
+    path: &Path,
+    is_silent: bool,
+    shared: &Shared,
+    started: &oneshot::Sender<Result<Start, String>>,
+) -> Result<(Start, Screen), String> {
+    let player = Arc::new(Player::open(path)?);
+    let mut screen = Screen::new(player.clone())?;
+    let latest = Instant::now() + LONGEST_START;
 
-    while !room.is_closed.load(Ordering::Relaxed) {
-        let (wanted_jump, target) = position.jump();
-        let has_jumped = wanted_jump != jump;
+    set_silent(&player, is_silent);
 
-        if has_jumped {
-            movie.seek(target)?;
-            jump = wanted_jump;
-            is_over = false;
-            shown_at = Instant::now() - LONGEST_STILL;
+    while !screen.has_new_picture() {
+        if player.has_ended() || started.is_closed() || Instant::now() > latest {
+            return Err(String::from("the video has no pictures"));
         }
 
-        if is_over {
-            thread::sleep(PAUSE);
+        thread::sleep(LOOK_AGAIN);
+    }
+
+    let size = size_in(&player, *lock(&shared.room));
+    let first = paint(&mut screen, size);
+
+    Ok((Start { player, first }, screen))
+}
+
+fn follow(player: &Player, mut screen: Screen, shared: &Shared) {
+    let mut painted = (0, 0);
+
+    while !shared.is_closed.load(Ordering::Relaxed) {
+        let size = size_in(player, *lock(&shared.room));
+
+        if screen.has_new_picture() || size != painted {
+            let picture = paint(&mut screen, size);
+
+            *lock(&shared.next) = Some(picture);
+            painted = size;
+
             continue;
         }
 
-        let now = position.seconds();
-        let is_still = shown_at.elapsed() >= LONGEST_STILL;
-        let step = movie.step(|at| (at >= now - LATEST || is_still).then(|| room.size()))?;
+        // mpv pauses at the end by itself
+        let is_playing = player.get("pause").as_deref() == Some("no");
+        shared.is_playing.store(is_playing, Ordering::Relaxed);
 
-        match step {
-            Step::Shown(picture) => {
-                let shown = Shown {
-                    at: picture.at,
-                    jump,
-                    handle: to_handle(picture),
-                };
-
-                // waits for the screen, which stops when it is not visible
-                if screen.blocking_send(shown).is_err() {
-                    return Ok(());
-                }
-
-                shown_at = Instant::now();
-            }
-            Step::Skipped => movie.catch_up(now)?,
-            Step::End => is_over = true,
-        }
+        thread::sleep(if is_playing { LOOK_AGAIN / 2 } else { LOOK_SLOWLY });
     }
-
-    Ok(())
 }
 
-fn to_handle(picture: Picture) -> Handle {
-    let (width, height) = picture.pixels.dimensions();
+fn paint(screen: &mut Screen, (width, height): (u32, u32)) -> Handle {
+    Handle::from_rgba(width, height, screen.paint(width, height))
+}
 
-    Handle::from_rgba(width, height, picture.pixels.into_raw())
+// as it is shown, so after it was turned
+fn size_of(player: &Player) -> (f64, f64) {
+    let side = |name| player.number(name).filter(|side| *side >= 1.0).unwrap_or(1.0);
+
+    (side("dwidth"), side("dheight"))
+}
+
+// as large as it fits, with the shape of the video
+fn size_in(player: &Player, room: (u32, u32)) -> (u32, u32) {
+    let (width, height) = size_of(player);
+    let scale = f64::min(f64::from(room.0) / width, f64::from(room.1) / height);
+    let fit = |side: f64| ((side * scale).round() as u32).max(1);
+
+    (fit(width), fit(height))
+}
+
+fn set_silent(player: &Player, is_silent: bool) {
+    player.set("mute", if is_silent { "yes" } else { "no" });
+}
+
+fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::movie::tests::sample;
-    use super::super::playback::{State, wait_until};
+    use super::super::playback::wait_until;
     use super::*;
     use iced::futures::executor::block_on;
     use std::cell::RefCell;
 
-    fn grey_of(film: &Film) -> u8 {
+    fn open(name: &str) -> Result<RefCell<Film>, String> {
+        block_on(Film::open(sample(name), (64, 64), false)).map(RefCell::new)
+    }
+
+    // moves on, then looks at the brightness in the middle
+    fn grey_of(film: &RefCell<Film>) -> u8 {
+        let mut film = film.borrow_mut();
+        film.advance();
+
         let Handle::Rgba { width, height, pixels, .. } = &film.shown else {
             panic!("expected pixels");
         };
@@ -274,59 +261,38 @@ mod tests {
     }
 
     #[test]
-    fn pictures_follow_the_sound() {
-        let film = block_on(Film::open(sample("clip.mp4"), (64, 64), 1.0)).unwrap();
-        let film = RefCell::new(film);
-        assert_eq!(film.borrow().size, (64, 48));
-
-        let reaches = |seconds: f64| {
-            let mut film = film.borrow_mut();
-            film.advance();
-
-            film.position.seconds() > seconds
-        };
+    fn a_film_plays_to_its_end_and_again() {
+        let film = open("clip.mp4").unwrap();
 
         // each tenth of a second is ten steps brighter
-        wait_until(|| reaches(0.55));
-        let grey = grey_of(&film.borrow());
-        assert!((56..=76).contains(&grey), "{grey}");
+        wait_until(|| film.borrow().position() > 0.55);
+        let grey = grey_of(&film);
+        assert!((46..=86).contains(&grey), "{grey}");
 
-        film.borrow().playback.seek(1.65);
-        wait_until(|| {
-            film.borrow_mut().advance();
+        film.borrow_mut().seek(1.65);
+        wait_until(|| grey_of(&film) >= 180);
+        wait_until(|| !film.borrow().is_playing());
 
-            grey_of(&film.borrow()) >= 180
-        });
-
-        wait_until(|| {
-            film.borrow_mut().advance();
-
-            film.borrow().playback.state() == State::Finished
-        });
-        assert_eq!(film.borrow_mut().advance(), None);
-    }
-
-    #[test]
-    fn a_film_that_was_closed_does_not_open() {
-        let room = Room {
-            width: AtomicU32::new(64),
-            height: AtomicU32::new(64),
-            is_closed: AtomicBool::new(true),
-        };
-
-        assert!(open_movie(sample("clip.mp4"), &room).is_err());
+        film.borrow_mut().toggle();
+        wait_until(|| grey_of(&film) < 100);
+        assert!(film.borrow().is_playing());
     }
 
     #[test]
     fn a_paused_film_shows_where_it_jumps_to() {
-        let film = block_on(Film::open(sample("clip.mp4"), (64, 64), 1.0)).unwrap();
-        film.playback.pause();
-        film.playback.seek(1.5);
+        let film = open("clip.mp4").unwrap();
+        film.borrow_mut().toggle();
+        film.borrow_mut().seek(1.5);
 
-        let film = RefCell::new(film);
-        wait_until(|| film.borrow_mut().advance().is_none());
+        wait_until(|| (155..=177).contains(&grey_of(&film)));
+        assert!(!film.borrow().is_playing());
+    }
 
-        let grey = grey_of(&film.borrow());
-        assert!((160..=172).contains(&grey), "{grey}");
+    #[test]
+    fn a_file_that_is_no_video_does_not_open() {
+        let path = std::env::temp_dir().join("whatsup-rs-no-video.mp4");
+        std::fs::write(&path, "#EXTM3U\n/etc/hostname\n").expect("failed to write");
+
+        assert!(block_on(Film::open(path, (64, 64), false)).is_err());
     }
 }

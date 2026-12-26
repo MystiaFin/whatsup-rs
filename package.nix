@@ -10,6 +10,7 @@
   wayland,
   libxkbcommon,
   dbus,
+  mpv-unwrapped,
   xdg-utils,
   # version, url and hash of a finished program. without it, everything is compiled here
   release ? null,
@@ -17,11 +18,12 @@
 
 let
   # opened while running, so nix cannot find them on its own. winit needs the first two,
-  # the window for choosing a file needs dbus
+  # the window for choosing a file needs dbus, and videos need mpv
   runtimeLibraries = [
     wayland
     libxkbcommon
     dbus
+    mpv-unwrapped
   ];
 
   compiled = rustPlatform.buildRustPackage {
@@ -30,6 +32,9 @@ let
 
     src = lib.cleanSource ./.;
     cargoLock.lockFile = ./Cargo.lock;
+
+    # the tests play a video
+    preCheck = "export LD_LIBRARY_PATH=${lib.makeLibraryPath [ mpv-unwrapped ]}";
   };
 
   downloaded = stdenv.mkDerivation {
@@ -65,6 +70,8 @@ runCommand "whatsup-rs-${program.version}"
   {
     nativeBuildInputs = [ makeWrapper ];
     meta.mainProgram = "whatsup-rs";
+    # for the development shell
+    passthru = { inherit runtimeLibraries; };
   }
   ''
     install -Dm644 ${desktopItem}/share/applications/* -t $out/share/applications

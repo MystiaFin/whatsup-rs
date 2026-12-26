@@ -27,8 +27,6 @@ pub struct Movie {
     next: usize,
     // the decoder gives pictures back in the order they are shown, these are their times
     waiting: Vec<f64>,
-    // after a jump, the ones before it are only needed for decoding
-    starts_at: f64,
     // since the last picture that could be decoded
     skipped: usize,
     skipped_bytes: u64,
@@ -55,7 +53,6 @@ impl Movie {
             decoder,
             next: 0,
             waiting: Vec::new(),
-            starts_at: 0.0,
             skipped: 0,
             skipped_bytes: 0,
             last: VecDeque::new(),
@@ -68,25 +65,6 @@ impl Movie {
 
     pub fn seconds(&self) -> f64 {
         self.track.seconds()
-    }
-
-    pub fn seek(&mut self, seconds: f64) -> Result<(), String> {
-        self.decoder = start_decoder(&self.track)?;
-        self.next = self.track.start_for(seconds);
-        self.waiting.clear();
-        self.last.clear();
-        self.starts_at = seconds;
-
-        Ok(())
-    }
-
-    // jumps when the clock is already past the next picture that needs no other
-    pub fn catch_up(&mut self, seconds: f64) -> Result<(), String> {
-        if self.track.start_for(seconds) > self.next {
-            self.seek(seconds)?;
-        }
-
-        Ok(())
     }
 
     // the room is asked for each picture, none for one that nobody wants to see
@@ -126,10 +104,6 @@ impl Movie {
 
         let at = take_first(&mut self.waiting);
 
-        if at < self.starts_at {
-            return Ok(Step::Skipped);
-        }
-
         Ok(match room(at) {
             Some(room) => Step::Shown(Picture {
                 at,
@@ -144,10 +118,6 @@ impl Movie {
         if !self.waiting.is_empty() {
             for decoded in self.decoder.flush_remaining().unwrap_or_default() {
                 let at = take_first(&mut self.waiting);
-
-                if at < self.starts_at {
-                    continue;
-                }
 
                 if let Some(room) = room(at) {
                     let pixels = paint(&decoded, self.track.turn, room);
@@ -235,15 +205,6 @@ pub mod tests {
             assert!((picture.at - place as f64 * 0.1).abs() < 0.001, "{}", picture.at);
             assert!((grey - expected).abs() < 5.0, "{place}: {grey}");
         }
-    }
-
-    #[test]
-    fn a_jump_shows_what_is_there_at_that_time() {
-        let mut movie = Movie::open(&sample("clip.mp4")).unwrap();
-        movie.seek(1.45).unwrap();
-
-        let first = &read_all(&mut movie)[0];
-        assert!((first.at - 1.5).abs() < 0.001, "{}", first.at);
     }
 
     #[test]

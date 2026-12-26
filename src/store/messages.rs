@@ -251,6 +251,14 @@ pub struct MediaSource {
 const SAME_AUTHOR: &str = "(from_me = 1 OR ?3 = COALESCE(
     (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))";
 
+// a photo or video, as the viewer lists them
+pub struct Viewable {
+    pub id: String,
+    pub kind: Kind,
+    // none for a photo, and for a video that came without it
+    pub seconds: Option<u32>,
+}
+
 // the columns are those of the question in `messages`
 fn read_message(row: &Row<'_>) -> Result<Message> {
     let sender: String = row.get(1)?;
@@ -365,25 +373,29 @@ impl Store {
     }
 
     // photos and videos, the oldest first, only those that can be shown
-    pub fn viewable_ids(&self, chat: &str) -> Result<Vec<String>> {
+    pub fn viewables(&self, chat: &str) -> Result<Vec<Viewable>> {
         let connection = self.lock();
 
         let mut statement = connection.prepare_cached(
-            "SELECT id FROM messages
+            "SELECT id, kind, seconds FROM messages
              WHERE chat = ?1 AND hidden = 0 AND kind IN (?2, ?3, ?4, ?5)
                AND (image IS NOT NULL OR image_path IS NOT NULL)
              ORDER BY sent_at, rowid",
         )?;
 
-        let ids = statement.query_map(params![
-                chat,
-                Kind::Photo.to_number(),
-                Kind::Video.to_number(),
-                Kind::Gif.to_number(),
-                Kind::VideoNote.to_number()
-            ], |row| row.get(0))?;
+        let kinds = [Kind::Photo, Kind::Video, Kind::Gif, Kind::VideoNote].map(Kind::to_number);
+        let viewables = statement.query_map(
+            params![chat, kinds[0], kinds[1], kinds[2], kinds[3]],
+            |row| {
+                Ok(Viewable {
+                    id: row.get(0)?,
+                    kind: Kind::from_number(row.get(1)?),
+                    seconds: row.get(2)?,
+                })
+            },
+        )?;
 
-        ids.collect()
+        viewables.collect()
     }
 
     // what comes right after a voice message, none unless it is another one

@@ -1,6 +1,6 @@
 [package]
 name = "whatsup-rs"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.95"
 description = "Unofficial native WhatsApp client drawn with iced"
@@ -31,6 +31,8 @@ symphonia = { version = "0.6", default-features = false, features = ["aac", "mp3
 unsafe-libopus = "0.2"
 # h264 video, a c++ library that is built with the app
 openh264 = "0.9"
+# opens libmpv, which plays videos, when there is one to play
+libloading = "0.8"
 open = "5"
 # names and groups of all emojis, a table without anything else
 emojis = "0.9"
@@ -74,6 +76,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
+# the renderer would check each sum of each pixel, and paint a video at a third of its speed
+debug-assertions = false
+overflow-checks = false
 
 [profile.release]
 lto = "thin"
