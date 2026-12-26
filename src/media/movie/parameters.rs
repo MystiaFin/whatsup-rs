@@ -36,7 +36,9 @@ impl Parameters {
             // only those that were checked are used, others could ask for a huge picture
             let kind = piece.first().map(|byte| byte & 31);
 
-            if matches!(kind, None | Some(PARAMETERS_OF_SEQUENCE | PARAMETERS_OF_PICTURE)) {
+            if matches!(kind, None | Some(PARAMETERS_OF_SEQUENCE | PARAMETERS_OF_PICTURE))
+                || hides_another(piece)
+            {
                 continue;
             }
 
@@ -67,6 +69,10 @@ pub fn read(entry: &[u8]) -> Result<Parameters, String> {
             let (piece, after) = after.split_at_checked(size).ok_or(CUT_OFF)?;
             rest = after;
 
+            if hides_another(piece) {
+                return Err(String::from("a parameter hides another one"));
+            }
+
             if piece.first().is_some_and(|byte| byte & 31 == PARAMETERS_OF_SEQUENCE) {
                 check_size(piece)?;
                 has_size = true;
@@ -82,6 +88,11 @@ pub fn read(entry: &[u8]) -> Result<Parameters, String> {
     }
 
     Ok(Parameters { bytes, size_length })
+}
+
+// the decoder begins a new piece at each start code, and nobody would have checked it
+fn hides_another(piece: &[u8]) -> bool {
+    piece.windows(3).any(|bytes| bytes == [0, 0, 1])
 }
 
 // before the decoder makes room for it
@@ -225,5 +236,28 @@ impl Bits {
         let rest = self.take(zeros)?;
 
         ((1_u32 << zeros) - 1).checked_add(rest)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_piece_that_hides_another_one_is_refused() {
+        let parameters = Parameters {
+            bytes: Vec::new(),
+            size_length: 1,
+        };
+        // the second one has unchecked parameters inside
+        let sample = [2, 0x65, 9, 6, 0x65, 0, 0, 1, 0x67, 100, 1, 0x41];
+
+        let marked = parameters.mark_pieces(&sample);
+        assert_eq!(marked, [0, 0, 0, 1, 0x65, 9, 0, 0, 0, 1, 0x41]);
+
+        // the same trick before the first picture
+        let entry = [1, 100, 0, 31, 0xff, 0xe1, 0, 6, 0x68, 0, 0, 1, 0x67, 100, 0];
+        let error = read(&entry).unwrap_err();
+        assert!(error.contains("hides"), "{error}");
     }
 }
