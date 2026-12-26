@@ -2,6 +2,10 @@
 const MOST_PIXELS: u32 = 1920 * 1088;
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
+// where a sequence says how demanding it is, and the most the decoder knows, 5.2
+const LEVEL_PLACE: usize = 3;
+const HIGHEST_LEVEL: u8 = 52;
+
 const PARAMETERS_OF_SEQUENCE: u8 = 7;
 const PARAMETERS_OF_PICTURE: u8 = 8;
 
@@ -73,13 +77,15 @@ pub fn read(entry: &[u8]) -> Result<Parameters, String> {
                 return Err(String::from("a parameter hides another one"));
             }
 
+            bytes.extend(START_CODE);
+
             if piece.first().is_some_and(|byte| byte & 31 == PARAMETERS_OF_SEQUENCE) {
                 check_size(piece)?;
                 has_size = true;
+                bytes.extend(lower_level(piece));
+            } else {
+                bytes.extend(piece);
             }
-
-            bytes.extend(START_CODE);
-            bytes.extend(piece);
         }
     }
 
@@ -88,6 +94,17 @@ pub fn read(entry: &[u8]) -> Result<Parameters, String> {
     }
 
     Ok(Parameters { bytes, size_length })
+}
+
+// screen recorders claim the highest level even for a small picture. its real size was checked
+fn lower_level(piece: &[u8]) -> Vec<u8> {
+    let mut lowered = piece.to_vec();
+
+    if let Some(level) = lowered.get_mut(LEVEL_PLACE) {
+        *level = HIGHEST_LEVEL.min(*level);
+    }
+
+    lowered
 }
 
 // the decoder begins a new piece at each start code, and nobody would have checked it
@@ -259,5 +276,15 @@ mod tests {
         let entry = [1, 100, 0, 31, 0xff, 0xe1, 0, 6, 0x68, 0, 0, 1, 0x67, 100, 0];
         let error = read(&entry).unwrap_err();
         assert!(error.contains("hides"), "{error}");
+    }
+
+    #[test]
+    fn a_level_the_decoder_does_not_know_is_lowered() {
+        const LEVEL_4: u8 = 40;
+        const LEVEL_6_2: u8 = 62;
+
+        assert_eq!(lower_level(&[0x67, 100, 0, LEVEL_6_2, 9]), [0x67, 100, 0, HIGHEST_LEVEL, 9]);
+        assert_eq!(lower_level(&[0x67, 100, 0, LEVEL_4, 9]), [0x67, 100, 0, LEVEL_4, 9]);
+        assert_eq!(lower_level(&[0x67]), [0x67]);
     }
 }
