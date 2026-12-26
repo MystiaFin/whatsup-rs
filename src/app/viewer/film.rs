@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use iced::{Subscription, Task};
+use iced::{Subscription, Task, task};
 
 use super::super::{App, Message, PhotoState};
 use super::{Viewer, ViewerMessage};
@@ -15,8 +15,8 @@ const FIRST_ROOM: (u32, u32) = (1280, 720);
 
 // the video that is open in the viewer
 pub enum OpenFilm {
-    // its decoder starts
-    Opening,
+    // its decoder starts, dropping it ends that
+    Opening(#[allow(dead_code)] task::Handle),
     // only the thread that draws uses it, the lock is for iced's messages
     Ready(Arc<Mutex<Film>>),
     Failed,
@@ -115,15 +115,18 @@ impl App {
 
         self.pause_sound();
 
-        if let Some(viewer) = &mut self.viewer {
-            viewer.film = Some(OpenFilm::Opening);
-        }
-
-        Task::perform(open, move |result| {
+        let (task, handle) = Task::perform(open, move |result| {
             let film = result.map(ReadyFilm::new);
 
             Message::Viewer(ViewerMessage::Film(FilmMessage::Opened(id.clone(), film)))
         })
+        .abortable();
+
+        if let Some(viewer) = &mut self.viewer {
+            viewer.film = Some(OpenFilm::Opening(handle.abort_on_drop()));
+        }
+
+        task
     }
 
     fn finish_opening_film(

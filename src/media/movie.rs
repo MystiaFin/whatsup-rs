@@ -13,8 +13,10 @@ use openh264::decoder::{Decoder, DecoderConfig, Flush};
 use self::paint::paint;
 use self::track::{Track, Turn};
 
-// a damaged part is skipped, a file that is nothing but damaged is given up
-const MOST_DAMAGED: usize = 60;
+// a damaged part is skipped, a file that is nothing but damaged is given up. these are
+// the samples in a row that give no picture, a good file has at most 16 of them
+const MOST_SKIPPED: usize = 60;
+const MOST_SKIPPED_BYTES: u64 = 32 * 1024 * 1024;
 
 // the pictures of a video, one after the other
 pub struct Movie {
@@ -27,7 +29,9 @@ pub struct Movie {
     waiting: Vec<f64>,
     // after a jump, the ones before it are only needed for decoding
     starts_at: f64,
-    damaged: usize,
+    // since the last picture that could be decoded
+    skipped: usize,
+    skipped_bytes: u64,
     // from the end of the video
     last: VecDeque<Picture>,
 }
@@ -52,7 +56,8 @@ impl Movie {
             next: 0,
             waiting: Vec::new(),
             starts_at: 0.0,
-            damaged: 0,
+            skipped: 0,
+            skipped_bytes: 0,
             last: VecDeque::new(),
         })
     }
@@ -91,6 +96,12 @@ impl Movie {
         };
 
         self.next += 1;
+        self.skipped += 1;
+        self.skipped_bytes += u64::from(sample.size);
+
+        if self.skipped > MOST_SKIPPED || self.skipped_bytes > MOST_SKIPPED_BYTES {
+            return Err(String::from("the pictures of the video are damaged"));
+        }
 
         let bytes = sample.read(&mut self.file)?;
         let bytes = self.track.parameters.mark_pieces(&bytes);
@@ -99,13 +110,8 @@ impl Movie {
 
         let decoded = match self.decoder.decode(&bytes) {
             Ok(decoded) => decoded,
-            Err(error) => {
+            Err(_) => {
                 take_first(&mut self.waiting);
-                self.damaged += 1;
-
-                if self.damaged > MOST_DAMAGED {
-                    return Err(error.to_string());
-                }
 
                 return Ok(Step::Skipped);
             }
@@ -115,7 +121,8 @@ impl Movie {
             return Ok(Step::Skipped);
         };
 
-        self.damaged = 0;
+        self.skipped = 0;
+        self.skipped_bytes = 0;
 
         let at = take_first(&mut self.waiting);
 
@@ -267,5 +274,39 @@ pub mod tests {
 
             println!("{name}: {count} pictures of {} in {:?}", movie.track.samples.len(), started.elapsed());
         }
+    }
+
+    // tables can point at the same bytes again and again, that would take hours
+    fn steps_until_given_up(size: u32, file: Option<File>) -> usize {
+        let mut movie = Movie::open(&sample("clip.mp4")).unwrap();
+        let mut useless = movie.track.samples[0];
+        useless.size = size;
+        movie.track.samples = vec![useless; 2000];
+        movie.file = file.unwrap_or(movie.file);
+
+        for count in 0..2000 {
+            if movie.step(|_| Some((64, 64))).is_err() {
+                return count;
+            }
+        }
+
+        panic!("it never gave up");
+    }
+
+    #[test]
+    fn samples_without_a_picture_are_given_up() {
+        assert!(steps_until_given_up(0, None) <= MOST_SKIPPED);
+    }
+
+    #[test]
+    fn big_samples_without_a_picture_are_given_up_earlier() {
+        const SIZE: u32 = 8 * 1024 * 1024;
+
+        let path = std::env::temp_dir().join(format!("wa-iced-zeros-{}", std::process::id()));
+        std::fs::File::create(&path).unwrap().set_len(u64::from(SIZE) * 2).unwrap();
+        let file = File::open(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+
+        assert!(steps_until_given_up(SIZE, Some(file)) <= 4);
     }
 }

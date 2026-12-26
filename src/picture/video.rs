@@ -13,10 +13,13 @@ const LONGEST_DELAY: Duration = Duration::from_secs(2);
 const LAST_DELAY: Duration = Duration::from_millis(100);
 
 // a sharp still picture for the bubble
-pub fn first_picture(path: PathBuf, place: PhotoPlace) -> Result<ShownPhoto, String> {
+pub fn first_picture(
+    path: PathBuf,
+    place: PhotoPlace,
+    stop: &AtomicBool,
+) -> Result<ShownPhoto, String> {
     let mut movie = Movie::open(&path)?;
-    let stop = AtomicBool::new(false);
-    let (_, picture) = read(&mut movie, place, &stop)?.ok_or("the video has no pictures")?;
+    let (_, picture) = read(&mut movie, place, stop)?.ok_or("the video has no pictures")?;
 
     Ok(fill_place(picture.into(), place))
 }
@@ -133,11 +136,15 @@ mod tests {
 
     #[test]
     fn the_first_picture_fills_the_bubble() {
-        let picture = first_picture(sample("clip.mp4"), PLACE).unwrap();
+        let stop = AtomicBool::new(false);
+        let picture = first_picture(sample("clip.mp4"), PLACE, &stop).unwrap();
         assert_eq!((picture.width, picture.height), (330.0, 247.5));
         assert!(grey_of(&picture.handle) < 25);
 
-        assert!(first_picture(sample("voice.ogg"), PLACE).is_err());
+        assert!(first_picture(sample("voice.ogg"), PLACE, &stop).is_err());
+
+        stop.store(true, Ordering::Relaxed);
+        assert!(first_picture(sample("clip.mp4"), PLACE, &stop).is_err());
     }
 
     #[test]

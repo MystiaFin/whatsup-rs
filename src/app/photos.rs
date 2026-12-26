@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use iced::futures::SinkExt;
@@ -210,7 +211,7 @@ async fn show_video(
     steps: &mut Sender<PhotoMessage>,
 ) {
     let file = path.to_path_buf();
-    let decode = move || picture::first_picture(file, place);
+    let decode = move |stop: &AtomicBool| picture::first_picture(file, place, stop);
 
     match decode_apart(decode).await {
         Ok(still) => {
@@ -236,15 +237,35 @@ async fn show_video(
     }
 }
 
-// not too many at once, and a damaged file cannot take anything else down
+// a decoder has its own thread, which does not end with the task that waits for it
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+// not too many at once, and a damaged file cannot take anything else down. the flag is
+// set when nobody waits for the picture any more
 async fn decode_apart<Decoded: Send + 'static>(
-    decode: impl FnOnce() -> Result<Decoded, String> + Send + 'static,
+    decode: impl FnOnce(&AtomicBool) -> Result<Decoded, String> + Send + 'static,
 ) -> Result<Decoded, MediaProblem> {
-    let Ok(_permit) = DECODERS.acquire().await else {
+    let Ok(permit) = DECODERS.acquire().await else {
         return Err(MediaProblem::Offline);
     };
 
-    let decoded = tokio::task::spawn_blocking(decode)
+    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let inside = stop.0.clone();
+
+    let run = move || {
+        // it counts until the decoder has really ended
+        let _permit = permit;
+
+        decode(&inside)
+    };
+
+    let decoded = tokio::task::spawn_blocking(run)
         .await
         .map_err(|error| error.to_string())??;
 
@@ -284,7 +305,7 @@ async fn blur(request: &MediaRequest, place: PhotoPlace) -> Option<ShownPhoto> {
 async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto, MediaProblem> {
     let path = request.load_file().await?;
 
-    let decode = move || {
+    let decode = move |_: &AtomicBool| {
         let file = std::fs::read(path).map_err(|error| error.to_string())?;
 
         picture::decode_photo(&file, place)
@@ -359,6 +380,29 @@ mod tests {
         finish_with(&mut app, MediaProblem::Failed("broken".into()));
         let _ = app.update(Message::WhatsApp(Update::Connected));
         assert!(app.photos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_decoder_ends_when_nobody_waits_for_it() {
+        let (started, start) = tokio::sync::oneshot::channel();
+        let (ended, end) = tokio::sync::oneshot::channel();
+
+        let decode = move |stop: &AtomicBool| {
+            let _ = started.send(());
+
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::yield_now();
+            }
+
+            let _ = ended.send(());
+
+            Ok(())
+        };
+
+        let waiting = tokio::spawn(decode_apart(decode));
+        start.await.expect("it did not start");
+        waiting.abort();
+        end.await.expect("it did not end");
     }
 
     #[tokio::test]

@@ -31,7 +31,7 @@ pub struct Film {
     // decoded, but it is not its time yet
     next: Option<Shown>,
     coming: frames::Receiver<Shown>,
-    room: Arc<Room>,
+    room: OpenRoom,
 }
 
 struct Shown {
@@ -48,6 +48,9 @@ struct Room {
     is_closed: AtomicBool,
 }
 
+// the decoder ends when this is gone, also while the film still opens
+struct OpenRoom(Arc<Room>);
+
 struct Start {
     seconds: f64,
     size: (u32, u32),
@@ -57,16 +60,16 @@ struct Start {
 impl Film {
     // ready once there is something to show
     pub async fn open(path: PathBuf, room: (u32, u32), volume: f32) -> Result<Self, String> {
-        let room = Arc::new(Room {
+        let room = OpenRoom(Arc::new(Room {
             width: AtomicU32::new(room.0),
             height: AtomicU32::new(room.1),
             is_closed: AtomicBool::new(false),
-        });
+        }));
         let (started, start) = tokio::sync::oneshot::channel();
         let (positions, position) = mpsc::channel();
         let (sender, coming) = frames::channel(PICTURES_AHEAD);
 
-        let (file, shared) = (path.clone(), room.clone());
+        let (file, shared) = (path.clone(), room.0.clone());
         let run = move || {
             let mut movie = match open_movie(file, &shared) {
                 Ok((movie, start)) => {
@@ -125,8 +128,8 @@ impl Film {
 
     // in pixels of the screen, the next pictures have this size
     pub fn set_room(&self, width: u32, height: u32) {
-        self.room.width.store(width, Ordering::Relaxed);
-        self.room.height.store(height, Ordering::Relaxed);
+        self.room.0.width.store(width, Ordering::Relaxed);
+        self.room.0.height.store(height, Ordering::Relaxed);
     }
 
     // moves on to the picture for this moment. returns when to look again, none while
@@ -158,9 +161,9 @@ impl Film {
     }
 }
 
-impl Drop for Film {
+impl Drop for OpenRoom {
     fn drop(&mut self) {
-        self.room.is_closed.store(true, Ordering::Relaxed);
+        self.0.is_closed.store(true, Ordering::Relaxed);
     }
 }
 
@@ -176,7 +179,7 @@ impl Room {
 fn open_movie(path: PathBuf, room: &Room) -> Result<(Movie, Start), String> {
     let mut movie = Movie::open(&path)?;
 
-    loop {
+    while !room.is_closed.load(Ordering::Relaxed) {
         match movie.step(|_| Some(room.size()))? {
             Step::Shown(picture) => {
                 let start = Start {
@@ -191,6 +194,8 @@ fn open_movie(path: PathBuf, room: &Room) -> Result<(Movie, Start), String> {
             Step::End => return Err(String::from("the video has no pictures")),
         }
     }
+
+    Err(String::from("nobody looks any more"))
 }
 
 fn follow(
@@ -299,6 +304,17 @@ mod tests {
             film.borrow().playback.state() == State::Finished
         });
         assert_eq!(film.borrow_mut().advance(), None);
+    }
+
+    #[test]
+    fn a_film_that_was_closed_does_not_open() {
+        let room = Room {
+            width: AtomicU32::new(64),
+            height: AtomicU32::new(64),
+            is_closed: AtomicBool::new(true),
+        };
+
+        assert!(open_movie(sample("clip.mp4"), &room).is_err());
     }
 
     #[test]
