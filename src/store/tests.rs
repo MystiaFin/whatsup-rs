@@ -519,3 +519,53 @@ fn a_quote_knows_whether_it_is_mine() {
     assert!(quote.from_me);
     assert_eq!(quote.text, "text of A");
 }
+
+fn add_mine(store: &Store, chat: &str, id: &str, sent_at: i64) {
+    let mine = NewMessage {
+        from_me: true,
+        sender: ME.into(),
+        status: Status::Sent,
+        ..message(chat, id, sent_at)
+    };
+
+    store.add_message(&mine).unwrap();
+}
+
+// this happens to everything that was missed while the app was closed
+#[test]
+fn ticks_that_come_before_their_message_count() {
+    let store = open_empty();
+    let read = Seen {
+        read_at: Some(20),
+        ..Seen::default()
+    };
+
+    store.add_receipt(ANA, "A", ANA, read).unwrap();
+    store.raise_status(ANA, "A", Status::Read).unwrap();
+    add_mine(&store, ANA, "A", 10);
+    assert_eq!(read_only_message(&store, ANA).status, Status::Read);
+
+    store.set_other_members("5@g.us", 2).unwrap();
+
+    for person in [ANA, BIMA] {
+        store.add_receipt("5@g.us", "B", person, read).unwrap();
+    }
+
+    add_mine(&store, "5@g.us", "B", 10);
+    assert_eq!(read_only_message(&store, "5@g.us").status, Status::Read);
+}
+
+#[test]
+fn who_read_a_message_has_seen_the_ones_before_it() {
+    let store = open_empty();
+
+    for (id, sent_at) in [("A", 10), ("B", 20), ("C", 30)] {
+        add_mine(&store, ANA, id, sent_at);
+    }
+
+    store.raise_status(ANA, "B", Status::Read).unwrap();
+
+    let messages = store.messages(ANA, 9, None).unwrap();
+    let ticks: Vec<Status> = messages.iter().map(|message| message.status).collect();
+    assert_eq!(ticks, [Status::Read, Status::Read, Status::Sent]);
+}

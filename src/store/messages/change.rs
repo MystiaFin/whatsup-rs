@@ -4,6 +4,7 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
+use super::super::receipts::raise_private;
 use super::super::removal::{mark_deleted, remove_file};
 use super::{Kind, MediaSource, SAME_AUTHOR, Status};
 
@@ -12,13 +13,7 @@ impl Store {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
 
-        connection.execute(
-            "UPDATE messages SET status = MAX(status, ?3)
-             WHERE chat = ?1 AND id = ?2 AND from_me = 1",
-            params![chat, id, status.to_number()],
-        )?;
-
-        Ok(())
+        raise_private(&connection, &chat, id, status)
     }
 
     // a voice message was heard

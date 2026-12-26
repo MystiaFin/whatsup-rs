@@ -2,6 +2,7 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
+use super::super::receipts::apply_early_receipts;
 use super::super::removal::{forget_file_facts, forget_view_once, mark_deleted, remove_file};
 use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
 
@@ -67,6 +68,8 @@ impl Store {
 
         if added == 0 {
             complete(&connection, &chat, &sender, message)?;
+        } else if message.from_me {
+            apply_early_receipts(&connection, &chat, &message.id)?;
         }
 
         Ok(added > 0)
