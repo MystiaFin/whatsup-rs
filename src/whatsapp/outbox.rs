@@ -24,7 +24,7 @@ const MOST_TRIES: u32 = 3;
 #[derive(Debug, Clone, PartialEq)]
 pub enum SendResult {
     Sent,
-    // marked as failed, it only goes out when the user asks for it
+    // failed or deleted meanwhile, it only goes out when the user asks for it
     Refused,
     // still waiting, it goes out with the next connection
     Interrupted,
@@ -55,6 +55,16 @@ pub async fn send_unsent(
     let mut problem = String::new();
 
     for _ in 0..MOST_TRIES {
+        match store.is_waiting(&chat, &id) {
+            Ok(true) => {}
+            Ok(false) => return SendResult::Refused,
+            Err(error) => {
+                log::error!("failed to look at an unsent message: {error}");
+
+                return SendResult::Interrupted;
+            }
+        }
+
         match try_to_send(&client, &store, &chat, &id).await {
             Ok(()) => return SendResult::Sent,
             Err(Failure::Lasting(lasting)) => {

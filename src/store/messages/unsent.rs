@@ -21,25 +21,43 @@ impl Store {
         let connection = self.lock();
 
         // the index in migrate.rs is for exactly this
-        let mut statement =
-            connection.prepare_cached("SELECT DISTINCT chat FROM messages WHERE status = 1")?;
+        let mut statement = connection.prepare_cached(
+            "SELECT DISTINCT chat FROM messages WHERE status = 1 AND hidden = 0",
+        )?;
         let chats = statement.query_map([], |row| row.get(0))?;
 
         chats.collect()
     }
 
-    // the id of the one that was written first
+    // the id of the one that was written first. a hidden one was deleted by the user
     pub fn next_unsent(&self, chat: &str) -> Result<Option<String>> {
         let connection = self.lock();
         let chat = resolve_id(&connection, chat)?;
 
         connection
             .query_row(
-                "SELECT id FROM messages WHERE chat = ?1 AND status = 1 ORDER BY rowid LIMIT 1",
+                "SELECT id FROM messages
+                 WHERE chat = ?1 AND status = 1 AND hidden = 0
+                 ORDER BY rowid LIMIT 1",
                 [chat],
                 |row| row.get(0),
             )
             .optional()
+    }
+
+    // false once it was sent, failed or deleted by the user
+    pub fn is_waiting(&self, chat: &str, id: &str) -> Result<bool> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM messages
+                 WHERE chat = ?1 AND id = ?2 AND status = 1 AND hidden = 0
+             )",
+            [chat.as_str(), id],
+            |row| row.get(0),
+        )
     }
 
     pub fn finish_send(&self, chat: &str, id: &str, sent: &Sent) -> Result<()> {

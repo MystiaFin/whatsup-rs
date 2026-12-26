@@ -167,7 +167,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{ChatMessage, DraftMessage, MessageAction};
+    use crate::app::{ChatMessage, DeletionMessage, DraftMessage, MessageAction};
     use crate::store::{NewMessage, Sent, Status, Store};
     use crate::whatsapp::Update;
     use iced::widget::text_editor::{Action, Edit};
@@ -302,6 +302,27 @@ mod tests {
         let _ = app.finish_send(String::from(ANA), SendResult::Interrupted);
         assert!(app.drop_unsent(ANA, &id));
         assert!(read(&app, ANA).is_empty());
+    }
+
+    #[test]
+    fn a_message_deleted_while_it_waits_is_never_sent() {
+        let mut app = start_app(Path::new(":memory:"));
+        write(&mut app, ANA, "one");
+        write(&mut app, ANA, "two");
+
+        let first = app.take_unsent(ANA).expect("something waits");
+        let _ = app.update(Message::Delete(DeletionMessage::ForMe(vec![first.clone()])));
+        assert!(!app.store.is_waiting(ANA, &first).expect("failed to read"));
+
+        // the line broke, the second one goes on without the deleted one
+        let _ = app.finish_send(String::from(ANA), SendResult::Interrupted);
+        let second = app.take_unsent(ANA).expect("the second one waits");
+        assert_ne!(second, first);
+        confirm(&mut app, ANA, &second);
+        assert!(app.store.chats_with_unsent().expect("failed to read").is_empty());
+
+        let _ = app.update(Message::Delete(DeletionMessage::Undo));
+        assert_eq!(app.take_unsent(ANA), Some(first));
     }
 
     #[test]

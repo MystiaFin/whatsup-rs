@@ -39,7 +39,7 @@ impl App {
 
                 return self.delete_for_everyone(ids);
             }
-            DeletionMessage::Undo => self.undo_deletion(),
+            DeletionMessage::Undo => return self.undo_deletion(),
             DeletionMessage::ForMeFinished(place, result) => {
                 self.finish_deletion(place, result);
             }
@@ -102,14 +102,17 @@ impl App {
         Task::none()
     }
 
-    fn undo_deletion(&mut self) {
+    fn undo_deletion(&mut self) -> Task<Message> {
         self.toast = None;
 
         let Some(deletion) = self.pending_deletion.take() else {
-            return;
+            return Task::none();
         };
 
         self.show_again(&deletion.chat, &deletion.ids);
+
+        // it can have waited to be sent
+        self.send_next(deletion.chat)
     }
 
     fn delete_pending(&mut self) -> Task<Message> {
