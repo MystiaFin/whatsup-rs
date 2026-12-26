@@ -1,4 +1,4 @@
-use iced::widget::{Column, Space, button, column, container, row, scrollable, text};
+use iced::widget::{Column, Row, Space, button, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Font, Padding};
 
 use super::avatar::avatar;
@@ -255,31 +255,7 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         None => Space::new().width(Fill).into(),
     };
 
-    let mut second_line = row![preview]
-        .spacing(6)
-        .height(20)
-        .align_y(Center);
-
-    if chat.muted_until > chrono::Utc::now().timestamp() {
-        second_line = second_line.push(icon(Icon::Muted, 18.0, |colors| colors.secondary));
-    }
-
-    if chat.is_pinned {
-        second_line = second_line.push(icon(Icon::Pin, 18.0, |colors| colors.secondary));
-    }
-
-    if chat.mentions > 0 {
-        second_line = second_line.push(badge(String::from("@")));
-    }
-
-    if chat.unread > 0 {
-        second_line = second_line.push(unread_badge(chat.unread as usize));
-    } else if chat.is_marked_unread {
-        let dot = container(Space::new().width(UNREAD_DOT).height(UNREAD_DOT));
-
-        second_line = second_line.push(dot.style(style::badge));
-    }
-
+    let second_line = row![preview, badges(chat)].spacing(6).height(20).align_y(Center);
     let lines = column![first_line, second_line].spacing(3);
     let content = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), lines]
         .spacing(16)
@@ -287,22 +263,52 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
 
     let line = list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())));
 
-    with_menu(line, &chat.id)
+    with_menu(line, chat)
+}
+
+// at the end of the second line
+fn badges<'a>(chat: &Chat) -> Row<'a, Message> {
+    let mut badges = Row::new().spacing(6).height(20).align_y(Center);
+
+    if chat.muted_until > chrono::Utc::now().timestamp() {
+        badges = badges.push(icon(Icon::Muted, 18.0, |colors| colors.secondary));
+    }
+
+    if chat.is_pinned {
+        badges = badges.push(icon(Icon::Pin, 18.0, |colors| colors.secondary));
+    }
+
+    if chat.mentions > 0 {
+        badges = badges.push(badge(String::from("@")));
+    }
+
+    if chat.unread > 0 {
+        badges = badges.push(unread_badge(chat.unread as usize));
+    } else if chat.is_marked_unread {
+        let dot = container(Space::new().width(UNREAD_DOT).height(UNREAD_DOT));
+
+        badges = badges.push(dot.style(style::badge));
+    }
+
+    badges
 }
 
 // a right click opens the menu of a chat, so does the arrow in its corner
-fn with_menu<'a>(line: Element<'a, Message>, id: &str) -> Element<'a, Message> {
-    let menu = Menu::Chat(String::from(id));
+fn with_menu<'a>(line: Element<'a, Message>, chat: &Chat) -> Element<'a, Message> {
+    let menu = Menu::Chat(chat.id.clone());
 
-    let arrow = container(icon(Icon::Down, 20.0, |colors| colors.secondary))
-        .padding([0, 4])
+    let arrow = container(icon(Icon::Down, 20.0, |colors| colors.secondary)).padding([0, 4]);
+    let arrow = over(arrow, on_press(open_menu(menu.clone())));
+    // the badges make room for the arrow, so they are drawn again further left
+    let corner = container(row![badges(chat), arrow].spacing(2))
+        .padding(Padding::ZERO.left(4))
         .style(style::row_corner);
-    let arrow = container(over(arrow, on_press(open_menu(menu.clone()))))
+    let corner = container(corner)
         .align_right(Fill)
         .align_bottom(Fill)
         .padding(Padding::ZERO.right(8).bottom(13));
 
-    over(over(line, on_row_hover(arrow)), on_right_press(open_menu(menu))).into()
+    over(over(line, on_row_hover(corner)), on_right_press(open_menu(menu))).into()
 }
 
 pub fn list_row<'a>(
