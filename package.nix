@@ -26,7 +26,7 @@ let
 
   compiled = rustPlatform.buildRustPackage {
     pname = "whatsup-rs-program";
-    version = "0.1.0";
+    inherit ((lib.importTOML ./Cargo.toml).package) version;
 
     src = lib.cleanSource ./.;
     cargoLock.lockFile = ./Cargo.lock;

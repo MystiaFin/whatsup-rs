@@ -13,8 +13,9 @@ jobs:
   build:
     strategy:
       matrix:
-        # windows-latest comes back once the app builds there
-        os: [ubuntu-latest]
+        # the program needs a glibc at least as new as the one here, a newer ubuntu shuts out
+        # stable distributions. windows-latest comes back once the app builds there
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -35,6 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          key: ${{ matrix.os }}
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: mkdir out
