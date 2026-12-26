@@ -1,12 +1,13 @@
 use iced::Task;
 use iced::widget::operation;
 
-use super::{App, CHAT_SEARCH, Message, Search};
+use super::{App, CHAT_SEARCH, Info, Message, Search};
 use crate::store::Receiver;
 
 // what stands to the right of the open chat
 pub enum Panel {
     Search(Search),
+    Info(Info),
     // who got one of my messages
     MessageInfo {
         id: String,
@@ -29,8 +30,12 @@ impl App {
             return Ok(());
         };
 
-        if let Panel::MessageInfo { id, receivers } = panel {
-            *receivers = self.store.receivers(&chat.id, id)?;
+        match panel {
+            Panel::Search(_) => {}
+            Panel::Info(info) => info.name = self.store.chat_name(&info.id)?,
+            Panel::MessageInfo { id, receivers } => {
+                *receivers = self.store.receivers(&chat.id, id)?;
+            }
         }
 
         Ok(())

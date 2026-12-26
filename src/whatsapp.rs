@@ -1,5 +1,6 @@
 mod account;
 mod avatar;
+mod chat_change;
 mod content;
 mod download;
 mod events;
@@ -9,22 +10,23 @@ mod history;
 mod media;
 mod message;
 mod outbox;
+mod people;
 mod read_marks;
 mod session;
 mod timer;
 mod write;
 
-pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar};
+pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar};
+pub use chat_change::ChatChange;
 pub use content::{notice, preview, quote_text};
 pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
-#[cfg(test)]
-pub use group::Member;
-pub use group::{Group, load_group};
+pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
 pub use media::prepare_image;
 pub use message::{MessageChange, PinDuration};
 pub use outbox::{SendResult, send_unsent};
+pub use people::{load_about, load_blocked, set_blocked};
 pub use read_marks::mark_read;
 pub use session::run;
 pub use write::{MessagePlace, PhotoToSend, TextToSend, write_photo, write_text};

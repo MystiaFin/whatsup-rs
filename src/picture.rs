@@ -26,6 +26,8 @@ use source::Source;
 const LONGEST_SIDE: u32 = 2048;
 const STICKER_SIDE: u32 = 256;
 const AVATAR_SIDE: u32 = 96;
+// 200 on a screen that shows twice as many pixels
+const LARGE_AVATAR_SIDE: u32 = 400;
 
 const SHORTEST_DELAY: Duration = Duration::from_millis(20);
 
@@ -79,11 +81,19 @@ fn open(file: Arc<[u8]>, stop: Arc<AtomicBool>) -> Result<Frames, String> {
 
 /// A small circle from the middle.
 pub fn decode_avatar(bytes: &[u8]) -> Result<Handle, String> {
+    decode_circle(bytes, AVATAR_SIDE)
+}
+
+pub fn decode_large_avatar(bytes: &[u8]) -> Result<Handle, String> {
+    decode_circle(bytes, LARGE_AVATAR_SIDE)
+}
+
+fn decode_circle(bytes: &[u8], side: u32) -> Result<Handle, String> {
     let picture = decode_still(bytes, LONGEST_SIDE)?;
-    let filled = fill(&picture, AVATAR_SIDE, AVATAR_SIDE);
+    let filled = fill(&picture, side, side);
     let mut circle = filled.into_rgba8();
 
-    round_corners(&mut circle, AVATAR_SIDE as f32 / 2.0);
+    round_corners(&mut circle, side as f32 / 2.0);
 
     Ok(to_handle(circle))
 }

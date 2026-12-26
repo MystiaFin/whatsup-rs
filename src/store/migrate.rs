@@ -130,7 +130,12 @@ ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX hidden_messages ON messages (chat) WHERE hidden = 1;
 ";
 
-const NEWEST: i64 = 4;
+const VERSION_5: &str = "
+-- i am no longer in this group
+ALTER TABLE chats ADD COLUMN has_left INTEGER NOT NULL DEFAULT 0;
+";
+
+const NEWEST: i64 = 5;
 
 /// Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -155,7 +160,11 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(VERSION_3)?;
     }
 
-    transaction.execute_batch(VERSION_4)?;
+    if version < 4 {
+        transaction.execute_batch(VERSION_4)?;
+    }
+
+    transaction.execute_batch(VERSION_5)?;
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()

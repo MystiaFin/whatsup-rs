@@ -6,6 +6,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader, Rgb, RgbImage};
 
 const LONGEST_SIDE: u32 = 2048;
 const THUMBNAIL_SIDE: u32 = 72;
+const AVATAR_SIDE: u32 = 640;
 const JPEG_QUALITY: u8 = 85;
 
 /// A picture ready to upload.
@@ -39,6 +40,14 @@ pub fn prepare_image(path: PathBuf) -> Result<PreparedImage, String> {
         width: picture.width(),
         height: picture.height(),
     })
+}
+
+// whatsapp wants a square
+pub fn prepare_avatar(path: PathBuf) -> Result<Vec<u8>, String> {
+    let picture = load_upright(path).map_err(|error| error.to_string())?;
+    let square = picture.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, image::imageops::FilterType::Lanczos3);
+
+    encode_jpeg(&square).map_err(|error| error.to_string())
 }
 
 fn load_upright(path: PathBuf) -> image::ImageResult<DynamicImage> {

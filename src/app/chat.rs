@@ -207,6 +207,13 @@ impl App {
         true
     }
 
+    pub(super) fn close_chat(&mut self) {
+        self.open_chat = None;
+        self.panel = None;
+        self.stickers.clear();
+        self.photos.clear();
+    }
+
     pub(super) fn mark_open_chat_read(&self) -> Task<Message> {
         let Some(chat) = &self.open_chat else {
             return Task::none();

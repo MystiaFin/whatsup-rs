@@ -84,6 +84,15 @@ pub fn load_groups(client: Arc<Client>, store: Arc<Store>, mut updates: Sender<U
             }
         }
 
+        let current_ids: Vec<String> = groups
+            .iter()
+            .map(|group| group.id.to_non_ad_string())
+            .collect();
+
+        if let Err(error) = store.set_current_groups(&current_ids) {
+            log::error!("failed to save which groups i am in: {error}");
+        }
+
         drop(saving);
 
         let _ = updates.send(Update::ChatsChanged).await;

@@ -20,20 +20,24 @@ macro_rules! outline {
 pub enum Icon {
     Archive,
     Back,
+    Bell,
     Blocked,
     Bubble,
     Chats,
+    Clear,
     Clip,
     Clock,
     Close,
     Copy,
     Delete,
+    Dots,
     Down,
     Edit,
     Failed,
     Forward,
     Group,
     Info,
+    Leave,
     Moon,
     Muted,
     Next,
@@ -41,6 +45,7 @@ pub enum Icon {
     Pin,
     PinLine,
     Previous,
+    Read,
     Reply,
     Report,
     Save,
@@ -57,6 +62,7 @@ pub enum Icon {
     Tick,
     Ticks,
     Unpin,
+    Unread,
     Unstar,
 }
 
@@ -148,6 +154,30 @@ impl Icon {
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='4'/>
                  <path d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4'/>"
+            ),
+            Icon::Bell => outline!(
+                "0 0 24 24",
+                "<path d='M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4'/>"
+            ),
+            Icon::Clear => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/><path d='M8 12h8'/>"
+            ),
+            Icon::Dots => outline!(
+                "0 0 24 24",
+                "<path stroke-width='3' d='M12 5.500v.01M12 12v.01M12 18.500v.01'/>"
+            ),
+            Icon::Leave => outline!(
+                "0 0 24 24",
+                "<path d='M13.500 4.500H6.500a1.500 1.500 0 0 0-1.500 1.500v12a1.500 1.500 0 0 0 1.500 1.500h7M10 12h10M16.500 8.500L20 12l-3.500 3.500'/>"
+            ),
+            Icon::Read => outline!(
+                "0 0 24 24",
+                "<path d='M5 5h14a1.5 1.5 0 0 1 1.5 1.500v9a1.5 1.5 0 0 1-1.5 1.500H9.500L5.5 20.500V17H5a1.5 1.5 0 0 1-1.5-1.500v-9A1.5 1.5 0 0 1 5 5zM8.500 11l2.500 2.500 4.500-4.500'/>"
+            ),
+            Icon::Unread => outline!(
+                "0 0 24 24",
+                "<path d='M14 5H5a1.5 1.5 0 0 0-1.5 1.500v9A1.5 1.5 0 0 0 5 17h.500v3.500L9.500 17H19a1.5 1.5 0 0 0 1.5-1.500V11'/><circle cx='19' cy='6' r='2.500' fill='#000'/>"
             ),
             Icon::Bubble => outline!(
                 "0 0 24 24",

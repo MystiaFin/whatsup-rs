@@ -1,7 +1,7 @@
 use iced::Element;
 
 use super::dialog::{self, Choice};
-use super::{forward, message_menu, popup};
+use super::{chat_menu, forward, message_menu, popup};
 use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageAction};
 
 // none when the message it belongs to is gone
@@ -16,6 +16,15 @@ fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<Element<'a, Message>
     let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
 
     let content = match menu {
+        Menu::Chats => chat_menu::all_chats(),
+        Menu::Chat(id) => chat_menu::row(app, id)?,
+        Menu::OpenChat(id) => chat_menu::open_chat(app, id),
+        Menu::MuteTime(id) => chat_menu::mute_times(id),
+        Menu::Member(id) => {
+            let group = app.open_chat.as_ref()?.group.as_ref()?;
+
+            chat_menu::member(app.member(id)?, group.i_am_admin)
+        }
         Menu::Message(id) => message_menu::view(app.message(id)?, is_group),
         Menu::React(id) => message_menu::emoji_bar(app.message(id)?),
         Menu::PinTime(id) => message_menu::pin_times(id),
@@ -30,6 +39,9 @@ fn dialog_content<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> 
     match dialog {
         Dialog::Delete(ids) => delete_question(app, ids),
         Dialog::ReportMessage(id) => report_question(id),
+        Dialog::Chat { id, action } => chat_menu::chat_question(app, id, *action),
+        Dialog::RemoveMember(member) => chat_menu::remove_question(member),
+        Dialog::LogOut => chat_menu::log_out_question(),
         Dialog::Forward(forward) => forward::view(app, forward),
     }
 }

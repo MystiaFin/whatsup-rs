@@ -67,7 +67,7 @@ pub fn entries<'a>(entries: Vec<Entry>) -> Column<'a, Message> {
     column(entries.into_iter().map(entry_row)).width(width)
 }
 
-fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
+pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
     let (icon_color, label_color): (Pick, Pick) = if entry.is_dangerous {
         (|colors| colors.danger, |colors| colors.danger)
     } else {

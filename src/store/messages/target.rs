@@ -1,6 +1,7 @@
 use rusqlite::{OptionalExtension, Result};
 
 use super::super::Store;
+use super::super::contacts::resolve_id;
 use super::{Kind, Media, Status};
 
 // what it takes to point whatsapp at a message
@@ -65,6 +66,44 @@ impl Store {
                 },
             )
             .optional()
+    }
+}
+
+impl Store {
+    // the newest message that whatsapp knows, none in an empty chat
+    pub fn newest_known(&self, chat: &str) -> Result<Option<Target>> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection
+            .query_row(
+                "SELECT id, address, sender, from_me, sent_at FROM messages
+                 WHERE chat = ?1 AND status >= ?2
+                 ORDER BY sent_at DESC, rowid DESC LIMIT 1",
+                rusqlite::params![chat, Status::Sent.to_number()],
+                |row| {
+                    Ok(Target {
+                        id: row.get(0)?,
+                        address: row.get(1)?,
+                        sender: row.get(2)?,
+                        from_me: row.get(3)?,
+                        sent_at: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    // unix seconds, 0 for an empty chat. also counts what was not sent yet
+    pub fn newest_at(&self, chat: &str) -> Result<i64> {
+        let connection = self.lock();
+        let chat = resolve_id(&connection, chat)?;
+
+        connection.query_row(
+            "SELECT COALESCE(MAX(sent_at), 0) FROM messages WHERE chat = ?1",
+            [chat],
+            |row| row.get(0),
+        )
     }
 }
 

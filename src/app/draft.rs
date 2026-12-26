@@ -82,7 +82,11 @@ impl App {
             DraftMessage::Send => return self.send_draft(),
             DraftMessage::PickImage => {
                 if let Some(chat) = &self.open_chat {
-                    return file_window::pick_image(chat.id.clone());
+                    let chat = chat.id.clone();
+
+                    return file_window::pick_image(move |path| {
+                        Message::Draft(DraftMessage::ImagePicked { chat, path })
+                    });
                 }
             }
             DraftMessage::ImagePicked { chat, path } => return self.write_picture(chat, path),

@@ -1,6 +1,8 @@
 mod appearance;
 mod avatars;
+mod blocking;
 mod chat;
+mod chat_menu;
 mod deletion;
 mod draft;
 mod expiry;
@@ -11,6 +13,7 @@ mod focus;
 mod forward;
 mod group;
 mod history;
+mod info;
 mod layers;
 mod links;
 mod message_menu;
@@ -27,12 +30,18 @@ mod window_events;
 
 pub use appearance::AppearanceMessage;
 pub use avatars::{Avatar, AvatarMessage};
+pub use blocking::BlockingMessage;
 pub use chat::{ChatMessage, OpenChat, ScrollPlace};
+pub use chat_menu::{
+    ChatAction, MUTE_TIMES, block_action, last_actions, mute_action, open_chat_actions, row_actions,
+};
 pub use deletion::DeletionMessage;
 pub use draft::{Draft, DraftMessage, Purpose};
 pub use filter::Filter;
 pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
+pub use group::GroupAction;
 pub use history::OlderMessages;
+pub use info::{INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH};
 pub use layers::{Dialog, Layer, Menu, open_menu};
 #[cfg(test)]
 pub use message_menu::tests::message as made_up_message;
@@ -114,6 +123,8 @@ pub struct App {
     /// asked for while offline
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
+    // by contact id, none until whatsapp told
+    blocked: Option<HashSet<String>>,
     outbox: Outbox,
     history_requests: HistoryRequests,
     // none once the chats are there
@@ -142,6 +153,17 @@ pub enum Message {
     HistoryIsQuiet(u64),
     RemoveExpired,
     GroupLoaded(String, Result<Group, String>),
+    GroupChanged(String, Result<(), String>),
+
+    // the id of a chat
+    ActOnChat(String, ChatAction),
+    ActOnGroup(GroupAction),
+    MarkAllRead,
+    // the chat with someone from a group
+    OpenPerson(String),
+    AskLogOut,
+    Info(InfoMessage),
+    Blocking(BlockingMessage),
 
     // the id of a message in the open chat
     Act(String, MessageAction),
@@ -200,6 +222,7 @@ impl App {
             avatars: HashMap::new(),
             waiting_avatars: HashSet::new(),
             own_id: None,
+            blocked: None,
             outbox: Outbox::default(),
             history_requests: HistoryRequests::default(),
             first_load: None,
@@ -262,6 +285,15 @@ impl App {
             Message::HistoryIsQuiet(step) => return self.finish_first_load(step),
             Message::RemoveExpired => self.remove_expired(),
             Message::GroupLoaded(id, result) => self.finish_group_load(&id, result),
+            Message::GroupChanged(id, result) => return self.finish_group_change(&id, result),
+
+            Message::ActOnChat(id, action) => return self.act_on_chat(id, action),
+            Message::ActOnGroup(action) => return self.act_on_group(action),
+            Message::OpenPerson(id) => return self.open_person(id),
+            Message::MarkAllRead => return self.mark_all_read(),
+            Message::AskLogOut => self.layer = Some(Layer::Dialog(Dialog::LogOut)),
+            Message::Info(message) => return self.update_info(message),
+            Message::Blocking(message) => self.update_blocking(message),
 
             Message::Act(id, action) => return self.act_on_message(id, action),
             Message::Select(message) => return self.update_selection(message),

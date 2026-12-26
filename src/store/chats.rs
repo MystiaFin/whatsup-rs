@@ -21,6 +21,8 @@ pub struct Chat {
     pub is_marked_unread: bool,
     // unread messages that name me or answer me
     pub mentions: u32,
+    // a group that i am no longer in
+    pub has_left: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -69,7 +71,7 @@ impl Store {
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
                     COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,
                     COALESCE(c.archived, 0), COALESCE(c.marked_unread, 0),
-                    COALESCE(c.mentions, 0)
+                    COALESCE(c.mentions, 0), COALESCE(c.has_left, 0)
              FROM (SELECT chat FROM messages
                    UNION SELECT id FROM chats WHERE emptied_at > 0) known
              LEFT JOIN messages m ON m.rowid = (
@@ -109,6 +111,7 @@ impl Store {
                 is_archived: row.get(15)?,
                 is_marked_unread: row.get(16)?,
                 mentions: row.get(17)?,
+                has_left: row.get(18)?,
             })
         })?;
 
@@ -185,6 +188,24 @@ impl Store {
 
     pub fn set_marked_unread(&self, id: &str, is_marked: bool) -> Result<()> {
         self.set_chat_value(id, "marked_unread", is_marked.into())
+    }
+
+    pub fn set_left(&self, id: &str, has_left: bool) -> Result<()> {
+        self.set_chat_value(id, "has_left", has_left.into())
+    }
+
+    // every group that is not among these was left
+    pub fn set_current_groups(&self, ids: &[String]) -> Result<()> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+
+        transaction.execute("UPDATE chats SET has_left = 1 WHERE id LIKE '%@g.us'", [])?;
+
+        for id in ids {
+            transaction.execute("UPDATE chats SET has_left = 0 WHERE id = ?1", [id])?;
+        }
+
+        transaction.commit()
     }
 
     pub fn set_mentions(&self, id: &str, mentions: u32) -> Result<()> {

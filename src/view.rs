@@ -1,6 +1,7 @@
 mod animation;
 mod avatar;
 mod bubble;
+mod chat_menu;
 mod click;
 mod conversation;
 mod dialog;
@@ -10,6 +11,7 @@ mod events;
 mod forward;
 mod hover;
 mod icon;
+mod info;
 mod layer;
 mod list_item;
 mod login;
@@ -88,6 +90,7 @@ fn chats(app: &App) -> Element<'_, Message> {
 
     let panel = container(match panel {
         Panel::Search(search) => search::panel(chat, search),
+        Panel::Info(info) => info::panel(app, info),
         Panel::MessageInfo { receivers, .. } => {
             message_info::panel(app, receivers, chat.is_group)
         }

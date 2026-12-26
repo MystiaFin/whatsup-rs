@@ -19,7 +19,7 @@ use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
 use super::{photo, sticker, time};
-use crate::app::{App, Message, OpenChat, SearchMessage, split_links};
+use crate::app::{App, InfoMessage, Message, OpenChat, SearchMessage, split_links};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
 
@@ -106,7 +106,7 @@ pub fn view<'a>(
     let margin: Element<'_, Message> = if names_sender {
         let picture = avatar(app, &message.sender, &message.sender_name, SENDER_AVATAR);
 
-        container(picture)
+        container(sender_button(message, picture))
             .width(SIDE_MARGIN)
             .padding(padding::left(12))
             .into()
@@ -194,10 +194,23 @@ fn framed<'a>(
 }
 
 fn sender_name(message: &store::Message) -> Element<'_, Message> {
-    ellipsis(message.sender_name.as_str(), 12.8, |colors| colors.text)
+    let name = ellipsis(message.sender_name.as_str(), 12.8, |colors| colors.text)
         .font(style::MEDIUM)
         .style(style::person_name(&message.sender_name))
-        .shrink()
+        .shrink();
+
+    sender_button(message, name)
+}
+
+// leads to the page about who wrote it
+fn sender_button<'a>(
+    message: &store::Message,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    button(content)
+        .padding(0)
+        .style(style::bare_button)
+        .on_press(Message::Info(InfoMessage::Open(message.sender.clone())))
         .into()
 }
 

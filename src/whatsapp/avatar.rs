@@ -158,13 +158,8 @@ async fn look_up(
         .and_then(|saved| saved.picture_id.as_deref());
 
     let jid: Jid = id.parse().map_err(|_| format!("{id} is not an address"))?;
-    let target = if jid.is_group() {
-        ProfilePictureTarget::Group(&jid)
-    } else {
-        ProfilePictureTarget::Contact(&jid)
-    };
-    let request =
-        ProfilePictureRequest::new(target, ProfilePictureType::Preview).existing_id(known_id);
+    let request = ProfilePictureRequest::new(target_of(&jid), ProfilePictureType::Preview)
+        .existing_id(known_id);
 
     let answer = match client.pictures().lookup(request).await {
         Ok(answer) => answer,
@@ -225,6 +220,44 @@ async fn look_up(
             Ok(FetchedAvatar::Missing)
         }
         _ => Err("whatsapp gave no usable answer".into()),
+    }
+}
+
+// for the page about someone, only kept while that is open
+pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option<Handle>, String> {
+    let _permit = LOOKUPS.acquire().await.map_err(|error| error.to_string())?;
+
+    wait_while_blocked().await;
+
+    let jid: Jid = id.parse().map_err(|_| format!("{id} is not an address"))?;
+    let request = ProfilePictureRequest::new(target_of(&jid), ProfilePictureType::Full);
+
+    let answer = match client.pictures().lookup(request).await {
+        Ok(answer) => answer,
+        Err(error) => {
+            block_when_too_many(&error).await;
+
+            return Err(error.to_string());
+        }
+    };
+
+    let ProfilePictureLookup::Found(found) = answer else {
+        return Ok(None);
+    };
+
+    let bytes = download(&client, found.url).await?;
+
+    tokio::task::spawn_blocking(move || picture::decode_large_avatar(&bytes))
+        .await
+        .map_err(|error| error.to_string())?
+        .map(Some)
+}
+
+fn target_of(jid: &Jid) -> ProfilePictureTarget<'_> {
+    if jid.is_group() {
+        ProfilePictureTarget::Group(jid)
+    } else {
+        ProfilePictureTarget::Contact(jid)
     }
 }
 

@@ -18,7 +18,7 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, AppearanceMessage, Avatar, ChatMessage, Connection, Dialog, DraftMessage, Filter,
+    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter,
     ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
     ScrollToMessage, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom,
 };
@@ -162,6 +162,7 @@ impl Preview {
     fn save_message_layers(&mut self, name: &str) {
         let members = ["Ana Example", "~Bima", "Citra Sample"].map(|name| Member {
             id: "1@s.whatsapp.net".into(),
+            address: "1@lid".into(),
             name: name.into(),
             is_admin: true,
             is_me: false,
@@ -169,6 +170,10 @@ impl Preview {
         let group = Group {
             members: members.into(),
             i_am_admin: true,
+            i_can_edit: true,
+            description: Some("Where we go next, and who brings the ropes".into()),
+            created_by: "Ana Example".into(),
+            created_at: Some(1_700_000_000),
         };
         self.send(Message::GroupLoaded("100@g.us".into(), Ok(group)));
 
@@ -181,6 +186,22 @@ impl Preview {
         self.save(&format!("{name}-emojis"), WIDE);
         self.act("g06", MessageAction::ShowReactors(at));
         self.save(&format!("{name}-reactors"), WIDE);
+
+        let info = |id: &str| Message::Info(InfoMessage::Open(id.into()));
+        self.send(info("100@g.us"));
+        self.save(&format!("{name}-group-info"), WIDE);
+        self.send(Message::OpenMenu(Menu::Member("1@s.whatsapp.net".into()), Point::new(1250.0, 500.0)));
+        self.save(&format!("{name}-member-menu"), WIDE);
+        self.send(info("1@s.whatsapp.net"));
+        self.save(&format!("{name}-contact-info"), WIDE);
+        self.send(Message::HidePanel);
+        self.send(Message::OpenMenu(Menu::Chat("1@s.whatsapp.net".into()), Point::new(300.0, 300.0)));
+        self.save(&format!("{name}-chat-menu"), WIDE);
+        self.send(Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::new(1450.0, 50.0)));
+        self.save(&format!("{name}-open-chat-menu"), WIDE);
+        self.send(Message::ActOnChat("100@g.us".into(), ChatAction::LeaveGroup));
+        self.save(&format!("{name}-leave"), WIDE);
+        self.send(Message::Escape);
 
         self.act("g11", MessageAction::Delete);
         self.save(&format!("{name}-delete"), WIDE);
@@ -375,6 +396,8 @@ fn messages_can_change_their_shape() {
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),
         Message::Draft(DraftMessage::Stop),
+        Message::Info(InfoMessage::Open("100@g.us".into())),
+        Message::Info(InfoMessage::Open("1@s.whatsapp.net".into())),
         Message::Act("g10".into(), MessageAction::Info),
         Message::HidePanel,
         Message::Viewer(ViewerMessage::Open("photo".into())),

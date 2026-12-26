@@ -1,14 +1,19 @@
 use iced::widget::{Column, Space, button, column, container, row, scrollable, text};
-use iced::{Center, Element, Fill, Font};
+use iced::{Center, Element, Fill, Font, Padding};
 
 use super::avatar::avatar;
 use super::bubble::ticks;
+use super::click::{on_press, on_right_press};
 use super::ellipsis::ellipsis;
+use super::hover::on_row_hover;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
+use super::over::over;
 use super::scroll_area::scroll_area;
 use super::{search, style, time};
-use crate::app::{App, ChatMessage, Connection, Filter, Message, SEARCH, SearchMessage};
+use crate::app::{
+    App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu,
+};
 use crate::store::{Chat, Kind, LastMessage};
 use crate::whatsapp;
 
@@ -65,9 +70,12 @@ fn header(app: &App) -> Element<'_, Message> {
         .size(13)
         .style(style::ink(|colors| colors.secondary));
 
-    container(row![title, state].align_y(Center))
+    let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text)).padding(8);
+    let menu = over(menu, on_press(open_menu(Menu::Chats)));
+
+    container(row![title, state, menu].align_y(Center))
         .height(HEADER_HEIGHT)
-        .padding([0, 20])
+        .padding(Padding::ZERO.left(20).right(12))
         .align_y(Center)
         .into()
 }
@@ -277,7 +285,24 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
         .spacing(16)
         .align_y(Center);
 
-    list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())))
+    let line = list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())));
+
+    with_menu(line, &chat.id)
+}
+
+// a right click opens the menu of a chat, so does the arrow in its corner
+fn with_menu<'a>(line: Element<'a, Message>, id: &str) -> Element<'a, Message> {
+    let menu = Menu::Chat(String::from(id));
+
+    let arrow = container(icon(Icon::Down, 20.0, |colors| colors.secondary))
+        .padding([0, 4])
+        .style(style::row_corner);
+    let arrow = container(over(arrow, on_press(open_menu(menu.clone()))))
+        .align_right(Fill)
+        .align_bottom(Fill)
+        .padding(Padding::ZERO.right(8).bottom(13));
+
+    over(over(line, on_row_hover(arrow)), on_right_press(open_menu(menu))).into()
 }
 
 pub fn list_row<'a>(

@@ -1,7 +1,8 @@
 use iced::{Point, Task};
 
-use super::{App, Filter, ForwardDialog, Message, Search};
+use super::{App, ChatAction, Filter, ForwardDialog, Message, Search};
 use crate::store::Reactor;
+use crate::whatsapp::Member;
 
 // lies over the window, one at a time
 #[derive(Debug, Clone)]
@@ -10,9 +11,18 @@ pub enum Layer {
     Dialog(Dialog),
 }
 
-// the text is the id of a message in the open chat
+// where nothing else is said, the text is the id of a message in the open chat
 #[derive(Debug, Clone, PartialEq)]
 pub enum Menu {
+    // for all chats, above the list
+    Chats,
+    // the id of a chat in the list
+    Chat(String),
+    // above the chat with this id
+    OpenChat(String),
+    MuteTime(String),
+    // the id of someone in the open group
+    Member(String),
     Message(String),
     // only the emojis
     React(String),
@@ -32,6 +42,10 @@ pub enum Dialog {
     Delete(Vec<String>),
     ReportMessage(String),
     Forward(ForwardDialog),
+    // a chat, and what happens to it after a yes
+    Chat { id: String, action: ChatAction },
+    RemoveMember(Member),
+    LogOut,
 }
 
 impl App {
@@ -49,15 +63,18 @@ impl App {
             return Task::none();
         }
 
-        if self.stop_selecting() || self.stop_answering() || self.panel.take().is_some() {
+        if self.stop_selecting() || self.stop_answering() || self.stop_editing_info() {
+            return Task::none();
+        }
+
+        if self.panel.take().is_some() {
             return Task::none();
         }
 
         if !self.search.text.is_empty() {
             self.search = Search::default();
-        } else if self.open_chat.take().is_some() {
-            self.stickers.clear();
-            self.photos.clear();
+        } else if self.open_chat.is_some() {
+            self.close_chat();
         } else {
             self.filter = Filter::All;
         }

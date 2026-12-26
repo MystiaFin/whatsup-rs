@@ -55,6 +55,7 @@ mod tests {
             is_archived: false,
             is_marked_unread: false,
             mentions: 0,
+            has_left: false,
         }
     }
 

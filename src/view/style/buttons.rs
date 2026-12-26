@@ -1,5 +1,5 @@
 use iced::border;
-use iced::widget::button;
+use iced::widget::{button, container};
 use iced::{Background, Color, Shadow, Theme, Vector};
 
 use super::{PHOTO_TEXT, ROUND, colors};
@@ -34,6 +34,13 @@ pub fn chat_row(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Sty
             ..button::Style::default()
         }
     }
+}
+
+// lies in the corner of a row that is hovered, and hides what is below
+pub fn row_corner(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).row_hover)
+        .border(border::rounded(8))
 }
 
 pub fn chip(is_active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {

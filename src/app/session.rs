@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use iced::Task;
 use iced::widget::qr_code;
+use whatsapp_rust::Client;
 
 use super::{App, HistoryRequests, Message, Search};
 use crate::notification;
@@ -23,6 +26,11 @@ pub enum Connection {
 impl App {
     pub fn is_online(&self) -> bool {
         matches!(self.connection, Connection::Online | Connection::Syncing)
+    }
+
+    // none while offline
+    pub(super) fn online_client(&self) -> Option<Arc<Client>> {
+        self.client.clone().filter(|_| self.is_online())
     }
 
     pub(super) fn apply(&mut self, update: Update) -> Task<Message> {
@@ -63,6 +71,7 @@ impl App {
                     self.delete_everything_hidden(),
                     self.mark_open_chat_read(),
                     self.load_open_group(),
+                    self.load_blocked(),
                     self.fetch_waiting_avatars(),
                     self.wait_for_quiet(),
                 ]);
@@ -86,7 +95,9 @@ impl App {
                 return self.wait_for_quiet();
             }
             Update::HistoryAnswered(id) => self.finish_history_request(&id),
-            Update::AvatarChanged(id) => return self.reload_avatar(id),
+            Update::AvatarChanged(id) => {
+                return Task::batch([self.reload_info_picture(&id), self.reload_avatar(id)]);
+            }
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::Closed => return iced::exit(),
         }
@@ -101,6 +112,7 @@ impl App {
         self.layer = None;
         self.viewer = None;
         self.first_load = None;
+        self.blocked = None;
         self.history_requests = HistoryRequests::default();
         self.command(command);
     }

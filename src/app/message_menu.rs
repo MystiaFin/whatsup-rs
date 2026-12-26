@@ -325,7 +325,7 @@ impl App {
 
     // none while offline
     pub(super) fn change_in(&self, chat: &str, id: &str) -> Option<MessageChange> {
-        let client = self.client.as_ref().filter(|_| self.is_online())?;
+        let client = self.online_client()?;
 
         Some(MessageChange {
             client: client.clone(),
