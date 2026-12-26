@@ -129,7 +129,12 @@ impl MediaRequest {
         to: &Path,
         sent_at: i64,
     ) -> Result<(), String> {
-        let largest = file.largest();
+        // the size in the message is only what the sender says
+        let largest = if self.is_wanted {
+            file.largest()
+        } else {
+            u64::min(file.largest(), LARGEST_AUTOMATIC)
+        };
         let media_key = file.reference().media_key().unwrap_or_default();
 
         // the phone can take a minute, others go on in the meantime
