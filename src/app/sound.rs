@@ -23,7 +23,10 @@ pub struct PlayingSound {
     seconds: f64,
     // none until the file is here
     playback: Option<Playback>,
+    // the last place it was told to go to
     starts_at: f64,
+    // it moved on from there, and its sender knows
+    is_heard: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -60,18 +63,6 @@ impl PlayingSound {
 
         known.unwrap_or(self.seconds)
     }
-
-    fn press(&self) {
-        let Some(playback) = &self.playback else {
-            return;
-        };
-
-        if self.is_playing() {
-            playback.pause();
-        } else {
-            playback.play();
-        }
-    }
 }
 
 impl App {
@@ -81,13 +72,15 @@ impl App {
                 return self.start_sound(&id, 0.0);
             }
             SoundMessage::Press(_) | SoundMessage::PressPlaying => {
-                if let Some(sound) = &self.sound {
-                    sound.press();
+                if self.sound.as_ref().is_some_and(PlayingSound::is_playing) {
+                    self.pause_sound();
+                } else if let Some(playback) = self.playback() {
+                    playback.play();
                 }
             }
             SoundMessage::Seek(id, share) => return self.seek_sound(&id, share),
             SoundMessage::Loaded(chat, id, result) => {
-                return self.finish_loading_sound(&chat, &id, result);
+                self.finish_loading_sound(&chat, &id, result);
             }
             SoundMessage::ChangeSpeed => self.change_speed(),
             SoundMessage::Stop => self.sound = None,
@@ -106,10 +99,18 @@ impl App {
             .filter(|sound| sound.id == id && sound.chat == chat.id)
     }
 
-    pub(super) fn pause_sound(&self) {
-        if let Some(playback) = self.sound.as_ref().and_then(|sound| sound.playback.as_ref()) {
-            playback.pause();
+    pub(super) fn pause_sound(&mut self) {
+        match self.sound.as_ref().map(|sound| &sound.playback) {
+            Some(Some(playback)) => playback.pause(),
+            // it would start as soon as its file is here
+            Some(None) => self.sound = None,
+            None => {}
         }
+    }
+
+    // none while it loads
+    fn playback(&self) -> Option<&Playback> {
+        self.sound.as_ref()?.playback.as_ref()
     }
 
     // nothing wakes the app up while it is quiet
@@ -149,6 +150,7 @@ impl App {
             seconds: message.facts.seconds.map_or(0.0, f64::from),
             playback: None,
             starts_at,
+            is_heard: false,
         });
 
         let request = self.media_request_in(chat.clone(), &message.id, true);
@@ -165,16 +167,16 @@ impl App {
         chat: &str,
         id: &str,
         result: Result<PathBuf, MediaProblem>,
-    ) -> Task<Message> {
+    ) {
         let speed = self.sound_speed;
 
-        // another one was started in the meantime
+        // another one was started in the meantime, or the same one twice
         let Some(sound) = self
             .sound
             .as_mut()
-            .filter(|sound| sound.chat == chat && sound.id == id)
+            .filter(|sound| sound.chat == chat && sound.id == id && sound.playback.is_none())
         else {
-            return Task::none();
+            return;
         };
 
         let path = match result {
@@ -184,7 +186,7 @@ impl App {
                 self.sound = None;
                 self.show_toast("Could not load the sound");
 
-                return Task::none();
+                return;
             }
         };
 
@@ -199,12 +201,6 @@ impl App {
         }
 
         sound.playback = Some(playback);
-
-        if sound.is_voice {
-            return self.mark_heard(chat, id);
-        }
-
-        Task::none()
     }
 
     // the microphone turns blue, also for the one who spoke
@@ -241,9 +237,13 @@ impl App {
     fn seek_sound(&mut self, id: &str, share: f32) -> Task<Message> {
         let share = f64::from(share.clamp(0.0, 1.0));
 
-        if let Some(sound) = self.playing_sound(id) {
+        if self.playing_sound(id).is_some()
+            && let Some(sound) = &mut self.sound
+        {
+            sound.starts_at = share * sound.seconds();
+
             if let Some(playback) = &sound.playback {
-                playback.seek(share * sound.seconds());
+                playback.seek(sound.starts_at);
             }
 
             return Task::none();
@@ -263,7 +263,7 @@ impl App {
 
         self.sound_speed = SPEEDS[next];
 
-        if let Some(playback) = self.sound.as_ref().and_then(|sound| sound.playback.as_ref()) {
+        if let Some(playback) = self.playback() {
             playback.set(Settings {
                 speed: self.sound_speed,
                 ..Settings::default()
@@ -271,8 +271,32 @@ impl App {
         }
     }
 
-    // looks whether it is over
     fn follow_sound(&mut self) -> Task<Message> {
+        // first, it is gone when it is over
+        let tell = self.notice_heard();
+
+        Task::batch([tell, self.play_on()])
+    }
+
+    // a voice message counts as heard once something came out of the speaker
+    fn notice_heard(&mut self) -> Task<Message> {
+        let Some(sound) = &mut self.sound else {
+            return Task::none();
+        };
+
+        if !sound.is_voice || sound.is_heard || sound.position() <= sound.starts_at {
+            return Task::none();
+        }
+
+        sound.is_heard = true;
+
+        let (chat, id) = (sound.chat.clone(), sound.id.clone());
+
+        self.mark_heard(&chat, &id)
+    }
+
+    // when it is over, the next voice message follows
+    fn play_on(&mut self) -> Task<Message> {
         let Some(sound) = &self.sound else {
             return Task::none();
         };
@@ -331,6 +355,7 @@ impl App {
 mod tests {
     use super::super::layers::tests::{FRIEND, app_with_open_chat};
     use super::*;
+    use crate::app::RecordingMessage;
     use crate::media::movie::tests::sample;
     use crate::media::playback::wait_until;
     use crate::store::NewMessage;
@@ -370,13 +395,21 @@ mod tests {
         app.sound.as_ref().map(|sound| sound.id.as_str())
     }
 
+    fn is_played(app: &App, id: &str) -> bool {
+        app.message(id).expect("it is there").is_played
+    }
+
     #[test]
     fn the_next_voice_message_starts_by_itself() {
         let mut app = app_with_voices(&["v1", "v2"]);
         send(&mut app, SoundMessage::Press("v1".into()));
         load(&mut app, "v1");
-        assert!(app.message("v1").expect("it is there").is_played);
-        assert!(!app.message("v2").expect("it is there").is_played);
+        assert!(!is_played(&app, "v1"));
+
+        wait_until(|| app.sound.as_ref().is_some_and(|sound| sound.position() > 0.0));
+        send(&mut app, SoundMessage::Step);
+        assert!(is_played(&app, "v1"));
+        assert!(!is_played(&app, "v2"));
 
         // it goes on without its chat
         app.close_chat();
@@ -404,7 +437,7 @@ mod tests {
         load(&mut app, "v1");
 
         assert_eq!(playing_id(&app), Some("v2"));
-        assert!(!app.message("v1").expect("it is there").is_played);
+        assert!(!is_played(&app, "v1"));
     }
 
     #[test]
@@ -415,6 +448,28 @@ mod tests {
 
         app.store.delete_message(FRIEND, "v1", FRIEND, false).expect("failed to delete");
         app.reload();
+        assert_eq!(playing_id(&app), None);
+    }
+
+    #[test]
+    fn a_sound_that_still_loads_can_be_cancelled() {
+        let mut app = app_with_voices(&["v1"]);
+
+        for press in [SoundMessage::Press("v1".into()), SoundMessage::PressPlaying] {
+            send(&mut app, SoundMessage::Press("v1".into()));
+            send(&mut app, press);
+            load(&mut app, "v1");
+            assert_eq!(playing_id(&app), None);
+        }
+    }
+
+    #[test]
+    fn a_late_sound_is_not_heard_in_a_recording() {
+        let mut app = app_with_voices(&["v1"]);
+        send(&mut app, SoundMessage::Press("v1".into()));
+
+        let _ = app.update(Message::Recording(RecordingMessage::Start));
+        load(&mut app, "v1");
         assert_eq!(playing_id(&app), None);
     }
 }

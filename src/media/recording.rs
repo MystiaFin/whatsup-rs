@@ -14,7 +14,7 @@ const HIGHEST_WAVE: f32 = 100.0;
 pub struct Recording {
     taken: Arc<Mutex<Taken>>,
     // none only in tests
-    _microphone: Option<Microphone>,
+    microphone: Option<Microphone>,
 }
 
 // ready to be sent
@@ -45,7 +45,7 @@ impl Recording {
 
         Ok(Self {
             taken,
-            _microphone: Some(microphone),
+            microphone: Some(microphone),
         })
     }
 
@@ -56,7 +56,7 @@ impl Recording {
 
         Self {
             taken: Arc::new(Mutex::new(taken)),
-            _microphone: None,
+            microphone: None,
         }
     }
 
@@ -72,7 +72,9 @@ impl Recording {
         taken.loudness[start..].to_vec()
     }
 
-    pub fn finish(self) -> Result<Voice, String> {
+    pub fn finish(&mut self) -> Result<Voice, String> {
+        self.microphone = None;
+
         lock(&self.taken).finish()
     }
 }
@@ -115,9 +117,9 @@ impl Taken {
         (self.packets.len() * FRAME) as u32 / RATE
     }
 
-    fn finish(&mut self) -> Result<Voice, String> {
-        if let Some(problem) = self.problem.take() {
-            return Err(problem);
+    fn finish(&self) -> Result<Voice, String> {
+        if let Some(problem) = &self.problem {
+            return Err(problem.clone());
         }
 
         if self.packets.is_empty() {

@@ -155,34 +155,45 @@ impl App {
     }
 
     fn send_voice(&mut self) -> Task<Message> {
-        let Some(voice) = self.new_voice.take() else {
+        const FAILURE: &str = "The voice message could not be sent";
+
+        let Some(voice) = &mut self.new_voice else {
             return Task::none();
         };
 
-        let Some(recording) = voice.recording else {
+        let Some(recording) = &mut voice.recording else {
             return Task::none();
         };
 
-        let answers = self.drafts.get(&voice.chat).and_then(Draft::answered_place);
-        let written = match recording.finish() {
-            Ok(file) => whatsapp::write_voice(&self.store, &voice.chat, &file, answers)
-                .map_err(|error| error.to_string()),
-            Err(error) => Err(error),
+        let chat = voice.chat.clone();
+        let file = match recording.finish() {
+            Ok(file) => file,
+            Err(error) => {
+                self.new_voice = None;
+                self.show_failure(FAILURE, error);
+
+                return Task::none();
+            }
         };
 
-        if let Err(error) = written {
-            self.show_failure("The voice message could not be sent", error);
+        let answers = self.drafts.get(&chat).and_then(Draft::answered_place);
+
+        // the recording stays for another try
+        if let Err(error) = whatsapp::write_voice(&self.store, &chat, &file, answers) {
+            self.show_failure(FAILURE, error);
 
             return Task::none();
         }
 
-        if let Some(draft) = self.drafts.get_mut(&voice.chat)
+        self.new_voice = None;
+
+        if let Some(draft) = self.drafts.get_mut(&chat)
             && matches!(draft.purpose, Purpose::Answer(_))
         {
             draft.purpose = Purpose::NewMessage;
         }
 
-        Task::batch([self.show_newest(), self.send_next(voice.chat)])
+        Task::batch([self.show_newest(), self.send_next(chat)])
     }
 }
 
@@ -319,5 +330,37 @@ mod tests {
         app.reload();
         send(&mut app, RecordingMessage::Step);
         assert!(app.new_voice.as_ref().is_some_and(|voice| voice.chat == PHONE));
+    }
+
+    #[test]
+    fn a_recording_that_could_not_be_stored_can_be_sent_again() {
+        crate::paths::create_data_dirs().expect("failed to create the folders");
+
+        let mut app = app_with_open_chat();
+        let _ = app.update(Message::Act("m1".into(), MessageAction::Reply));
+        record(&mut app);
+
+        // what it answers is gone, so it cannot be written
+        if let Some(Purpose::Answer(answer)) = app.draft_mut().map(|draft| &mut draft.purpose) {
+            answer.place.id = String::from("gone");
+        }
+
+        send(&mut app, RecordingMessage::Send);
+        assert!(app.new_voice.is_some());
+
+        if let Some(draft) = app.draft_mut() {
+            draft.purpose = Purpose::NewMessage;
+        }
+
+        send(&mut app, RecordingMessage::Send);
+        assert!(app.new_voice.is_none());
+
+        let chat = app.open_chat.as_ref().expect("it is open");
+        let message = chat.messages.last().expect("it was added");
+        assert_eq!((message.kind, message.facts.seconds), (Kind::Voice, Some(1)));
+
+        let source = app.media_request(&message.id, true).expect("a chat is open").source();
+        std::fs::remove_file(source.expect("it is stored").path.expect("it has a file"))
+            .expect("failed to remove");
     }
 }
