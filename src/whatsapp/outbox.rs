@@ -12,7 +12,7 @@ use super::content::{self, Content};
 use super::message::{load_original, rebuild};
 use super::timer::find_timer;
 use super::write::Problem;
-use crate::store::{Original, Sent, Store};
+use crate::store::{Sent, Store};
 
 // whatsapp answers within a second, unless the connection is gone and nobody noticed yet
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);

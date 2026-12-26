@@ -63,7 +63,7 @@ impl App {
             return Task::none();
         }
 
-        if self.close_pictures() {
+        if self.new_voice.take().is_some() || self.close_pictures() {
             return Task::none();
         }
 

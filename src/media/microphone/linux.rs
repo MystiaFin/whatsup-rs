@@ -41,7 +41,7 @@ impl Microphone {
         let read = move |bytes: &[u8]| {
             samples.clear();
 
-            for sample in bytes.chunks_exact(SAMPLE_SIZE) {
+            for sample in bytes.as_chunks::<SAMPLE_SIZE>().0 {
                 samples.push(f32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]));
             }
 

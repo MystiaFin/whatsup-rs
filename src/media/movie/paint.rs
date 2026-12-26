@@ -87,7 +87,7 @@ fn scale(picture: &DecodedYUV, room: (u32, u32)) -> RgbaImage {
 
         let [light, blue, red] = &blended;
 
-        for (column, pixel) in line.chunks_exact_mut(4).enumerate() {
+        for (column, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let light = pick(light, places[0][column]);
             let blue = pick(blue, places[1][column]) - 128;
             let red = pick(red, places[2][column]) - 128;

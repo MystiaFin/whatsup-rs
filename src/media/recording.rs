@@ -13,7 +13,8 @@ const HIGHEST_WAVE: f32 = 100.0;
 // a voice message while it is spoken. dropping it lets go of the microphone
 pub struct Recording {
     taken: Arc<Mutex<Taken>>,
-    _microphone: Microphone,
+    // none only in tests
+    _microphone: Option<Microphone>,
 }
 
 // ready to be sent
@@ -44,8 +45,19 @@ impl Recording {
 
         Ok(Self {
             taken,
-            _microphone: microphone,
+            _microphone: Some(microphone),
         })
+    }
+
+    #[cfg(test)]
+    pub fn made_up(samples: &[f32]) -> Self {
+        let mut taken = Taken::new().unwrap();
+        taken.add(samples);
+
+        Self {
+            taken: Arc::new(Mutex::new(taken)),
+            _microphone: None,
+        }
     }
 
     pub fn seconds(&self) -> u32 {

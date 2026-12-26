@@ -375,6 +375,10 @@ pub fn photo_box(theme: &Theme) -> container::Style {
 }
 
 // the length of a video, on top of its picture
+pub fn recording_dot(theme: &Theme) -> container::Style {
+    fill(|colors| colors.danger)(theme).border(border::rounded(ROUND))
+}
+
 // in the middle of a video
 pub fn play_sign(theme: &Theme) -> container::Style {
     photo_mark(theme).border(border::rounded(ROUND))

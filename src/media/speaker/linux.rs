@@ -44,7 +44,7 @@ impl Device {
             samples.resize(bytes.len() / FRAME_SIZE, [0.0; 2]);
             fill(&mut samples);
 
-            for (bytes, [left, right]) in bytes.chunks_exact_mut(FRAME_SIZE).zip(&samples) {
+            for (bytes, [left, right]) in bytes.as_chunks_mut::<FRAME_SIZE>().0.iter_mut().zip(&samples) {
                 bytes[..4].copy_from_slice(&left.to_le_bytes());
                 bytes[4..].copy_from_slice(&right.to_le_bytes());
             }

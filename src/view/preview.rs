@@ -20,11 +20,12 @@ use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
     App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter, FilmMessage,
-    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, ReadyFilm, Screen,
+    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
     PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker, ViewerMessage, Zoom, prepare_now,
 };
 use crate::media::film::Film;
 use crate::media::movie::tests::sample;
+use crate::media::recording::Recording;
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
 use crate::whatsapp::{Group, Member, PictureSource, StopReason, Update};
@@ -180,6 +181,21 @@ impl Preview {
         self.send(Message::Escape);
         self.send(Message::Escape);
         assert!(self.app.viewer.is_none());
+    }
+
+    fn record(&mut self) {
+        let mut samples = Vec::new();
+
+        for place in 0..4 * 48_000 {
+            let wave = (place as f32 / 9000.0).sin();
+            samples.push(wave * wave * 0.3);
+        }
+
+        self.send(Message::Recording(RecordingMessage::Start));
+        let number = self.app.recording_count;
+        let recording = StartedRecording::new(Recording::made_up(&samples));
+        self.send(Message::Recording(RecordingMessage::Started(number, Ok(recording))));
+        assert!(self.app.new_voice.is_some());
     }
 
     // a video, a sound and a document on the page before sending
@@ -530,6 +546,11 @@ fn messages_can_change_their_shape() {
     preview.send(Message::Sound(SoundMessage::Stop));
     preview.lay_out(&mut tree, &renderer);
 
+    preview.record();
+    preview.lay_out(&mut tree, &renderer);
+    preview.send(Message::Escape);
+    preview.lay_out(&mut tree, &renderer);
+
     preview.add_files();
 
     for place in 0..3 {
@@ -610,6 +631,9 @@ fn preview() {
         preview.save(&format!("{name}-files"), Size::new(1100.0, 1900.0));
         preview.send(Message::Sound(SoundMessage::Press("voice".into())));
         preview.save(&format!("{name}-playing"), Size::new(1100.0, 1900.0));
+        preview.record();
+        preview.save(&format!("{name}-recording"), WIDE);
+        preview.send(Message::Escape);
         preview.open_video();
         preview.save(&format!("{name}-film"), WIDE);
         preview.send(Message::Escape);

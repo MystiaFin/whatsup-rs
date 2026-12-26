@@ -28,6 +28,7 @@ mod presence;
 #[cfg(test)]
 mod preview;
 mod quote;
+mod recording;
 mod scroll_area;
 mod search;
 mod seek_bar;

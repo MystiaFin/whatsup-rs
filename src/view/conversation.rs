@@ -17,10 +17,10 @@ use super::quote::quote;
 use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::spinner::spinner;
-use super::{bubble, pinned, sound, style, time};
+use super::{bubble, pinned, recording, sound, style, time};
 use crate::app::{
     App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
-    OlderMessages, OpenChat, PicturesMessage, Purpose, SearchMessage, can_be_answered, is_chat_search, open_menu,
+    OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -297,6 +297,13 @@ fn composer(app: &App) -> Element<'_, Message> {
         .max_height(160)
         .style(style::composer_input);
 
+    // an edited message stays a text
+    let can_speak = !has_text && !matches!(draft.purpose, Purpose::Edit { .. });
+    let microphone = button(icon(Icon::Microphone, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::round_button)
+        .on_press(Message::Recording(RecordingMessage::Start));
+
     let mut line = row![attach, input].spacing(4).align_y(Alignment::End);
 
     if has_text {
@@ -308,6 +315,14 @@ fn composer(app: &App) -> Element<'_, Message> {
         line = line.push(container(send).padding([2, 0]));
     }
 
+    if can_speak {
+        line = line.push(microphone);
+    }
+
+    let line = match &app.new_voice {
+        Some(voice) => recording::line(voice),
+        None => line.into(),
+    };
     let content = column![purpose_box(&draft.purpose), line];
 
     let pill = container(content)

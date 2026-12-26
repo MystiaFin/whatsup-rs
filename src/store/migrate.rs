@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn an_old_voice_message_gets_its_wave() {
         let mut audio = wa::message::AudioMessage::default();
-        audio.waveform = Some(vec![0, 50, 255].into());
+        audio.waveform = Some(vec![0, 50, 255]);
 
         let mut connection = old_database();
         let versions = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6];

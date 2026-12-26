@@ -26,6 +26,7 @@ mod photos;
 mod pictures;
 mod search;
 mod selection;
+mod recording;
 mod session;
 mod sound;
 mod stickers;
@@ -63,6 +64,9 @@ pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
 pub use selection::{Selection, SelectionMessage};
+pub use recording::{NewVoice, RecordingMessage};
+#[cfg(test)]
+pub use recording::StartedRecording;
 pub use session::{Connection, Screen};
 pub use sound::{PlayingSound, SoundMessage};
 pub use stickers::{Sticker, StickerMessage};
@@ -130,6 +134,10 @@ pub struct App {
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, Draft>,
+    // none unless a voice message is recorded
+    pub new_voice: Option<NewVoice>,
+    // the number of the last one
+    pub recording_count: u64,
     // none while it is quiet
     pub sound: Option<PlayingSound>,
     // of voice messages, it stays until the app ends
@@ -211,6 +219,7 @@ pub enum Message {
     // the id of a message in the open chat
     Sticker(String, StickerMessage),
     Sound(SoundMessage),
+    Recording(RecordingMessage),
     Photo(String, PhotoMessage),
     Viewer(ViewerMessage),
     // the id of a chat or contact
@@ -257,6 +266,8 @@ impl App {
             filter: Filter::All,
             open_chat: None,
             drafts: HashMap::new(),
+            new_voice: None,
+            recording_count: 0,
             sound: None,
             sound_speed: 1.0,
             stickers: HashMap::new(),
@@ -306,6 +317,7 @@ impl App {
             expiry::watch_expiry(),
             self.watch_toast(),
             self.watch_sound(),
+            self.watch_recording(),
             self.watch_film(),
         ])
     }
@@ -313,6 +325,7 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let typing_place = self.typing_place();
         let task = self.route(message);
+        self.stop_hidden_recording();
 
         // first, the message itself can want another field
         self.follow_typing_place(typing_place).chain(task)
@@ -358,6 +371,7 @@ impl App {
             Message::Outbox(message) => return self.update_outbox(message),
 
             Message::Sticker(id, message) => return self.update_sticker(id, message),
+            Message::Recording(message) => return self.update_recording(message),
             Message::Sound(message) => return self.update_sound(message),
             Message::Photo(id, message) => return self.update_photo(id, message),
             Message::Viewer(message) => return self.update_viewer(message),

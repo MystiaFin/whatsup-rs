@@ -110,6 +110,8 @@ impl App {
         self.connection = Connection::Connecting;
         self.layer = None;
         self.viewer = None;
+        self.sound = None;
+        self.new_voice = None;
         self.first_load = None;
         self.blocked = None;
         self.history_requests = HistoryRequests::default();
@@ -123,6 +125,8 @@ impl App {
         self.panel = None;
         self.layer = None;
         self.viewer = None;
+        self.sound = None;
+        self.new_voice = None;
         self.pending_deletion = None;
         self.drafts.clear();
         self.stickers.clear();
