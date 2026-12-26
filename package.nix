@@ -56,7 +56,7 @@ let
 
   desktopItem = makeDesktopItem {
     name = "whatsup-rs";
-    desktopName = "whatsup-rs";
+    desktopName = "Whatsup";
     comment = "Unofficial WhatsApp client";
     exec = "whatsup-rs";
     icon = "whatsup-rs";

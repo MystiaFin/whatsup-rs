@@ -8,8 +8,8 @@ impl App {
     // of the window, with how many chats are unread
     pub fn title(&self) -> String {
         match self.unread_chats() {
-            0 => String::from("whatsup-rs"),
-            count => format!("({count}) whatsup-rs"),
+            0 => String::from("Whatsup"),
+            count => format!("({count}) Whatsup"),
         }
     }
 
@@ -18,19 +18,37 @@ impl App {
     }
 
     pub(super) fn notify(&mut self, incoming: Incoming) {
+        if !self.has_notifications {
+            return;
+        }
+
+        self.notified_chats.insert(incoming.chat.clone());
+        self.notifier.show(self.describe(incoming));
+    }
+
+    // behind the app lock only that there is something
+    pub(super) fn describe(&self, incoming: Incoming) -> Notice {
+        if self.lock.is_closed {
+            return Notice {
+                chat: incoming.chat,
+                title: String::from("Whatsup"),
+                body: String::from("New message"),
+                picture: None,
+            };
+        }
+
         let avatar = self.store.avatar(&incoming.chat).unwrap_or_else(|error| {
             log::error!("failed to look for a profile picture: {error}");
 
             None
         });
 
-        self.notified_chats.insert(incoming.chat.clone());
-        self.notifier.show(Notice {
+        Notice {
             chat: incoming.chat,
             title: incoming.title,
             body: incoming.body,
             picture: avatar.and_then(|avatar| avatar.path),
-        });
+        }
     }
 
     // read here or on the phone, so there is nothing left to tell
@@ -44,6 +62,10 @@ impl App {
     }
 
     pub(super) fn open_notified(&mut self, press: Press) -> Task<Message> {
+        if self.lock.is_closed {
+            return self.raise_window(press.token);
+        }
+
         // the chat can have moved to a new id since
         let chat = self.store.resolve(&press.chat).unwrap_or(press.chat);
 
@@ -61,7 +83,7 @@ mod tests {
         let mut app = app_with_open_chat();
         app.store.set_unread(FRIEND, 2).expect("failed to write");
         app.reload();
-        assert_eq!(app.title(), "(1) whatsup-rs");
+        assert_eq!(app.title(), "(1) Whatsup");
 
         app.notify(Incoming {
             chat: FRIEND.into(),
@@ -75,6 +97,6 @@ mod tests {
         app.store.set_unread(FRIEND, 0).expect("failed to write");
         app.reload();
         assert!(app.notified_chats.is_empty());
-        assert_eq!(app.title(), "whatsup-rs");
+        assert_eq!(app.title(), "Whatsup");
     }
 }

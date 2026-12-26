@@ -1,28 +1,44 @@
-use iced::widget::{Column, button, center_x, column, container, image, row, text, text_input};
-use iced::{Center, Element, Fill};
+mod members;
+mod pages;
+mod sections;
+mod shared;
+
+use iced::widget::{Column, button, center_x, column, container, image, row, text};
+use iced::{Center, Element, Fill, Padding};
 
 use super::avatar::avatar;
-use super::chat_menu;
-use super::click::on_press;
-use super::ellipsis::ellipsis;
 use super::hint::{hinted, icon_button};
 use super::icon::{Icon, icon};
-use super::over::over;
-use super::popup::{self, Entry};
-use super::{page, search, style, time};
+use super::{page, style, time};
 use crate::app::{
-    App, ChatAction, ContactMessage, GroupAction, INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH, Menu,
-    Message, block_action, last_actions, mute_action, open_menu,
+    App, CallMessage, ContactMessage, GroupAction, INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, InfoPage,
+    Message, SearchMessage,
 };
-use crate::whatsapp::{Group, Member};
+use crate::whatsapp::Group;
 
-const PICTURE_SIZE: f32 = 200.0;
-const MEMBER_AVATAR: f32 = 40.0;
-const SIDE: f32 = 24.0;
-// a short list needs no search
-const SEARCHED_FROM: usize = 10;
+use self::members::members;
+use self::sections::{SIDE, common_groups, divider, last_part, settings, shared_part};
+
+const PICTURE_SIZE: f32 = 109.0;
+const ACTION_WIDTH: f32 = 54.0;
+const ACTION_HEIGHT: f32 = 43.0;
+const ABOVE_DIVIDER: Padding = Padding {
+    top: 0.0,
+    right: 16.0,
+    bottom: 26.0,
+    left: 16.0,
+};
 
 pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
+    match &info.page {
+        None => first_page(app, info),
+        Some(InfoPage::Shared(page)) => shared::view(info, page),
+        Some(InfoPage::Starred(messages)) => pages::starred(info, messages),
+        Some(InfoPage::Encryption(code)) => pages::encryption(info, code.as_ref()),
+    }
+}
+
+fn first_page<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     let is_group = info.id.ends_with("@g.us");
     let title = if is_group { "Group info" } else { "Contact info" };
     let edit = app.can_name(&info.id).then(|| {
@@ -35,22 +51,64 @@ pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     let open_chat = app.open_chat.as_ref().filter(|chat| chat.id == info.id);
     let group = open_chat.and_then(|chat| chat.group.as_ref());
 
-    let mut content = Column::new().spacing(18).padding(iced::Padding::ZERO.bottom(24));
-    content = content.push(picture(app, info));
-
-    content = match group {
-        Some(group) => content
-            .push(group_head(info, group))
-            .push(description(info, group))
-            .push(actions(app, info))
-            .push(members(info, group, app)),
-        None => content
-            .push(person_head(info))
-            .push(info.about.as_deref().map(about))
-            .push(actions(app, info)),
+    let head = match group {
+        Some(group) => group_head(info, group),
+        None => person_head(info),
     };
+    let words = match group {
+        Some(group) => Some(description(info, group)),
+        None => info.about.as_deref().map(about),
+    };
+    let everyone = group.map(|group| column![divider(), members(info, group, app)]);
+
+    let content = column![picture(app, info), head, buttons(app, info)]
+        .push(words)
+        .push(shared_part(info))
+        .push(settings(app, info))
+        .push(common_groups(app, info))
+        .push(everyone)
+        .push(last_part(app, info))
+        .padding(Padding::from([0.0, SIDE]).top(25).bottom(16));
 
     column![header, page::scrolled(content)].height(Fill).into()
+}
+
+// what can be done with them, below the name
+fn buttons<'a>(app: &App, info: &Info) -> Element<'a, Message> {
+    let is_open = app.open_chat.as_ref().is_some_and(|chat| chat.id == info.id);
+    let mut line = row![].spacing(14);
+
+    if !is_open {
+        let write = Message::OpenPerson(info.id.clone());
+
+        line = line.push(labeled_button(Icon::Bubble, "Message", write));
+    }
+
+    if app.can_call(&info.id) {
+        let call = Message::Call(CallMessage::Start(info.id.clone()));
+
+        line = line.push(labeled_button(Icon::Call, "Voice", call));
+    }
+
+    if is_open {
+        let search = Message::Search(SearchMessage::ShowInChat);
+
+        line = line.push(labeled_button(Icon::Search, "Search", search));
+    }
+
+    center_x(line).padding(Padding::ZERO.top(16).bottom(30)).into()
+}
+
+fn labeled_button<'a>(shape: Icon, label: &'a str, message: Message) -> Element<'a, Message> {
+    let sign = container(icon(shape, 22.0, |colors| colors.text)).center(Fill);
+    let button = button(sign)
+        .width(ACTION_WIDTH)
+        .height(ACTION_HEIGHT)
+        .padding(0)
+        .style(style::page_button)
+        .on_press(message);
+
+    column![button, text(label).size(12)].spacing(7).align_x(Center).into()
 }
 
 fn picture<'a>(app: &App, info: &Info) -> Element<'a, Message> {
@@ -62,11 +120,16 @@ fn picture<'a>(app: &App, info: &Info) -> Element<'a, Message> {
         None => avatar(app, &info.id, &info.name, PICTURE_SIZE),
     };
 
-    center_x(picture).into()
+    let picture = button(picture)
+        .padding(0)
+        .style(style::bare_button)
+        .on_press(Message::Info(InfoMessage::Enlarge));
+
+    center_x(picture).padding(Padding::ZERO.bottom(16)).into()
 }
 
 fn person_head(info: &Info) -> Element<'_, Message> {
-    let mut lines = column![name_line(&info.name)].spacing(4).align_x(Center);
+    let mut lines = column![name_line(&info.name)].spacing(8).align_x(Center);
 
     // a private id says nothing to anybody
     if let Some(number) = info.id.strip_suffix("@s.whatsapp.net") {
@@ -77,7 +140,7 @@ fn person_head(info: &Info) -> Element<'_, Message> {
         }
     }
 
-    container(lines).center_x(Fill).padding([0, 24]).into()
+    container(lines).center_x(Fill).into()
 }
 
 fn name_line(name: &str) -> Element<'_, Message> {
@@ -86,7 +149,7 @@ fn name_line(name: &str) -> Element<'_, Message> {
 
 fn second_line<'a>(words: String) -> Element<'a, Message> {
     text(words)
-        .size(15)
+        .size(14.5)
         .center()
         .style(style::ink(|colors| colors.secondary))
         .into()
@@ -106,7 +169,7 @@ fn group_head<'a>(info: &'a Info, group: &'a Group) -> Element<'a, Message> {
         _ => name_line(&info.name),
     };
 
-    let mut lines = column![name, second_line(count)].spacing(4).align_x(Center);
+    let mut lines = column![name, second_line(count)].spacing(8).align_x(Center);
 
     if group.i_can_edit {
         let change = button(text("Change picture").size(14))
@@ -116,7 +179,7 @@ fn group_head<'a>(info: &'a Info, group: &'a Group) -> Element<'a, Message> {
         lines = lines.push(change);
     }
 
-    container(lines).center_x(Fill).padding([0.0, SIDE]).into()
+    container(lines).center_x(Fill).into()
 }
 
 fn description<'a>(info: &'a Info, group: &'a Group) -> Element<'a, Message> {
@@ -162,7 +225,7 @@ fn description<'a>(info: &'a Info, group: &'a Group) -> Element<'a, Message> {
         lines = lines.push(created);
     }
 
-    container(lines).padding([0.0, SIDE]).into()
+    container(lines).padding(ABOVE_DIVIDER).into()
 }
 
 fn about(about: &str) -> Element<'_, Message> {
@@ -171,7 +234,7 @@ fn about(about: &str) -> Element<'_, Message> {
         .style(style::ink(|colors| colors.secondary));
 
     container(column![label, text(about).size(15)].spacing(6))
-        .padding([0.0, SIDE])
+        .padding(ABOVE_DIVIDER)
         .into()
 }
 
@@ -186,134 +249,13 @@ fn with_edit_button(words: Element<'_, Message>, edit: InfoMessage) -> Element<'
 }
 
 fn edit_line<'a>(edit: &'a InfoEdit, hint: &'static str) -> Element<'a, Message> {
-    let field = text_input(hint, &edit.text)
-        .id(INFO_FIELD)
-        .on_input(|text| Message::Info(InfoMessage::Type(text)))
-        .on_submit(Message::Info(InfoMessage::Save))
-        .size(15)
-        .padding(0)
-        .style(style::search_input);
-    let field = container(field)
-        .padding([10, 14])
-        .width(Fill)
-        .style(style::search_field);
-
-    let small_button = |shape, label, message| {
-        let button = button(icon(shape, 20.0, |colors| colors.secondary))
-            .padding(6)
-            .style(style::round_button)
-            .on_press(Message::Info(message));
-
-        hinted(button, label)
-    };
-
-    row![
-        field,
-        small_button(Icon::Tick, "Save", InfoMessage::Save),
-        small_button(Icon::Close, "Cancel", InfoMessage::StopEditing)
-    ]
-    .spacing(4)
-    .align_y(Center)
-    .into()
+    page::edit_line(
+        INFO_FIELD,
+        hint,
+        &edit.text,
+        |text| Message::Info(InfoMessage::Type(text)),
+        Message::Info(InfoMessage::Save),
+        Message::Info(InfoMessage::StopEditing),
+    )
 }
 
-fn actions<'a>(app: &App, info: &Info) -> Element<'a, Message> {
-    let id = info.id.as_str();
-    let is_open = app.open_chat.as_ref().is_some_and(|chat| chat.id == id);
-    let is_blocked = app.is_blocked(id);
-    let mut lines = Column::new();
-
-    if !is_open {
-        let write = Message::OpenPerson(String::from(id));
-
-        lines = lines.push(popup::entry_row(Entry::new(Icon::Bubble, "Message", write)));
-    }
-
-    // someone from a group can have no chat yet
-    let Some(chat) = app.chat(id) else {
-        if let Some(action) = block_action(is_blocked) {
-            lines = lines.push(popup::entry_row(chat_menu::entry(id, action)));
-        }
-
-        return container(lines).padding([0, 12]).into();
-    };
-
-    let mute = chat_menu::entry(id, mute_action(chat, chrono::Utc::now().timestamp()));
-
-    // the times to choose from open below it
-    lines = lines.push(if matches!(mute.message, Message::ActOnChat(_, ChatAction::ChooseMuteTime)) {
-        let open = on_press(open_menu(Menu::MuteTime(String::from(id))));
-
-        over(popup::entry_row(mute), open).into()
-    } else {
-        popup::entry_row(mute)
-    });
-
-    for action in last_actions(chat, is_blocked) {
-        lines = lines.push(popup::entry_row(chat_menu::entry(id, action)));
-    }
-
-    container(lines).padding([0, 12]).into()
-}
-
-fn members<'a>(info: &'a Info, group: &'a Group, app: &'a App) -> Element<'a, Message> {
-    let mut list = Column::new().padding([0, 12]);
-
-    if group.members.len() >= SEARCHED_FROM {
-        let field = search::field(
-            MEMBER_SEARCH,
-            "Search members",
-            &info.member_search,
-            Message::Focus(MEMBER_SEARCH),
-            |text| Message::Info(InfoMessage::SearchMembers(text)),
-        );
-
-        list = list.push(container(field).padding([8, 12]));
-    }
-
-    let wanted = info.member_search.trim().to_lowercase();
-    let mut found_count = 0;
-
-    for member in &group.members {
-        if member.name.to_lowercase().contains(&wanted) || member.id.contains(&wanted) {
-            list = list.push(member_row(app, member));
-            found_count += 1;
-        }
-    }
-
-    if found_count == 0 {
-        list = list.push(container(second_line(String::from("No members found"))).padding(12));
-    }
-
-    list.into()
-}
-
-fn member_row<'a>(app: &'a App, member: &'a Member) -> Element<'a, Message> {
-    let name = if member.is_me { "You" } else { &member.name };
-    let picture = avatar(app, &member.id, name, MEMBER_AVATAR);
-
-    let mut line = row![picture, ellipsis(name, 15.0, |colors| colors.text)]
-        .spacing(14)
-        .align_y(Center);
-
-    if member.is_admin {
-        let mark = text("Admin")
-            .size(12)
-            .style(style::ink(|colors| colors.accent));
-
-        line = line.push(mark);
-    }
-
-    let line = button(line)
-        .width(Fill)
-        .padding([6, 12])
-        .style(style::menu_entry)
-        .on_press_maybe((!member.is_me).then_some(Message::Nothing));
-
-    // nothing can be done with myself
-    if member.is_me {
-        return line.into();
-    }
-
-    over(line, on_press(open_menu(Menu::Member(member.id.clone())))).into()
-}

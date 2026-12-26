@@ -53,6 +53,16 @@ pub fn split_links(text: &str) -> Vec<TextPart<'_>> {
     parts
 }
 
+pub fn site_of(address: &str) -> String {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+
+    // "https://bank.example@other.example" leads to the second one
+    let host = host.rsplit('@').next().unwrap_or_default();
+
+    String::from(host.strip_prefix("www.").unwrap_or(host))
+}
+
 // invisible letters that change the direction could show another address than the real one
 fn is_border(letter: char) -> bool {
     let turns_text = matches!(letter, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
@@ -140,6 +150,12 @@ pub fn open_link(address: String) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_site_is_where_the_link_really_leads() {
+        assert_eq!(site_of("https://www.example.com/a?b=c.d"), "example.com");
+        assert_eq!(site_of("https://bank.example@other.example/x"), "other.example");
+    }
 
     fn addresses(text: &str) -> Vec<String> {
         split_links(text)

@@ -70,10 +70,18 @@ impl MediaRequest {
 
     // what can be shown until the file is here
     pub fn thumbnail(&self) -> Option<Vec<u8>> {
-        let source = self.source().ok()?;
-        let file = MediaFile::read(source.kind, &source.proto?).ok()?;
+        self.described()?.into_thumbnail()
+    }
 
-        file.into_thumbnail()
+    // a picture that came with the message as a whole
+    pub fn inside(&self) -> Option<Vec<u8>> {
+        self.described()?.into_whole()
+    }
+
+    fn described(&self) -> Option<MediaFile> {
+        let source = self.source().ok()?;
+
+        MediaFile::read(source.kind, &source.proto?).ok()
     }
 
     // returns where the file is, whatsapp is only asked when it is not here yet
@@ -137,6 +145,16 @@ impl MediaRequest {
             u64::min(file.largest(), LARGEST_AUTOMATIC)
         };
         let media_key = file.reference().media_key().unwrap_or_default();
+
+        // the phone only has the files of messages
+        if matches!(file, MediaFile::Link(_)) {
+            return download(client, file.reference(), to, largest, sent_at)
+                .await
+                .map_err(|problem| match problem {
+                    FetchProblem::Expired => String::from("the picture of a link expired"),
+                    FetchProblem::Other(problem) => problem,
+                });
+        }
 
         // the phone can take a minute, others go on in the meantime
         fetch_or_ask(

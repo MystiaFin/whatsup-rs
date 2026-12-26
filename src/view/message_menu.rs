@@ -1,5 +1,5 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
-use iced::{Alignment, Center, Element, Fill, Point, Vector};
+use iced::{Center, Element, Fill, Point, Vector, padding};
 
 use super::avatar::avatar;
 use super::click::on_press_right;
@@ -10,26 +10,25 @@ use super::icon::{Icon, icon};
 use super::over::over;
 use super::popup::{self, Entry};
 use super::style;
-use crate::app::{App, Menu, Message, MessageAction, actions_for, can_be_answered, open_menu_to};
+use crate::app::{Anchor, App, Menu, Message, MessageAction, actions_for, can_be_answered, open_menu_to};
 use crate::store::{self, ME, Reactor};
 use crate::whatsapp::PinDuration;
 
 const USUAL_EMOJIS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
-const EMOJI_SIZE: f32 = 16.0;
+const EMOJI_SIZE: f32 = 19.5;
 // an emoji with the room around it
-const CELL: f32 = 31.0;
-const PILL_HEIGHT: f32 = 37.0;
-const PILL_EDGE: f32 = 2.0;
-const PILL_GAP: f32 = 5.0;
-// the usual emojis and the plus
+const CELL: f32 = 34.0;
+const PILL_HEIGHT: f32 = 41.0;
+const PILL_EDGE: f32 = 3.0;
 const PILL_WIDTH: f32 = (USUAL_EMOJIS.len() + 1) as f32 * CELL + 2.0 * PILL_EDGE;
+const PILL_GAP: f32 = 5.0;
 const DIVIDER_ROOM: f32 = 10.0;
 const DIVIDER_HEIGHT: f32 = 21.0;
 const REACTOR_AVATAR: f32 = 32.0;
 
-// two boxes, their edges are level on the side of the bubble. the menu begins at the pointer,
-// the emojis come before it by what is returned
-pub fn view<'a>(app: &App, message: &store::Message) -> (Element<'a, Message>, Vector) {
+// two boxes and how much of them comes before the pointer. the corner of the menu lies on it,
+// the emojis are centered above. each of them stops at the edge of the window
+pub fn view<'a>(app: &App, message: &store::Message, at: Anchor) -> (Element<'a, Message>, Vector) {
     let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
     let can_write = app.can_write();
     let now = chrono::Utc::now().timestamp();
@@ -51,21 +50,32 @@ pub fn view<'a>(app: &App, message: &store::Message) -> (Element<'a, Message>, V
     let menu_width = popup::menu_width(&groups);
     let menu = popup::menu(groups);
 
-    if !can_be_answered(message) || !can_write {
+    if !shows_reactions(app, message) {
         return (menu, Vector::ZERO);
     }
 
-    let (side, lead) = if message.from_me {
-        (Alignment::End, f32::max(PILL_WIDTH - menu_width, 0.0))
+    let wanted = if at.opens_left {
+        at.point.x - menu_width
     } else {
-        (Alignment::Start, 0.0)
+        at.point.x
     };
+    let menu_left = popup::keep_inside(wanted, menu_width, app.window_width);
 
-    let boxes = column![reaction_pill(message), menu]
-        .spacing(PILL_GAP)
-        .align_x(side);
+    let centered = menu_left + (menu_width - PILL_WIDTH) / 2.0;
+    let pill_left = popup::keep_inside(centered, PILL_WIDTH, app.window_width);
 
-    (boxes.into(), Vector::new(lead, PILL_HEIGHT + PILL_GAP))
+    let left = f32::min(menu_left, pill_left);
+    let lead = Vector::new(at.point.x - left, PILL_HEIGHT + PILL_GAP);
+
+    let pill = container(reaction_pill(message)).padding(padding::left(pill_left - left));
+    let menu = container(menu).padding(padding::left(menu_left - left));
+    let boxes = column![pill, menu].spacing(PILL_GAP);
+
+    (boxes.into(), lead)
+}
+
+fn shows_reactions(app: &App, message: &store::Message) -> bool {
+    can_be_answered(message) && app.can_write()
 }
 
 fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
@@ -85,7 +95,7 @@ pub fn hover_bar<'a>(app: &App, message: &store::Message) -> Element<'a, Message
     let dots = over(cell(Icon::Dots), on_press_right(open_menu_to(menu, message.from_me)));
     let dots = hinted(dots, "Menu");
 
-    if !can_be_answered(message) || !app.can_write() {
+    if !shows_reactions(app, message) {
         return pill(row![dots]);
     }
 

@@ -5,7 +5,7 @@ use iced::widget::qr_code;
 use whatsapp_rust::Client;
 
 use super::activity::Activities;
-use super::{App, HistoryRequests, Message, Search};
+use super::{App, HistoryRequests, Lock, Message, Search};
 use crate::whatsapp::{Command, Incoming, StopReason, Update};
 
 pub enum Screen {
@@ -49,6 +49,7 @@ impl App {
                 }
             },
             Update::Paired => {
+                self.forget_lock();
                 self.screen = Screen::Chats;
                 self.expect_history(None);
             }
@@ -104,6 +105,8 @@ impl App {
             Update::Activity(change) => return self.notice_activity(change),
             Update::Presence(person, presence) => self.notice_presence(&person, presence),
             Update::NewMessage(incoming) => return self.receive(incoming),
+            Update::CallOffered(offer) => return self.receive_call(offer),
+            Update::CallWithdrawn(id) => self.withdraw_call(&id),
             Update::Closed => return self.exit(),
         }
 
@@ -141,6 +144,7 @@ impl App {
         self.photos.clear();
         self.avatars.clear();
         self.waiting_avatars.clear();
+        self.lock = Lock::load(&self.store);
         self.reload();
     }
 
@@ -158,11 +162,11 @@ impl App {
         }
 
         // nobody writes who is not there
-        if !self.window_is_focused {
+        if !self.is_looked_at() {
             let _ = self.follow_own_activity();
         }
 
-        self.command(Command::SetAvailable(self.window_is_focused));
+        self.command(Command::SetAvailable(self.is_looked_at()));
     }
 
     pub(super) fn command(&self, command: Command) -> bool {
@@ -182,12 +186,12 @@ impl App {
             .as_ref()
             .is_some_and(|chat| chat.id == incoming.chat);
 
-        if is_open && self.window_is_focused {
+        if is_open && self.is_looked_at() {
             return self.mark_open_chat_read();
         }
 
         // whoever looks at the window sees the chat move to the top
-        if !self.window_is_focused && !incoming.muted {
+        if !self.is_looked_at() && !incoming.muted {
             self.notify(incoming);
         }
 

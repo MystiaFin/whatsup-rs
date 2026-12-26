@@ -92,7 +92,7 @@ impl App {
 
         let kind = message.kind;
         let old = self.photos.remove(&id);
-        let (task, photo) = if kind == Kind::Photo {
+        let (task, photo) = if matches!(kind, Kind::Photo | Kind::Text) {
             start_load(request, place, old)
         } else {
             let moving_kind = Some(kind).filter(|kind| kind.is_video());
@@ -248,7 +248,7 @@ impl Drop for StopOnDrop {
 
 // not too many at once, and a damaged file cannot take anything else down. the flag is
 // set when nobody waits for the picture any more
-async fn decode_apart<Decoded: Send + 'static>(
+pub(super) async fn decode_apart<Decoded: Send + 'static>(
     decode: impl FnOnce(&AtomicBool) -> Result<Decoded, String> + Send + 'static,
 ) -> Result<Decoded, MediaProblem> {
     let Ok(permit) = DECODERS.acquire().await else {
@@ -303,6 +303,10 @@ async fn blur(request: &MediaRequest, place: PhotoPlace) -> Option<ShownPhoto> {
 }
 
 async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto, MediaProblem> {
+    if let Some(file) = request.inside() {
+        return decode_apart(move |_: &AtomicBool| picture::decode_photo(&file, place)).await;
+    }
+
     let path = request.load_file().await?;
 
     let decode = move |_: &AtomicBool| {

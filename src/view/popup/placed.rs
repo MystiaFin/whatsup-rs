@@ -4,10 +4,10 @@ use iced::{Element, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme
 
 use crate::app::Anchor;
 
-const WINDOW_MARGIN: f32 = 8.0;
+pub const WINDOW_MARGIN: f32 = 8.0;
 
-// puts something at a point of the window. without room below the point it goes above it, and
-// it moves as far as it takes to stay inside
+// puts something at a point of the window. the lead is how much of it lies to the left of the
+// point and above it. without room it goes to the other side
 pub struct Placed<'a, Message> {
     content: Element<'a, Message>,
     at: Anchor,
@@ -26,22 +26,35 @@ pub fn placed<'a, Message>(
     }
 }
 
-// the upper edge of something this high
-fn upper_edge(at: Anchor, lead: f32, height: f32, window_height: f32) -> f32 {
-    let below = at.point.y - lead;
-    let above = at.point.y - height;
+fn place(at: Anchor, lead: Vector, size: Size, window: Size) -> Point {
+    let right = at.point.x - lead.x;
+    let below = at.point.y - lead.y;
 
-    let has_room_below = below + height <= window_height - WINDOW_MARGIN;
-    let has_room_above = above >= WINDOW_MARGIN;
+    let has_room_right = right + size.width <= window.width - WINDOW_MARGIN;
+    let has_room_below = below + size.height <= window.height - WINDOW_MARGIN;
 
-    if at.opens_up || (!has_room_below && has_room_above) {
-        above
+    // what lies around the point is only pushed inside
+    let is_around = lead.x != 0.0;
+    let opens_left = !is_around && (at.opens_left || !has_room_right);
+
+    let x = if opens_left {
+        at.point.x - size.width
+    } else {
+        right
+    };
+    let y = if at.opens_up || !has_room_below {
+        at.point.y - size.height
     } else {
         below
-    }
+    };
+
+    Point::new(
+        keep_inside(x, size.width, window.width),
+        keep_inside(y, size.height, window.height),
+    )
 }
 
-fn keep_inside(wanted: f32, length: f32, window_length: f32) -> f32 {
+pub fn keep_inside(wanted: f32, length: f32, window_length: f32) -> f32 {
     let furthest = f32::max(window_length - length - WINDOW_MARGIN, WINDOW_MARGIN);
 
     wanted.clamp(WINDOW_MARGIN, furthest)
@@ -76,19 +89,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Placed<'_, Message> {
             .content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, &room);
-        let size = content.size();
 
-        let wanted_x = if self.at.opens_left {
-            self.at.point.x - size.width
-        } else {
-            self.at.point.x - self.lead.x
-        };
-        let wanted_y = upper_edge(self.at, self.lead.y, size.height, window.height);
-
-        let place = Point::new(
-            keep_inside(wanted_x, size.width, window.width),
-            keep_inside(wanted_y, size.height, window.height),
-        );
+        let place = place(self.at, self.lead, content.size(), window);
 
         layout::Node::with_children(window, vec![content.move_to(place)])
     }
@@ -203,12 +205,26 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_goes_above_the_point_when_there_is_no_room_below() {
-        let edge = |y, height| upper_edge(Point::new(0.0, y).into(), 40.0, height, 1000.0);
+    fn a_menu_changes_sides_only_without_room() {
+        let window = Size::new(1000.0, 800.0);
+        let size = Size::new(200.0, 300.0);
+        let opened = |x, y| place(Point::new(x, y).into(), Vector::ZERO, size, window);
 
-        assert_eq!(edge(500.0, 300.0), 460.0);
-        assert_eq!(edge(900.0, 300.0), 600.0);
-        // no room on either side, it is moved inside afterwards
-        assert_eq!(edge(500.0, 900.0), 460.0);
+        assert_eq!(opened(100.0, 100.0), Point::new(100.0, 100.0));
+        assert_eq!(opened(700.0, 450.0), Point::new(700.0, 450.0));
+        assert_eq!(opened(900.0, 100.0), Point::new(700.0, 100.0));
+        assert_eq!(opened(100.0, 700.0), Point::new(100.0, 400.0));
+    }
+
+    #[test]
+    fn a_menu_can_lie_around_the_point() {
+        let window = Size::new(1000.0, 800.0);
+        let size = Size::new(200.0, 300.0);
+        let opened = |x, y| place(Point::new(x, y).into(), Vector::new(100.0, 40.0), size, window);
+
+        assert_eq!(opened(500.0, 300.0), Point::new(400.0, 260.0));
+        // pushed inside, not to the other side
+        assert_eq!(opened(950.0, 300.0), Point::new(792.0, 260.0));
+        assert_eq!(opened(500.0, 700.0), Point::new(400.0, 400.0));
     }
 }

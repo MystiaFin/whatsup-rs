@@ -1,7 +1,8 @@
-use whatsapp_rust::download::{DownloadParams, Downloadable};
+use whatsapp_rust::download::{DownloadParams, Downloadable, MediaType};
 use whatsapp_rust::prelude::{ProtoMessage, wa};
-use wa::message::{AudioMessage, DocumentMessage, ImageMessage, StickerMessage, VideoMessage};
+use wa::message::{AudioMessage, DocumentMessage, ExtendedTextMessage, ImageMessage, StickerMessage, VideoMessage};
 
+use super::super::content::has_large_picture;
 use crate::store::Kind;
 
 const LARGEST_PHOTO: u64 = 32 * 1024 * 1024;
@@ -10,6 +11,36 @@ pub(in crate::whatsapp) const LARGEST_FILE: u64 = 2 * 1024 * 1024 * 1024;
 const LONGEST_EXTENSION: usize = 10;
 const LARGEST_STICKER: u64 = 2 * 1024 * 1024;
 
+// the picture of the page behind a link
+pub struct LinkPicture(ExtendedTextMessage);
+
+impl Downloadable for LinkPicture {
+    fn direct_path(&self) -> Option<&str> {
+        self.0.thumbnail_direct_path.as_deref()
+    }
+
+    fn media_key(&self) -> Option<&[u8]> {
+        self.0.media_key.as_deref()
+    }
+
+    fn file_enc_sha256(&self) -> Option<&[u8]> {
+        self.0.thumbnail_enc_sha256.as_deref()
+    }
+
+    fn file_sha256(&self) -> Option<&[u8]> {
+        self.0.thumbnail_sha256.as_deref()
+    }
+
+    // the message does not say it
+    fn file_length(&self) -> Option<u64> {
+        None
+    }
+
+    fn app_info(&self) -> MediaType {
+        MediaType::LinkThumbnail
+    }
+}
+
 // what the message says about its file
 pub enum MediaFile {
     Photo(Box<ImageMessage>),
@@ -17,6 +48,7 @@ pub enum MediaFile {
     Video(Box<VideoMessage>),
     Audio(Box<AudioMessage>),
     Document(Box<DocumentMessage>),
+    Link(Box<LinkPicture>),
 }
 
 impl MediaFile {
@@ -32,7 +64,9 @@ impl MediaFile {
                 .map(|audio| MediaFile::Audio(Box::new(audio))),
             Kind::Document => DocumentMessage::decode_from_slice(proto)
                 .map(|document| MediaFile::Document(Box::new(document))),
-            Kind::Text | Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => {
+            Kind::Text => ExtendedTextMessage::decode_from_slice(proto)
+                .map(|link| MediaFile::Link(Box::new(LinkPicture(link)))),
+            Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => {
                 return Err(String::from("there is nothing to download"));
             }
         };
@@ -47,6 +81,7 @@ impl MediaFile {
             MediaFile::Video(video) => &**video,
             MediaFile::Audio(audio) => &**audio,
             MediaFile::Document(document) => &**document,
+            MediaFile::Link(link) => &**link,
         }
     }
 
@@ -73,6 +108,7 @@ impl MediaFile {
                 _ => "jpg",
             },
             MediaFile::Sticker(_) => "webp",
+            MediaFile::Link(_) => "jpg",
             MediaFile::Video(video) => match video.mimetype.as_deref() {
                 Some("video/3gpp") => "3gp",
                 Some("video/quicktime") => "mov",
@@ -98,8 +134,16 @@ impl MediaFile {
     pub fn largest(&self) -> u64 {
         match self {
             MediaFile::Photo(_) => LARGEST_PHOTO,
-            MediaFile::Sticker(_) => LARGEST_STICKER,
+            MediaFile::Sticker(_) | MediaFile::Link(_) => LARGEST_STICKER,
             MediaFile::Video(_) | MediaFile::Audio(_) | MediaFile::Document(_) => LARGEST_FILE,
+        }
+    }
+
+    // the small picture of a link when there is no larger one
+    pub fn into_whole(self) -> Option<Vec<u8>> {
+        match self {
+            MediaFile::Link(link) if !has_large_picture(&link.0) => link.0.jpeg_thumbnail,
+            _ => None,
         }
     }
 
@@ -109,6 +153,7 @@ impl MediaFile {
             MediaFile::Photo(photo) => photo.jpeg_thumbnail,
             MediaFile::Sticker(sticker) => sticker.png_thumbnail,
             MediaFile::Video(video) => video.jpeg_thumbnail,
+            MediaFile::Link(link) => link.0.jpeg_thumbnail,
             MediaFile::Audio(_) | MediaFile::Document(_) => None,
         }
     }

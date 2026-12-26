@@ -137,6 +137,16 @@ pub fn decode_square(file: &[u8], side: u32) -> Result<Handle, String> {
     Ok(to_handle(fill(&picture, side, side).into_rgba8()))
 }
 
+// one of many next to each other. the size is in pixels of the screen
+pub fn decode_tile(file: &[u8], width: u32, height: u32, radius: f32) -> Result<Handle, String> {
+    let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
+    let mut tile = fill(&picture, width.max(1), height.max(1)).into_rgba8();
+
+    round_corners(&mut tile, radius);
+
+    Ok(to_handle(tile))
+}
+
 fn shade_end(picture: &mut RgbaImage, reach: f32) {
     let height = picture.height() as f32;
 

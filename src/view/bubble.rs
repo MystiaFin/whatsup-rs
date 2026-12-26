@@ -1,4 +1,5 @@
 mod actions;
+mod card;
 mod footer;
 mod reactions;
 
@@ -8,6 +9,7 @@ use iced::alignment::Horizontal;
 use iced::widget::{
     Column, Space, button, column, container, rich_text, row, span, text,
 };
+use iced::widget::text::Span;
 use iced::{Alignment, Center, Color, Element, Fill, Padding, Pixels, Shrink, padding};
 
 use super::avatar::avatar;
@@ -27,7 +29,8 @@ use self::actions::{beside, with_menu};
 use self::footer::{footer, reserve_room};
 use self::reactions::with_reactions;
 
-const WIDEST: f32 = 560.0;
+// how much of the chat a bubble can take, the room around its text included
+const PART_OF_CHAT: f32 = 0.65;
 const TEXT_SIZE: f32 = 14.2;
 const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
@@ -136,16 +139,21 @@ fn framed<'a>(
     let photo_state = app.photos.get(&message.id);
 
     // a long caption must not make the bubble wider than its photo
-    let widest = if is_photo {
+    let card = card::view(message, photo_state);
+    let widest = if card.is_some() {
+        card::WIDTH
+    } else if is_photo {
         photo::size_of(message, photo_state).0
     } else if is_file {
         file::WIDTH
     } else {
-        WIDEST
+        super::chat_width(app) * PART_OF_CHAT - room_around_text(false).0.x()
     };
     let mut content = Column::new().max_width(widest);
 
-    let (edge, inset) = room_around_text(is_photo || is_file);
+    let (edge, inset) = room_around_text(is_photo || is_file || card.is_some());
+
+    content = content.push(card);
 
     if is_photo {
         content = content.push(photo::view(message, photo_state));
@@ -299,23 +307,26 @@ fn body(message: &store::Message, link_color: Color) -> Element<'_, Message> {
 
     let mut spans = Vec::new();
 
-    for part in split_links(words) {
-        if let Some(address) = part.address {
-            spans.push(span(part.text).link(address).color(link_color));
-            continue;
-        }
+    let mut start = 0;
 
-        for (is_emoji, part) in split_emojis(part.text) {
-            let part = span(part);
+    for mention in &message.mentions {
+        add_words(&mut spans, &words[start..mention.start], link_color);
 
-            spans.push(if is_emoji { part.font(EMOJI) } else { part });
-        }
+        let name = span(&words[mention.start..mention.end]);
+        let open = |person: &String| Message::Info(InfoMessage::Open(person.clone()));
+
+        spans.push(match &mention.person {
+            Some(person) => name.color(link_color).link(open(person)),
+            None => name.font(style::MEDIUM),
+        });
+        start = mention.end;
     }
 
+    add_words(&mut spans, &words[start..], link_color);
     spans.push(reserved);
 
     let words = rich_text(spans)
-        .on_link_click(Message::OpenLink)
+        .on_link_click(|message| message)
         .size(TEXT_SIZE)
         .line_height(Pixels(LINE_HEIGHT))
         .font(font)
@@ -330,6 +341,23 @@ fn body(message: &store::Message, link_color: Color) -> Element<'_, Message> {
     }
 
     words.into()
+}
+
+fn add_words<'a>(spans: &mut Vec<Span<'a, Message>>, words: &'a str, link_color: Color) {
+    for part in split_links(words) {
+        if let Some(address) = part.address {
+            let open = Message::OpenLink(address);
+
+            spans.push(span(part.text).link(open).color(link_color));
+            continue;
+        }
+
+        for (is_emoji, part) in split_emojis(part.text) {
+            let part = span(part);
+
+            spans.push(if is_emoji { part.font(EMOJI) } else { part });
+        }
+    }
 }
 
 // Hebrew and Arabic lines end on the left, the room for the time would be on the wrong side.

@@ -1,4 +1,5 @@
-use iced::{Point, Task};
+use iced::widget::image::Handle;
+use iced::{Point, Task, Vector};
 
 use super::{App, ChatAction, Filter, ForwardDialog, Message, Search};
 use crate::store::Reactor;
@@ -9,6 +10,8 @@ use crate::whatsapp::Member;
 pub enum Layer {
     Menu { menu: Menu, at: Anchor },
     Dialog(Dialog),
+    // of a person or group, none until it is loaded
+    Picture(Option<Handle>),
 }
 
 // the corner of the window that a menu hangs on
@@ -102,7 +105,7 @@ impl App {
             return Task::none();
         }
 
-        if self.stop_selecting() || self.stop_answering() || self.stop_editing_info() {
+        if self.stop_selecting() || self.stop_answering() || self.step_back_in_info() || self.stop_editing_profile() {
             return Task::none();
         }
 
@@ -123,6 +126,20 @@ impl App {
         }
 
         Task::none()
+    }
+}
+
+impl Message {
+    // only a menu has a place
+    pub fn moved_by(self, distance: Vector) -> Self {
+        match self {
+            Self::OpenMenu(menu, at) => {
+                let point = at.point + distance;
+
+                Self::OpenMenu(menu, Anchor { point, ..at })
+            }
+            other => other,
+        }
     }
 }
 

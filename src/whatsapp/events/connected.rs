@@ -7,6 +7,7 @@ use whatsapp_rust::prelude::{Client, Jid};
 use whatsapp_rust::{AppStateResyncMode, GroupMetadata, GroupMetadataResult, WAPatchName};
 
 use super::super::Update;
+use super::super::group::save_members;
 use super::super::timer::read_group_timer;
 use crate::store::{RESYNC_CHATS, Store};
 
@@ -119,12 +120,17 @@ async fn load_group_facts(client: &Client, store: &Store, account: u64, group_id
         return;
     };
 
+    let own_ids = [client.pn(), client.lid()];
+
     for result in results {
         let GroupMetadataResult::Found(group) = result else {
             continue;
         };
 
-        if let Err(error) = save_group_facts(store, &group, asked_at) {
+        let saved = save_group_facts(store, &group, asked_at)
+            .and_then(|()| save_members(&group, &own_ids, store));
+
+        if let Err(error) = saved {
             log::error!("failed to save what is known about a group: {error}");
         }
     }

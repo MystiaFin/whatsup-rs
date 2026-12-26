@@ -204,11 +204,7 @@ impl App {
 
     // whatsapp has to agree to an edit. when it does not, the text comes back
     fn send_edit(&mut self, id: String, text: String) -> Task<Message> {
-        let is_the_same = self
-            .message(&id)
-            .is_some_and(|message| message.text == text);
-
-        if is_the_same {
+        if self.written_text(&id).as_ref() == Some(&text) {
             self.stop_answering();
 
             return Task::none();

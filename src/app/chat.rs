@@ -1,7 +1,7 @@
 use iced::Task;
 use iced::widget::{operation, scrollable};
 
-use super::{App, MESSAGE_LIST, Message, OlderMessages, Selection};
+use super::{place, App, MESSAGE_LIST, Message, OlderMessages, Selection};
 use crate::store::{self, PinnedMessage};
 use crate::whatsapp::{self, Group};
 
@@ -68,6 +68,12 @@ impl OpenChat {
 impl App {
     // as whatsapp knows me, the number until then
     pub fn own_name(&self) -> String {
+        let name = self.client.as_ref().map(|client| client.push_name());
+
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
+            return name;
+        }
+
         let id = self.own_id.as_deref().unwrap_or_default();
 
         self.store.display_name(id).unwrap_or_default()
@@ -106,6 +112,8 @@ impl App {
         if !self.switch_chat(&id) {
             return self.focus_typing_place();
         }
+
+        place::remember_chat(&id);
 
         Task::batch([
             self.show_newest(),
@@ -256,7 +264,7 @@ impl App {
             .iter()
             .any(|entry| entry.id == chat.id && entry.is_unread());
 
-        if !has_unread || !chat.sees_newest || !self.window_is_focused || !self.is_online() {
+        if !has_unread || !chat.sees_newest || !self.is_looked_at() || !self.is_online() {
             return Task::none();
         }
 

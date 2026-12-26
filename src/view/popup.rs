@@ -1,9 +1,8 @@
 mod placed;
 
 use iced::advanced::text::Paragraph;
-use iced::border::Radius;
 use iced::widget::{Column, Space, button, column, container, mouse_area, opaque, row};
-use iced::{Center, Element, Fill, Vector, padding};
+use iced::{Center, Element, Fill, padding, Vector};
 
 use super::ellipsis::{ellipsis, measure};
 use super::hover::on_hover;
@@ -15,16 +14,17 @@ use super::style::{self, Pick};
 use crate::app::{Anchor, Message};
 
 use self::placed::placed;
+pub use self::placed::keep_inside;
 
-// above the first and below the last entry
-const EDGE: f32 = 5.0;
-const ENTRY_HEIGHT: f32 = 32.5;
-const LABEL_START: f32 = 40.0;
-const LABEL_END: f32 = 16.0;
+// between the border and the entries
+const EDGE: f32 = 4.0;
+const ENTRY_HEIGHT: f32 = 36.0;
+const LABEL_START: f32 = 44.0;
+const LABEL_END: f32 = 18.0;
 const SUBMENU_ROOM: f32 = 28.0;
 const WIDEST: f32 = 340.0;
 
-// how the lines of a menu or a page look
+// how the lines of a menu look
 struct Look {
     text_size: f32,
     icon_size: f32,
@@ -33,22 +33,14 @@ struct Look {
     gap: f32,
 }
 
-// the drawings leave some of their box empty, what can be seen is 14 wide
+// the drawings leave some of their box empty, what can be seen is 15 wide
 const IN_MENU: Look = Look {
-    text_size: 13.0,
-    icon_size: 17.0,
+    text_size: 14.2,
+    icon_size: 19.0,
     icon_color: |colors| colors.text,
     text_color: |colors| colors.text,
     gap: 10.0,
 };
-const ON_PAGE: Look = Look {
-    text_size: 15.0,
-    icon_size: 20.0,
-    icon_color: |colors| colors.secondary,
-    text_color: |colors| colors.text,
-    gap: 12.0,
-};
-
 // one line of a menu
 pub struct Entry {
     pub icon: Icon,
@@ -75,8 +67,7 @@ impl Entry {
     }
 }
 
-// everything outside of it closes the menu, also turning the wheel. the lead is how much of it
-// comes before the point, to the left and above
+// everything outside of it closes the menu, also turning the wheel
 pub fn view(
     content: Element<'_, Message>,
     at: Anchor,
@@ -107,33 +98,19 @@ pub fn frame<'a>(
 // a line lies between the groups
 pub fn menu<'a>(groups: Vec<Vec<Entry>>) -> Element<'a, Message> {
     let groups: Vec<_> = groups.into_iter().filter(|group| !group.is_empty()).collect();
-    let last_group = groups.len().saturating_sub(1);
-    let mut lines = Column::new().width(menu_width(&groups));
+    let mut lines = Column::new().width(menu_width(&groups) - 2.0 * EDGE);
 
     for (group_place, group) in groups.into_iter().enumerate() {
         if group_place > 0 {
             lines = lines.push(separator());
         }
 
-        let last_entry = group.len() - 1;
-
-        for (place, entry) in group.into_iter().enumerate() {
-            let inner = style::POPUP_RADIUS - EDGE;
-            let mut radius = Radius::new(0.0);
-
-            if group_place == 0 && place == 0 {
-                radius = radius.top(inner);
-            }
-
-            if group_place == last_group && place == last_entry {
-                radius = radius.bottom(inner);
-            }
-
-            lines = lines.push(menu_line(entry, radius));
+        for entry in group {
+            lines = lines.push(menu_line(entry));
         }
     }
 
-    frame(container(lines).padding([EDGE, 0.0]), style::POPUP_RADIUS)
+    frame(container(lines).padding(EDGE), style::POPUP_RADIUS)
 }
 
 // buttons fill what is there, so a menu needs a width of its own
@@ -154,9 +131,9 @@ fn width_of(entry: &Entry) -> f32 {
     LABEL_START + label.min_width().ceil() + LABEL_END + submenu
 }
 
-fn menu_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
+fn menu_line<'a>(entry: Entry) -> Element<'a, Message> {
     if !entry.turns_red {
-        return plain_line(entry, radius);
+        return plain_line(entry);
     }
 
     let red = Look {
@@ -169,15 +146,15 @@ fn menu_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
         .height(ENTRY_HEIGHT)
         .padding(line_room())
         .align_y(Center)
-        .style(style::red_line(radius));
+        .style(style::red_line);
 
-    over(plain_line(entry, radius), on_hover(shown)).into()
+    over(plain_line(entry), on_hover(shown)).into()
 }
 
 fn line_room() -> iced::Padding {
     let left = LABEL_START - IN_MENU.gap - IN_MENU.icon_size;
 
-    padding::left(left).right(LABEL_END)
+    padding::left(left - EDGE).right(LABEL_END - EDGE)
 }
 
 fn line_content<'a>(entry: &Entry, look: &Look) -> Element<'a, Message> {
@@ -190,33 +167,12 @@ fn line_content<'a>(entry: &Entry, look: &Look) -> Element<'a, Message> {
     line.into()
 }
 
-fn plain_line<'a>(entry: Entry, radius: Radius) -> Element<'a, Message> {
+fn plain_line<'a>(entry: Entry) -> Element<'a, Message> {
     button(container(line_content(&entry, &IN_MENU)).center_y(Fill))
         .width(Fill)
         .height(ENTRY_HEIGHT)
         .padding(line_room())
-        .style(style::menu_line(radius))
-        .on_press(entry.message)
-        .into()
-}
-
-// the same entry on a page, larger
-pub fn entry_row<'a>(entry: Entry) -> Element<'a, Message> {
-    let look = if entry.is_dangerous {
-        Look {
-            icon_color: |colors| colors.danger,
-            text_color: |colors| colors.danger,
-            ..ON_PAGE
-        }
-    } else {
-        ON_PAGE
-    };
-
-    button(container(content(&entry, &look)).center_y(Fill))
-        .width(Fill)
-        .height(36)
-        .padding([0, 12])
-        .style(style::menu_entry)
+        .style(style::menu_line)
         .on_press(entry.message)
         .into()
 }
@@ -234,5 +190,5 @@ fn separator<'a>() -> Element<'a, Message> {
     let line = container(Space::new().width(Fill).height(1))
         .style(style::fill(|colors| colors.list_line));
 
-    column![line].padding([3, 11]).into()
+    column![line].padding([4, 8]).into()
 }

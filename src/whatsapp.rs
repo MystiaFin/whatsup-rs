@@ -1,6 +1,7 @@
 mod account;
 mod activity;
 mod avatar;
+mod call;
 mod chat_change;
 mod contacts;
 mod content;
@@ -14,19 +15,21 @@ mod new_file;
 mod message;
 mod outbox;
 mod people;
+mod profile;
 mod read_marks;
 mod session;
 mod timer;
 mod write;
 
 pub use activity::{Activity, ActivityChange, Presence, tell_activity, watch_person};
-pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar};
+pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar, load_whole_avatar};
+pub use call::{CallOffer, CallProgress, LiveCall, answer_call, decline_call, start_call};
 pub use chat_change::ChatChange;
 pub use contacts::{
     ContactToSave, GroupToCreate, create_group, find_number, find_username, read_number,
     save_contact,
 };
-pub use content::{notice, preview, quote_text, read_stored_file, read_wave};
+pub use content::{find_mentions, notice, preview, quote_text, read_card, read_stored_card, read_stored_file, read_wave};
 pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};
@@ -35,7 +38,8 @@ pub use media::{PictureSource, prepare_avatar};
 pub use new_file::{Prepared, PreparedFile, prepare};
 pub use message::{MessageChange, PinDuration, ReportedFrom};
 pub use outbox::{SendResult, send_unsent};
-pub use people::{load_about, load_blocked, set_blocked};
+pub use people::{load_about, load_blocked, load_security_code, set_blocked};
+pub use profile::{Username, load_username, set_own_about, set_own_name, set_own_picture};
 pub use read_marks::{mark_played, mark_read};
 pub use session::run;
 pub use write::{MessagePlace, FileToSend, TextToSend, write_file, write_text, write_voice};
@@ -72,6 +76,9 @@ pub enum Update {
     // of someone i asked for, none when it is hidden from me
     Presence(String, Option<Presence>),
     NewMessage(Incoming),
+    CallOffered(CallOffer),
+    // the id of a call that does not ring any more
+    CallWithdrawn(String),
     Stopped(StopReason),
     Closed,
 }

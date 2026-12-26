@@ -2,6 +2,7 @@ use iced::keyboard::{self, Key, key};
 use iced::{Event, Task, window};
 
 use super::appearance::{AppearanceMessage, ask_for_theme};
+use super::lock::notice_input;
 use super::{App, Message, Shortcut};
 use crate::desktop::Arrival;
 use crate::whatsapp::Command;
@@ -55,6 +56,10 @@ impl App {
 
 // what the app wants to know of everything that happens to its window
 pub fn read_event(event: &Event) -> Option<Message> {
+    if let Some(returned) = notice_input(event) {
+        return Some(returned);
+    }
+
     match event {
         Event::Window(
             event @ (window::Event::CloseRequested

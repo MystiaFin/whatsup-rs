@@ -9,7 +9,7 @@ use whatsapp_rust::{EditRequest, MessageId, MessageRef, SpamFlow, SpamReportRequ
 
 pub use whatsapp_rust::PinDuration;
 
-use super::content::quote_text;
+use super::content::{find_mentions, quote_text};
 use crate::store::{Kind, ME, OWN_NUMBER, Original, Quote, Status, Store, Target};
 
 type Problem = Box<dyn Error + Send + Sync>;
@@ -146,7 +146,7 @@ impl MessageChange {
 
     pub async fn edit(self, text: String) -> Result<(), Problem> {
         let (original, address) = self.load()?;
-        let request = EditRequest::new(address.reference()?, wa::Message::text(text.clone()));
+        let request = EditRequest::new(address.reference()?, edited(&original, &text));
 
         self.client.edit_message(request).await?;
         self.store
@@ -294,4 +294,25 @@ pub fn forwarded(original: &Original) -> Result<wa::Message, Problem> {
     let message = rebuild(original).ok_or("This message cannot be forwarded")?;
 
     Ok(message.prepare_for_forward())
+}
+
+// whoever was named in it before is still named
+fn edited(original: &Original, text: &str) -> wa::Message {
+    let mentioned = original.proto.as_deref().and_then(find_mentions).unwrap_or_default();
+
+    if mentioned.people.is_empty() {
+        return wa::Message::text(text);
+    }
+
+    let mut context = wa::ContextInfo::default();
+    context.mentioned_jid = mentioned.people;
+
+    let mut words = wa::message::ExtendedTextMessage::default();
+    words.text = Some(String::from(text));
+    words.context_info = MessageField::some(context);
+
+    let mut message = wa::Message::default();
+    message.extended_text_message = MessageField::some(words);
+
+    message
 }

@@ -13,7 +13,7 @@
         <Directory Id="INSTALLFOLDER" Name="whatsup-rs">
           <Component>
             <File Id="Program" Source="target/release/whatsup-rs.exe" KeyPath="yes">
-              <Shortcut Id="StartMenu" Name="whatsup-rs" Directory="ProgramMenuFolder" Icon="AppIcon" />
+              <Shortcut Id="StartMenu" Name="Whatsup" Directory="ProgramMenuFolder" Icon="AppIcon" />
             </File>
           </Component>
           <Component>

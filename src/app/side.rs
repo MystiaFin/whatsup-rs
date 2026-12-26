@@ -1,10 +1,11 @@
-use super::{App, ContactForm, NewChat, NewGroup};
+use super::{App, ContactForm, NewChat, NewGroup, Settings};
 
 // stands in the place of the list of chats
 pub enum SidePage {
     NewChat(NewChat),
     Contact(ContactForm),
     NewGroup(NewGroup),
+    Settings(Settings),
 }
 
 impl App {
@@ -15,6 +16,16 @@ impl App {
             Some(SidePage::NewChat(mut page)) => {
                 if page.number.take().is_some() {
                     self.side = Some(SidePage::NewChat(page));
+                }
+
+                true
+            }
+            Some(SidePage::Settings(mut page)) => {
+                page.profile.edit = None;
+                page.lock = Default::default();
+
+                if page.part.take().is_some() {
+                    self.side = Some(SidePage::Settings(page));
                 }
 
                 true
@@ -42,7 +53,7 @@ impl App {
         match &mut self.side {
             Some(SidePage::NewChat(page)) => page.contacts = self.store.contacts()?,
             Some(SidePage::NewGroup(page)) => page.contacts = self.store.contacts()?,
-            Some(SidePage::Contact(_)) | None => {}
+            Some(SidePage::Contact(_) | SidePage::Settings(_)) | None => {}
         }
 
         Ok(())

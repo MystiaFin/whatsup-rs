@@ -1,13 +1,14 @@
 [package]
 name = "whatsup-rs"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.95"
 description = "Unofficial native WhatsApp client drawn with iced"
 
 [dependencies]
 # whatsapp protocol: pairing, encryption, sending, history
-whatsapp-rust = "0.9.0"
+# with calls, in the codec of whatsapp itself
+whatsapp-rust = { version = "0.9.0", features = ["voip-mlow", "voip-relay-native"] }
 
 # ui, the defaults without x11, without picture formats that whatsapp does not use and without
 # the gpu, whose driver alone takes five times the memory of the app
@@ -37,6 +38,10 @@ open = "5"
 # names and groups of all emojis, a table without anything else
 emojis = "0.9"
 rfd = "0.17"
+# the password of the app lock, the versions that whatsapp-rust uses
+hmac = "0.13"
+sha2 = "0.11"
+getrandom = "0.4"
 log = "0.4"
 env_logger = "0.11"
 

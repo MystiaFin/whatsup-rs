@@ -15,6 +15,7 @@ use whatsapp_rust::wacore_binary::JidExt;
 
 use super::account::link_number;
 use super::activity::{read_activity, read_presence};
+use super::call::read_call;
 use super::{StopReason, Update, history};
 use crate::paths;
 use crate::store::{Seen, Status, Store};
@@ -107,6 +108,10 @@ fn apply(event: &Event, store: &Store) -> Outcome {
 
         Event::ChatPresence(update) => return Ok(read_activity(update, store)?),
         Event::Presence(update) => return Ok(read_presence(update, store)?),
+
+        Event::IncomingCall(call) => return Ok(read_call(call, store)),
+        Event::MissedCall(call) => Update::CallWithdrawn(call.call_id.clone()),
+        Event::CallEndedElsewhere(call) => Update::CallWithdrawn(call.call_id.clone()),
 
         Event::Receipt(receipt) => return apply_receipt(receipt, store),
 

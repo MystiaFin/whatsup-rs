@@ -10,6 +10,7 @@ use image::imageops::FilterType;
 use super::download::{LARGEST_FILE, Part, read_extension};
 use super::media::{PictureSource, PreparedImage, THUMBNAIL_SIDE, encode_jpeg, prepare_image};
 use crate::media::movie::{Movie, Step};
+use crate::media::mpv;
 use crate::media::sound::Sound;
 use crate::paths;
 use crate::store::{FileFacts, Kind};
@@ -126,12 +127,16 @@ fn recognize(file: PreparedFile) -> PreparedFile {
     let extension = file.extension.as_str();
 
     if VIDEOS.contains(&extension) && file.size <= LARGEST_VIDEO {
-        match read_video(&file.copy.0) {
-            Ok((still, seconds)) => {
+        match prepare_video(&file.copy.0) {
+            Ok(video) => {
                 return PreparedFile {
                     kind: Kind::Video,
-                    seconds: Some(seconds),
-                    still: Some(still),
+                    size: video.size,
+                    extension: String::from("mp4"),
+                    mimetype: mimetype("mp4"),
+                    seconds: Some(video.seconds),
+                    still: Some(video.still),
+                    copy: video.copy,
                     ..file
                 };
             }
@@ -153,6 +158,34 @@ fn recognize(file: PreparedFile) -> PreparedFile {
     }
 
     file
+}
+
+struct Video {
+    copy: Part,
+    size: u64,
+    still: Still,
+    seconds: u32,
+}
+
+// a phone refuses some videos that can be played here, so none goes out as it is
+fn prepare_video(path: &Path) -> Result<Video, String> {
+    let expected = Movie::open(path)?.seconds();
+    let copy = new_copy("mp4");
+
+    mpv::convert(path, &copy.0)?;
+
+    let (still, seconds) = read_video(&copy.0)?;
+
+    if f64::from(seconds) + 2.0 < expected {
+        return Err(format!("only {seconds} of {expected} seconds were converted"));
+    }
+
+    Ok(Video {
+        size: fs::metadata(&copy.0).map_err(|error| error.to_string())?.len(),
+        copy,
+        still,
+        seconds,
+    })
 }
 
 fn read_video(path: &Path) -> Result<(Still, u32), String> {
@@ -178,13 +211,19 @@ fn read_video(path: &Path) -> Result<(Still, u32), String> {
 }
 
 fn copy_file(path: &Path, extension: &str) -> Result<Part, String> {
-    let number = COPIES.fetch_add(1, Ordering::Relaxed);
-    let whole = paths::media_file("new", &number.to_string(), extension);
-    let copy = Part(paths::unfinished(&whole));
+    let copy = new_copy(extension);
 
     fs::copy(path, &copy.0).map_err(|error| error.to_string())?;
 
     Ok(copy)
+}
+
+// nothing is there yet
+fn new_copy(extension: &str) -> Part {
+    let number = COPIES.fetch_add(1, Ordering::Relaxed);
+    let whole = paths::media_file("new", &number.to_string(), extension);
+
+    Part(paths::unfinished(&whole))
 }
 
 fn extension_of(path: &Path) -> String {
@@ -211,5 +250,46 @@ fn mimetype(extension: &str) -> &'static str {
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::movie::tests::sample;
+
+    fn prepare_sample(name: &str) -> (PreparedFile, Vec<u8>) {
+        paths::create_data_dirs().expect("failed to create the folders");
+
+        let file = prepare_file(&sample(name)).expect("failed to prepare");
+        let bytes = fs::read(&file.copy.0).expect("failed to read");
+
+        (file, bytes)
+    }
+
+    #[test]
+    fn a_video_goes_out_the_way_phones_expect_it() {
+        let (file, bytes) = prepare_sample("clip.mp4");
+        let place = |name: &[u8]| bytes.windows(4).position(|window| window == name);
+
+        assert_eq!(file.kind, Kind::Video);
+        assert_eq!(file.size, bytes.len() as u64);
+        assert_eq!(file.seconds, Some(2));
+
+        // the profile, what it leaves out, and the level
+        let facts = place(b"avcC").expect("it is h264") + 5;
+        assert_eq!(bytes[facts], 100);
+        assert_eq!(bytes[facts + 2], 42);
+
+        // it can start before all of it is loaded, and kept its sound
+        assert!(place(b"moov") < place(b"mdat"));
+        assert!(place(b"mp4a").is_some());
+    }
+
+    #[test]
+    fn a_sideways_video_is_upright_after_that() {
+        let (file, _) = prepare_sample("sideways.mp4");
+
+        assert_eq!(file.still.expect("it has a picture").size, (48, 64));
     }
 }

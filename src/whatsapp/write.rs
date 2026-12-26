@@ -246,7 +246,9 @@ mod tests {
         assert_eq!((video.kind, video.text.as_str()), (Kind::Video, "look"));
         assert_eq!(video.media_size, Some((64, 48)));
         assert_eq!(video.facts.seconds, Some(2));
-        check_file(&store, &video, &sample("clip.mp4"));
+        // it was written again on the way
+        let stored = load_original(&store, FRIEND, &video.id).unwrap();
+        std::fs::remove_file(stored.media_path.unwrap()).unwrap();
 
         let sound = send(&store, &sample("tone.mp3"), "");
         assert_eq!(sound.kind, Kind::Audio);

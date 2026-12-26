@@ -3,7 +3,7 @@ use iced::advanced::widget::operate;
 use iced::advanced::widget::operation::focusable::unfocus;
 use iced::widget::operation;
 
-use super::{App, CAPTION, COMPOSER, Dialog, EMOJI_SEARCH, FORWARD_SEARCH, Layer, Menu, Message};
+use super::{App, CAPTION, COMPOSER, Dialog, EMOJI_SEARCH, FORWARD_SEARCH, LOCK_FIELD, Layer, Menu, Message};
 
 // which field gets what is typed, none while something without a field lies over the chat
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -11,6 +11,10 @@ pub(super) struct TypingPlace(Option<&'static str>);
 
 impl App {
     pub(super) fn typing_place(&self) -> TypingPlace {
+        if self.lock.is_closed {
+            return TypingPlace(Some(LOCK_FIELD));
+        }
+
         TypingPlace(match &self.layer {
             Some(Layer::Dialog(Dialog::Forward(_) | Dialog::SendDocument(_))) => Some(FORWARD_SEARCH),
             Some(Layer::Menu { menu: Menu::React(_) | Menu::Emojis, .. }) => Some(EMOJI_SEARCH),

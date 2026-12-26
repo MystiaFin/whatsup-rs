@@ -6,6 +6,7 @@ mod desktop;
 mod media;
 mod memory;
 mod notification;
+mod password;
 mod paths;
 mod picture;
 mod store;

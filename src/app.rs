@@ -2,6 +2,7 @@ mod activity;
 mod appearance;
 mod avatars;
 mod blocking;
+mod call;
 mod chat;
 mod chat_menu;
 mod chat_selection;
@@ -24,11 +25,14 @@ mod hover;
 mod info;
 mod layers;
 mod links;
+mod lock;
 mod message_menu;
 mod new_chat;
 mod new_group;
 mod notifications;
 mod outbox;
+mod place;
+mod profile;
 mod panel;
 mod photos;
 mod pictures;
@@ -38,6 +42,7 @@ mod side;
 mod selection;
 mod recording;
 mod session;
+mod settings;
 mod sound;
 mod start;
 mod stickers;
@@ -49,9 +54,12 @@ pub use activity::ActivityMessage;
 pub use appearance::AppearanceMessage;
 pub use avatars::{Avatar, AvatarMessage};
 pub use blocking::BlockingMessage;
+#[cfg(test)]
+pub use call::tests::show_waiting_call;
+pub use call::{Call, CallMessage, CallStage};
 pub use chat::{ChatMessage, OpenChat, ScrollPlace};
 pub use chat_menu::{
-    ChatAction, MUTE_TIMES, TIMERS, block_action, last_actions, mute_action, row_actions,
+    ChatAction, MUTE_TIMES, TIMERS, block_action, last_actions, row_actions,
 };
 pub use chat_selection::ChatSelectionMessage;
 pub use contact_form::{ContactForm, ContactMessage, FIRST_NAME};
@@ -67,11 +75,14 @@ pub use start::StartMessage;
 pub use group::GroupAction;
 pub use history::OlderMessages;
 pub use hover::bubble_id;
-pub use info::{INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH};
+pub use info::{
+    INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, InfoPage, MEMBER_SEARCH, SharedPage, TILE,
+};
 pub use layers::{Anchor, Dialog, Layer, Menu, open_menu, open_menu_to};
 #[cfg(test)]
 pub use message_menu::tests::message as made_up_message;
-pub use links::split_links;
+pub use lock::{LOCK_FIELD, LOCK_TIMES, Lock, LockForm, LockMessage, NEW_PASSWORD};
+pub use links::{site_of, split_links};
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use new_chat::{NEW_CHAT_SEARCH, NUMBER_FIELD, NewChat, NewChatMessage, sections};
 pub use new_group::{GROUP_NAME, GROUP_SEARCH, GroupDetails, NewGroup, NewGroupMessage};
@@ -85,7 +96,9 @@ pub use pictures::prepare_now;
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
-pub use shortcuts::Shortcut;
+pub use profile::{PROFILE_FIELD, Profile, ProfileField, ProfileMessage};
+pub use settings::{SETTINGS_SEARCH, Settings, SettingsMessage, SettingsPart, choose_theme};
+pub use shortcuts::{ALL_SHORTCUTS, Shortcut};
 pub use side::SidePage;
 pub use selection::{Selection, SelectionMessage};
 pub use recording::{NewVoice, RecordingMessage};
@@ -142,6 +155,8 @@ pub struct App {
     pub screen: Screen,
     pub connection: Connection,
     pub toast: Option<Toast>,
+    pub call: Option<Call>,
+    call_count: u64,
     pub layer: Option<Layer>,
     // what it shows while the layer with it is open
     pub emoji_picker: EmojiPicker,
@@ -205,6 +220,8 @@ pub struct App {
     notifier: Notifier,
     // each has a notification on screen, or had one that was closed there
     notified_chats: HashSet<String>,
+    pub has_notifications: bool,
+    pub lock: Lock,
 }
 
 #[derive(Debug, Clone)]
@@ -225,6 +242,7 @@ pub enum Message {
     Filter(Filter),
     ShowAllChats,
     Chat(ChatMessage),
+    Call(CallMessage),
     // the id of a request, the phone took too long
     HistoryUnanswered(String),
     HistoryIsQuiet(u64),
@@ -237,6 +255,9 @@ pub enum Message {
     ActOnChat(String, ChatAction),
     ActOnGroup(GroupAction),
     NewChat(NewChatMessage),
+    Settings(SettingsMessage),
+    Profile(ProfileMessage),
+    Lock(LockMessage),
     NewGroup(NewGroupMessage),
     Contact(ContactMessage),
     // one step back to the list of chats
@@ -290,6 +311,21 @@ pub enum Message {
     Finished(Result<(), String>),
 }
 
+impl Message {
+    // keys, and what is pasted or dropped. everything else needs a button that can be seen
+    fn comes_from_the_window(&self) -> bool {
+        matches!(
+            self,
+            Message::Escape
+                | Message::Paste
+                | Message::Arrived(_)
+                | Message::NewChat(NewChatMessage::Open)
+                | Message::NewGroup(NewGroupMessage::Open)
+                | Message::Search(SearchMessage::ShowAll | SearchMessage::ShowInChat)
+        )
+    }
+}
+
 impl App {
     pub fn new(store: Arc<Store>) -> (Self, Task<Message>) {
         let (notifier, presses) = Notifier::start();
@@ -300,6 +336,8 @@ impl App {
             screen: Screen::Waiting,
             connection: Connection::Connecting,
             toast: None,
+            call: None,
+            call_count: 0,
             layer: None,
             emoji_picker: EmojiPicker::default(),
             viewer: None,
@@ -339,6 +377,8 @@ impl App {
             desktop: None,
             notifier,
             notified_chats: HashSet::new(),
+            has_notifications: settings::reads_notifications(&store),
+            lock: Lock::load(&store),
         };
 
         app.remove_expired();
@@ -357,6 +397,8 @@ impl App {
             Task::run(updates, Message::WhatsApp),
             ask_for_theme(),
             presses.map(Message::NotificationPressed),
+            place::go_back(),
+            app.focus_typing_place(),
         ]);
 
         (app, start)
@@ -370,6 +412,8 @@ impl App {
             self.watch_sound(),
             self.watch_recording(),
             self.watch_film(),
+            self.watch_call(),
+            self.watch_lock(),
         ])
     }
 
@@ -392,6 +436,13 @@ impl App {
     }
 
     fn route(&mut self, message: Message) -> Task<Message> {
+        if self.lock.is_closed && message.comes_from_the_window() {
+            // the question whether to log out
+            self.layer = None;
+
+            return Task::none();
+        }
+
         match message {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),
@@ -408,6 +459,7 @@ impl App {
             Message::Filter(filter) => self.choose_filter(filter),
             Message::ShowAllChats => self.show_all_chats(),
             Message::Chat(message) => return self.update_chat(message),
+            Message::Call(message) => return self.update_call(message),
             Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
             Message::HistoryIsQuiet(step) => return self.finish_first_load(step),
             Message::RemoveExpired => self.remove_expired(),
@@ -419,6 +471,9 @@ impl App {
             Message::OpenPerson(id) => return self.open_person(id),
             Message::Activity(message) => self.update_activities(message),
             Message::NewChat(message) => return self.update_new_chat(message),
+            Message::Settings(message) => return self.update_settings(message),
+            Message::Profile(message) => return self.update_profile(message),
+            Message::Lock(message) => return self.update_lock(message),
             Message::NewGroup(message) => return self.update_new_group(message),
             Message::Contact(message) => return self.update_contact(message),
             Message::LeaveSidePage => {

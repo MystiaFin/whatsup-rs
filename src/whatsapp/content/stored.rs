@@ -1,6 +1,6 @@
 use whatsapp_rust::prelude::{Jid, MessageExt, ProtoMessage, wa};
 
-use crate::store::{Kind, NewMessage, Quote};
+use crate::store::{Kind, Mentioned, NewMessage, Quote};
 
 use super::{Content, Shown, Timer, quote_text, read, to_seconds};
 
@@ -45,11 +45,33 @@ pub fn read_timer(message: &wa::Message) -> Option<Timer> {
     Some(Timer { seconds, set_at })
 }
 
+// the ids are written behind an @ in its text
+pub fn read_mentioned(message: &wa::Message) -> Mentioned {
+    let Some(context) = message.context_info() else {
+        return Mentioned::default();
+    };
+
+    Mentioned {
+        people: context.mentioned_jid.iter().map(|id| remove_device(id)).collect(),
+        has_everyone: context.non_jid_mentions.is_some_and(|count| count > 0),
+    }
+}
+
+pub fn find_mentions(proto: &[u8]) -> Option<Mentioned> {
+    let message = wa::Message::decode_from_slice(proto).ok()?;
+
+    Some(read_mentioned(&message))
+}
+
 // whether the message names one of these people or answers one of them
 pub fn mentions_any(message: &wa::Message, people: &[String]) -> bool {
     let Some(context) = message.context_info() else {
         return false;
     };
+
+    if read_mentioned(message).has_everyone {
+        return true;
+    }
 
     let mut named_ids = context.mentioned_jid.clone();
 

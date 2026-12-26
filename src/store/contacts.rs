@@ -79,21 +79,24 @@ impl Store {
     }
 
     pub fn display_name(&self, id: &str) -> Result<String> {
-        let connection = self.lock();
-        let id = resolve_id(&connection, id)?;
-
-        let names: Option<(Option<String>, Option<String>)> = connection
-            .query_row(
-                "SELECT full_name, push_name FROM contacts WHERE id = ?1",
-                [&id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-
-        let (full_name, push_name) = names.unwrap_or_default();
-
-        Ok(choose_name(&id, None, full_name, push_name))
+        name_of(&self.lock(), id)
     }
+}
+
+pub fn name_of(connection: &Connection, id: &str) -> Result<String> {
+    let id = resolve_id(connection, id)?;
+
+    let names: Option<(Option<String>, Option<String>)> = connection
+        .query_row(
+            "SELECT full_name, push_name FROM contacts WHERE id = ?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+
+    let (full_name, push_name) = names.unwrap_or_default();
+
+    Ok(choose_name(&id, None, full_name, push_name))
 }
 
 pub fn resolve_id(connection: &Connection, id: &str) -> Result<String> {

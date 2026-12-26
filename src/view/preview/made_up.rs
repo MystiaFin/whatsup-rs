@@ -133,6 +133,8 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
     store.set_full_name("3@s.whatsapp.net", "Citra Sample").unwrap();
     store.set_full_name("4@s.whatsapp.net", "Dewi Placeholder").unwrap();
     store.set_full_name("5@s.whatsapp.net", "مثال طويل لاسم شخص لا يتسع له المكان هنا أبدا").unwrap();
+    store.link_ids("221234567890123@lid", "12025550143@s.whatsapp.net").unwrap();
+    store.set_full_name("12025550143@s.whatsapp.net", "Eka Example").unwrap();
     store.set_unread(GROUP, 3).unwrap();
     store.set_unread("3@s.whatsapp.net", 128).unwrap();
 
@@ -156,7 +158,7 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
         ("g08", GROUP, ANA, "مرحبا، هل أنت قادم يوم السبت معنا إلى الجبل؟", 49, Sent, Text),
         ("g09", GROUP, "me", "ok", 30, Read, Text),
         ("g10", GROUP, "me", "See you there 👋", 29, Delivered, Text),
-        ("g11", GROUP, "me", "On my way", 28, Sent, Text),
+        ("g11", GROUP, "me", "On my way, @221234567890123 comes too", 28, Sent, Text),
         ("g12", GROUP, "me", "Just now", 1, Sending, Text),
         ("g13", GROUP, "me", "This one did not arrive", 1, Failed, Text),
         ("once", GROUP, ANA, "", 27, Sent, ViewOnce),
@@ -237,6 +239,10 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
     store.add_receipt(GROUP, "g10", ANA, seen(Some(1_700_000_000))).unwrap();
     store.add_receipt(GROUP, "g10", BIMA, seen(None)).unwrap();
     add_answers(&store, GROUP, ANA);
+
+    for group in [GROUP, "101@g.us"] {
+        store.set_group_members(group, &[ANA, BIMA, "3@s.whatsapp.net"].map(String::from)).unwrap();
+    }
 
     store.set_chat_name("102@g.us", "Last year").unwrap();
     store.set_archived("102@g.us", true).unwrap();

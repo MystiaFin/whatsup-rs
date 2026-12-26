@@ -5,7 +5,7 @@ mod player;
 mod source;
 mod video;
 
-pub use photo::{PhotoPlace, ShownPhoto, decode_photo, decode_square, decode_thumbnail, fit_photo};
+pub use photo::{PhotoPlace, ShownPhoto, decode_photo, decode_square, decode_thumbnail, decode_tile, fit_photo};
 pub use player::Player;
 pub use video::{first_picture, play_gif};
 

@@ -73,7 +73,7 @@ fn header(app: &App) -> Element<'_, Message> {
         (Connection::Offline, _) => String::from("offline"),
     };
 
-    let title = text("WhatsApp")
+    let title = text("Whatsup")
         .size(22)
         .font(style::BOLD)
         .style(style::ink(|colors| colors.title))

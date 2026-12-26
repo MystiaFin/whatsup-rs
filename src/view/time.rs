@@ -56,6 +56,17 @@ pub fn day_label(day: NaiveDate, today: NaiveDate) -> String {
     }
 }
 
+// above what was sent in the same month
+pub fn month_label(day: NaiveDate, today: NaiveDate) -> String {
+    let month = |day: NaiveDate| day.format("%B %Y").to_string();
+
+    if month(day) == month(today) {
+        return String::from("This month");
+    }
+
+    month(day)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +84,8 @@ mod tests {
         assert_eq!(day_label(day(18), today), "Wednesday");
         assert_eq!(day_label(day(14), today), "Saturday");
         assert_eq!(day_label(day(13), today), "13/03/2026");
+        assert_eq!(month_label(day(1), today), "This month");
+        assert_eq!(month_label(day(1), today + chrono::Days::new(30)), "March 2026");
         assert_eq!(day_label(day(21), today), "21/03/2026");
     }
 

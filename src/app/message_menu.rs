@@ -188,7 +188,11 @@ impl App {
                 Task::none()
             }
             MessageAction::Report => self.report(&id, ReportedFrom::Message),
-            MessageAction::Edit => self.start_edit(id, &message.text),
+            MessageAction::Edit => {
+                let text = self.written_text(&id).unwrap_or(message.text);
+
+                self.start_edit(id, &text)
+            }
             MessageAction::Delete => {
                 self.layer = Some(Layer::Dialog(Dialog::Delete(vec![id])));
 
@@ -327,6 +331,14 @@ impl App {
         })
     }
 
+    // with the ids of the people in it, whatsapp needs those instead of their names
+    pub(super) fn written_text(&self, id: &str) -> Option<String> {
+        let chat = self.open_chat.as_ref()?;
+        let original = self.store.original(&chat.id, id).ok()??;
+
+        Some(original.text)
+    }
+
     pub(super) fn say_offline(&mut self) -> Task<Message> {
         self.show_toast("You are offline. Try again when you are connected.");
 
@@ -371,6 +383,7 @@ pub mod tests {
             sender_name: String::from("Ana"),
             from_me,
             text: String::from("halo"),
+            mentions: Vec::new(),
             sent_at,
             status: Status::Sent,
             kind: Kind::Text,
@@ -379,6 +392,7 @@ pub mod tests {
             is_played: false,
             media_size: None,
             facts: store::FileFacts::default(),
+            card: None,
             is_starred: false,
             is_edited: false,
             is_pinned: false,

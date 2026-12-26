@@ -66,12 +66,12 @@ fn describe(reason: StopReason) -> String {
         StopReason::CodeExpired => "The QR code expired.",
         StopReason::LinkingFailed => "Your phone could not be linked.",
         StopReason::LoggedOut => "This device is no longer linked to your phone.",
-        StopReason::OpenedElsewhere => "WhatsApp is open in another window.",
+        StopReason::OpenedElsewhere => "Your account is open in another window.",
         StopReason::Outdated => "WhatsApp needs a newer version of this app.",
         StopReason::Banned { hours } => {
             return format!("WhatsApp banned this account for about {hours} hours.");
         }
-        StopReason::CouldNotStart => "WhatsApp could not be started.",
+        StopReason::CouldNotStart => "Whatsup could not be started.",
     };
 
     String::from(sentence)

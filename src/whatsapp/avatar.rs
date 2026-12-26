@@ -210,6 +210,21 @@ async fn look_up(
 
 // for the page about someone, only kept while that is open
 pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option<Handle>, String> {
+    load_full_size(client, id, picture::decode_large_avatar).await
+}
+
+// with its corners
+pub async fn load_whole_avatar(client: Arc<Client>, id: String) -> Result<Option<Handle>, String> {
+    const LONGEST_SIDE: u32 = 960;
+
+    load_full_size(client, id, |bytes| picture::decode_within(bytes, LONGEST_SIDE)).await
+}
+
+async fn load_full_size(
+    client: Arc<Client>,
+    id: String,
+    decoder: fn(&[u8]) -> Result<Handle, String>,
+) -> Result<Option<Handle>, String> {
     let _permit = LOOKUPS.acquire().await.map_err(|error| error.to_string())?;
 
     wait_while_blocked().await;
@@ -222,7 +237,7 @@ pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option
 
     let bytes = download(&client, found.url).await?;
 
-    decode(bytes, picture::decode_large_avatar).await.map(Some)
+    decode(bytes, decoder).await.map(Some)
 }
 
 async fn decode(

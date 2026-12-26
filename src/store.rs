@@ -2,8 +2,10 @@ mod account;
 mod avatars;
 mod chats;
 mod contacts;
+mod groups;
 mod history;
 mod link;
+mod mentions;
 mod messages;
 mod migrate;
 mod reactions;
@@ -15,16 +17,18 @@ mod settings;
 pub use avatars::SavedAvatar;
 pub use chats::{Chat, LastMessage};
 pub use contacts::Contact;
+pub use groups::CommonGroup;
 pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
+pub use mentions::Mentioned;
 pub use messages::{
-    Viewable,
+    CardPicture, Collection, LinkCard, Viewable,
     DELETED, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
     Sent, Status, Target, UnreadMessage,
 };
 pub use reactions::{Reaction, Reactor};
 pub use receipts::{Receiver, Seen};
 pub use search::Hit;
-pub use settings::{OWN_NUMBER, RESYNC_CHATS, RECENT_EMOJIS, SKIN_TONE, THEME};
+pub use settings::{APP_LOCK, APP_LOCK_SECONDS, NOTIFICATIONS, OWN_NUMBER, RESYNC_CHATS, RECENT_EMOJIS, SKIN_TONE, THEME};
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -109,7 +113,8 @@ impl Store {
              DELETE FROM system_messages;
              DELETE FROM saved_stickers;
              DELETE FROM calls;
-             DELETE FROM settings WHERE name <> 'theme';",
+             DELETE FROM group_members;
+             DELETE FROM settings WHERE name NOT IN ('theme', 'notifications');",
         )?;
 
         transaction.commit()

@@ -10,6 +10,8 @@ use crate::view::wallpaper::Pattern;
 pub enum AppearanceMessage {
     System(Mode),
     Switch,
+    // none follows the desktop
+    Choose(Option<Mode>),
     Rescaled(f32),
     Drawn(Pattern),
 }
@@ -70,7 +72,13 @@ impl App {
                 return self.draw_wallpaper();
             }
             AppearanceMessage::Switch => {
-                self.switch_theme();
+                let other = if self.is_dark() { Mode::Light } else { Mode::Dark };
+                self.choose_theme(Some(other));
+
+                return self.draw_wallpaper();
+            }
+            AppearanceMessage::Choose(theme) => {
+                self.choose_theme(theme);
 
                 return self.draw_wallpaper();
             }
@@ -101,14 +109,18 @@ impl App {
         self.appearance.chosen.unwrap_or(self.appearance.system) != Mode::Light
     }
 
-    fn switch_theme(&mut self) {
-        let (mode, name) = if self.is_dark() {
-            (Mode::Light, "light")
-        } else {
-            (Mode::Dark, "dark")
-        };
+    pub fn chosen_theme(&self) -> Option<Mode> {
+        self.appearance.chosen
+    }
 
-        self.appearance.chosen = Some(mode);
+    fn choose_theme(&mut self, theme: Option<Mode>) {
+        self.appearance.chosen = theme;
+
+        let name = match theme {
+            Some(Mode::Light) => "light",
+            Some(Mode::Dark) => "dark",
+            Some(Mode::None) | None => "system",
+        };
 
         if let Err(error) = self.store.set_setting(THEME, name) {
             self.show_failure("Could not save the theme", error);

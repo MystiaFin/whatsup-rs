@@ -2,6 +2,8 @@
 // `WHATSUP_SHOTS=/some/folder cargo test preview -- --ignored`
 // With `WHATSUP_ONLY=menu` only the pictures with this in their name.
 
+mod info;
+mod lock;
 mod made_up;
 mod showcase;
 mod side;
@@ -23,6 +25,7 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
+    ProfileField, ProfileMessage, SettingsMessage, SettingsPart,
     Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, ContactMessage, Dialog, NewChatMessage, NewGroupMessage,
     DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
     Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm, StartMessage,
@@ -34,7 +37,7 @@ use crate::media::movie::tests::sample;
 use crate::media::recording::Recording;
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Contact, Kind, Status, Store};
-use crate::whatsapp::{Activity, ActivityChange, Group, Member, PictureSource, StopReason, Update};
+use crate::whatsapp::{Username, Activity, ActivityChange, Group, Member, PictureSource, StopReason, Update};
 
 const SCALE: f32 = 1.25;
 const WIDE: Size = Size::new(1510.0, 800.0);
@@ -268,8 +271,12 @@ impl Preview {
         self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
         self.save(&format!("{name}-menu"), WIDE);
 
-        for (place, y) in [("below", 300.0), ("above", 720.0)] {
-            let pointer = Point::new(1100.0, y);
+        for (place, x, y) in [
+            ("below", 1100.0, 300.0),
+            ("above", 1100.0, 720.0),
+            ("beside", WIDE.width - 60.0, 500.0),
+        ] {
+            let pointer = Point::new(x, y);
             self.send(Message::OpenMenu(Menu::Message("g11".into()), pointer.into()));
             self.save(&format!("{name}-menu-{place}"), WIDE);
         }
@@ -325,14 +332,20 @@ impl Preview {
         self.save(&format!("{name}-new-document"), WIDE);
         self.send(Message::Pictures(PicturesMessage::Close));
 
-        let info = |id: &str| Message::Info(InfoMessage::Open(id.into()));
-        self.send(info("100@g.us"));
-        self.save(&format!("{name}-group-info"), WIDE);
-        self.send(Message::OpenMenu(Menu::Member("1@s.whatsapp.net".into()), Point::new(1250.0, 500.0).into()));
-        self.save(&format!("{name}-member-menu"), WIDE);
-        self.send(info("1@s.whatsapp.net"));
-        self.save(&format!("{name}-contact-info"), WIDE);
-        self.send(Message::HidePanel);
+        self.send(Message::Settings(SettingsMessage::Open));
+        self.save(&format!("{name}-settings"), WIDE);
+        self.send(Message::Settings(SettingsMessage::Show(SettingsPart::Chats)));
+        self.save(&format!("{name}-settings-theme"), WIDE);
+        self.send(Message::Settings(SettingsMessage::Show(SettingsPart::Profile)));
+        self.send(Message::Profile(ProfileMessage::AboutLoaded(Ok(Some("Climbing".into())))));
+        let username = Username { name: "example".into(), is_reserved: true };
+        self.send(Message::Profile(ProfileMessage::UsernameLoaded(Ok(Some(username)))));
+        self.save(&format!("{name}-settings-profile"), WIDE);
+        self.send(Message::Profile(ProfileMessage::Edit(ProfileField::Name)));
+        self.save(&format!("{name}-settings-edit"), WIDE);
+        self.app.side = None;
+
+        self.save_group_info(name);
         self.send(Message::OpenMenu(Menu::Chat("1@s.whatsapp.net".into()), Point::new(300.0, 300.0).into()));
         self.save(&format!("{name}-chat-menu"), WIDE);
         self.send(Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::new(1450.0, 50.0).into()));
@@ -598,6 +611,42 @@ impl Pointed {
 }
 
 #[test]
+fn a_menu_opens_at_the_pointer_in_a_scrolled_chat() {
+    let mut preview = Preview::new(std::env::temp_dir());
+    preview.open("100@g.us");
+
+    let mut chat = Pointed {
+        preview,
+        tree: Tree::empty(),
+        renderer: new_renderer(),
+        now: Instant::now(),
+        pointer: Point::ORIGIN,
+    };
+
+    // the chat is open at its end, so all of it is moved up
+    let pressed = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right));
+    let menus = (340..740).step_by(20).filter_map(|y| {
+        let pointer = Point::new(1430.0, y as f32);
+        chat.point_at(pointer);
+
+        let messages = chat.feed(pressed.clone());
+        chat.preview.send(Message::CloseLayer);
+
+        messages.into_iter().find_map(|message| match message {
+            Message::OpenMenu(Menu::Message(_), at) => Some((pointer, at.point)),
+            _ => None,
+        })
+    });
+    let menus: Vec<(Point, Point)> = menus.collect();
+
+    assert!(!menus.is_empty());
+
+    for (pointer, opened_at) in menus {
+        assert!(pointer.distance(opened_at) < 1.0, "{pointer} {opened_at}");
+    }
+}
+
+#[test]
 fn the_bar_belongs_to_the_bubble_under_the_pointer() {
     let folder = std::env::temp_dir().join(format!("whatsup-rs-hover-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -812,6 +861,8 @@ fn messages_can_change_their_shape() {
     ]
     .into_iter()
     .chain(side::steps())
+    .chain(info::steps())
+    .chain(lock::steps())
     {
         preview.send(message);
         preview.lay_out(&mut tree, &renderer);
@@ -939,10 +990,15 @@ fn preview() {
 
         preview.open("100@g.us");
         preview.save(&format!("{name}-chat"), WIDE);
+
+        crate::app::show_waiting_call(&mut preview.app, "1@s.whatsapp.net");
+        preview.save(&format!("{name}-call"), WIDE);
+        preview.app.call = None;
         preview.save(&format!("{name}-tall"), Size::new(1100.0, 2600.0));
 
         preview.save_message_layers(name);
         preview.save_viewer(name);
+        preview.save_contact_info(name);
 
         preview.open("2@s.whatsapp.net");
         preview.load_unfinished_photos();
@@ -1006,6 +1062,7 @@ fn preview() {
 
         preview.app.screen = Screen::Chats;
         preview.save_side(name);
+        preview.save_lock(name);
         preview.save_first_load(name);
     }
 }

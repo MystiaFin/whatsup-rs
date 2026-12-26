@@ -1,4 +1,4 @@
-use iced::border::{self, Radius};
+use iced::border;
 use iced::widget::{button, checkbox, container};
 use iced::{Background, Color, Theme};
 
@@ -29,7 +29,9 @@ pub fn hint(theme: &Theme) -> container::Style {
         .border(border::rounded(5))
 }
 
-pub const POPUP_RADIUS: f32 = 14.0;
+pub const POPUP_RADIUS: f32 = 16.0;
+// follows the round corners of the menu around it
+const MENU_LINE_RADIUS: f32 = 12.0;
 
 // menus and dialogs. the line keeps them apart from what lies below in the dark theme
 pub fn popup(radius: f32) -> impl Fn(&Theme) -> container::Style {
@@ -60,21 +62,18 @@ pub fn menu_entry(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-// as wide as the menu, so the first and the last one follow its round corners
-pub fn menu_line(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |theme, status| button::Style {
-        border: border::rounded(radius),
+pub fn menu_line(theme: &Theme, status: button::Status) -> button::Style {
+    button::Style {
+        border: border::rounded(MENU_LINE_RADIUS),
         ..menu_entry(theme, status)
     }
 }
 
 // lies over a line of a menu while the pointer is on it
-pub fn red_line(radius: Radius) -> impl Fn(&Theme) -> container::Style {
-    move |theme| {
-        container::Style::default()
-            .background(colors(theme).danger_soft)
-            .border(border::rounded(radius))
-    }
+pub fn red_line(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).danger_soft)
+        .border(border::rounded(MENU_LINE_RADIUS))
 }
 
 // the one i gave stays lit

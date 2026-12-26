@@ -5,10 +5,10 @@ mod quote;
 
 pub use buttons::{
     accent_button, key, new_chat_button, row_corner, bare_button, chat_row, chip, empty_picture, floating_button, photo_button, plain_button,
-    arrow_button, film_button, rail_button, soft_button, start_button, round_box, round_button,
+    arrow_button, film_button, page_button, rail_button, tab, soft_button, start_button, round_box, round_button,
 };
 pub use fields::{
-    composer, composer_input, form_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
+    choice, composer, composer_input, form_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
     search_box, search_input, switch,
 };
 pub use layers::{
@@ -421,6 +421,13 @@ pub fn film_shade(_theme: &Theme) -> container::Style {
         .add_stop(1.0, Color::BLACK.scale_alpha(0.6));
 
     container::Style::default().background(shade)
+}
+
+// over my own picture while the pointer is on it
+pub fn picture_shade(_theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(Color::BLACK.scale_alpha(0.5))
+        .border(border::rounded(ROUND))
 }
 
 pub fn photo_text(_colors: &Colors) -> Color {

@@ -2,7 +2,8 @@ use rusqlite::{Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
-use super::messages::DELETED;
+use super::mentions::name_mentions;
+use super::messages::{DELETED, read_mentions};
 
 // A message that contains the text someone looked for.
 #[derive(Debug, Clone)]
@@ -28,7 +29,7 @@ impl Store {
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
                     m.from_me, m.id,
                     CASE WHEN m.text LIKE ?1 ESCAPE '\\' THEN m.text ELSE m.file_name END,
-                    m.sent_at
+                    m.sent_at, CASE WHEN instr(m.text, '@') THEN m.proto END, m.edited
              FROM messages m
              LEFT JOIN chats c ON c.id = m.chat
              LEFT JOIN contacts p ON p.id = m.chat
@@ -46,6 +47,8 @@ impl Store {
         let rows = statement.query_map(params![pattern(text), chat, DELETED, limit], |row| {
             let chat: String = row.get(0)?;
             let sender: String = row.get(4)?;
+            let text: String = row.get(9)?;
+            let mentioned = read_mentions(row, 11)?;
 
             Ok(Hit {
                 chat_name: choose_name(&chat, row.get(1)?, row.get(2)?, row.get(3)?),
@@ -53,7 +56,7 @@ impl Store {
                 sender_name: choose_name(&sender, None, row.get(5)?, row.get(6)?),
                 from_me: row.get(7)?,
                 id: row.get(8)?,
-                text: row.get(9)?,
+                text: name_mentions(&connection, &text, mentioned.as_ref(), row.get(12)?)?.text,
                 sent_at: row.get(10)?,
             })
         })?;

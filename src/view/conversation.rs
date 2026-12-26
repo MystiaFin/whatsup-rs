@@ -9,7 +9,7 @@ use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
 use super::avatar::avatar;
 use super::click::{on_press_above, on_press_right};
 use super::ellipsis::ellipsis;
-use super::hint::{hinted, hinted_above, hinted_with, round_button};
+use super::hint::{hinted, hinted_above, hinted_with, icon_button, round_button};
 use super::hover_bar::{Bar, hover_area};
 use super::icon::{Icon, icon};
 use super::list_item::list_item;
@@ -23,7 +23,7 @@ use super::soft_shadow::lifted;
 use super::spinner::spinner;
 use super::{bubble, message_menu, pinned, recording, sound, start, style, time};
 use crate::app::{
-    Anchor, App, COMPOSER, ChatAction, ChatMessage, Draft, DraftMessage, InfoMessage, JUMP_TARGET,
+    Anchor, App, COMPOSER, CallMessage, ChatAction, ChatMessage, Draft, DraftMessage, InfoMessage, JUMP_TARGET,
     LIST_PADDING, Layer, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat,
     PicturesMessage, Purpose, RecordingMessage, SearchMessage, bubble_id, can_be_answered,
     Shortcut, open_menu_to,
@@ -108,7 +108,13 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .style(style::bare_button)
         .on_press(Message::Info(InfoMessage::Open(chat.id.clone())));
 
-    let line = row![who, search, menu]
+    let call = app.can_call(&chat.id).then(|| {
+        let start = Message::Call(CallMessage::Start(chat.id.clone()));
+
+        icon_button(Icon::Call, "Voice call", start)
+    });
+
+    let line = row![who, call, search, menu]
         .spacing(4)
         .align_y(Center);
 

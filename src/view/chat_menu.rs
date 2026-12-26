@@ -4,7 +4,7 @@ use super::dialog::{self, Choice};
 use super::icon::Icon;
 use super::popup::{self, Entry};
 use crate::app::{
-    App, ChatAction, ChatSelectionMessage, GroupAction, InfoMessage, MUTE_TIMES, Message, NewGroupMessage, row_actions,
+    App, ChatAction, ChatSelectionMessage, GroupAction, InfoMessage, LockMessage, MUTE_TIMES, Message, NewGroupMessage, row_actions,
 };
 use crate::whatsapp::Member;
 
@@ -22,7 +22,9 @@ pub fn all_chats<'a>() -> Element<'a, Message> {
         ..Entry::new(Icon::Leave, "Log out", Message::AskLogOut)
     };
 
-    popup::menu(vec![entries, vec![log_out]])
+    let lock = Entry::new(Icon::Lock, "App lock", Message::Lock(LockMessage::Close));
+
+    popup::menu(vec![entries, vec![lock, log_out]])
 }
 
 // none when the chat is gone

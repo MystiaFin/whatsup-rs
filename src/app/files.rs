@@ -61,7 +61,9 @@ impl App {
         id: &str,
     ) -> Option<impl Future<Output = Result<(PathBuf, String), Message>> + use<>> {
         let request = self.media_request(id, true)?;
-        let name = self.message(id)?.facts.name.clone();
+        // it can be older than the messages that are loaded
+        let message = self.store.message(&request.chat, id).ok()??;
+        let name = message.facts.name;
 
         Some(async move {
             let path = request.load_file().await.map_err(|problem| {

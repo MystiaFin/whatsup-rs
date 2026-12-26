@@ -1,15 +1,18 @@
+mod card;
 mod describe;
 mod file;
 mod preview;
 mod stored;
 
+pub use card::{has_large_picture, read_card, read_stored_card};
 pub use preview::{notice, preview, quote_text};
-pub use stored::{mentions_any, read_stored_file, read_timer, to_store};
+pub use stored::{find_mentions, mentions_any, read_mentioned, read_stored_file, read_timer, to_store};
 
 use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};
 
 use crate::store::{Kind, Media};
 
+use self::card::find_card;
 use self::describe::describe;
 pub use self::file::read_wave;
 use self::file::read_file;
@@ -93,7 +96,11 @@ pub fn read(message: &wa::Message) -> Content {
     }
 
     if let Some(text) = message.text_content() {
-        return show_text(text);
+        return Content::Show(Shown {
+            text: String::from(text),
+            media: find_card(base),
+            ..Shown::default()
+        });
     }
 
     if let Some(photo) = base.image_message.as_option() {

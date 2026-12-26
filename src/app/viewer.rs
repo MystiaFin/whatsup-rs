@@ -314,7 +314,7 @@ fn decode_thumbnails(requests: Vec<MediaRequest>, side: u32) -> Vec<(String, Opt
 }
 
 // a photo that was sent from here has no thumbnail, but its file is here
-fn read_file(request: &MediaRequest) -> Option<Vec<u8>> {
+pub(super) fn read_file(request: &MediaRequest) -> Option<Vec<u8>> {
     let source = request.source().ok()?;
 
     if source.kind != Kind::Photo {

@@ -77,6 +77,8 @@ pub async fn receive(
         return Ok(Some(Update::ChatsChanged));
     }
 
+    let mentioned = content::read_mentioned(&inbound.message);
+    let words = store.name_mentions(&words, Some(&mentioned))?;
     let preview = content::preview(&words, message.kind);
     let body = if source.is_group {
         format!("{}: {preview}", store.display_name(&sender)?)

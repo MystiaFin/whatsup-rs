@@ -1,5 +1,5 @@
 use iced::border;
-use iced::widget::{toggler, container, scrollable, text_editor, text_input};
+use iced::widget::{radio, toggler, container, scrollable, text_editor, text_input};
 use iced::{Background, Border, Color, Theme};
 
 use super::{ROUND, colors};
@@ -68,6 +68,21 @@ pub fn switch(theme: &Theme, status: toggler::Status) -> toggler::Style {
         text_color: None,
         border_radius: None,
         padding_ratio: 0.2,
+    }
+}
+
+// one of several
+pub fn choice(theme: &Theme, status: radio::Status) -> radio::Style {
+    let colors = colors(theme);
+    let (radio::Status::Active { is_selected } | radio::Status::Hovered { is_selected }) = status;
+    let line = if is_selected { colors.accent } else { colors.secondary };
+
+    radio::Style {
+        background: Color::TRANSPARENT.into(),
+        dot_color: colors.accent,
+        border_width: 2.0,
+        border_color: line,
+        text_color: Some(colors.text),
     }
 }
 

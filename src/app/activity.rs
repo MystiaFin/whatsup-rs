@@ -73,7 +73,7 @@ impl App {
     }
 
     pub(super) fn notice_typing(&mut self) {
-        if self.window_is_focused {
+        if self.is_looked_at() {
             self.activities.typed_at = Some(Instant::now());
         }
     }
@@ -200,7 +200,7 @@ impl App {
 
     // none while i look somewhere else, and for the chat with myself
     fn chat_in_front(&self) -> Option<String> {
-        if !self.window_is_focused || !self.is_online() {
+        if !self.is_looked_at() || !self.is_online() {
             return None;
         }
 

@@ -3,12 +3,12 @@ use iced::advanced::widget::{Id, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
 
-use crate::app::ScrollPlace;
+use crate::app::{Message, ScrollPlace};
 
 // far less than a pixel of any screen
 const NUDGE: f32 = 0.001;
 
-type OnMove<'a, Message> = Box<dyn Fn(ScrollPlace) -> Option<Message> + 'a>;
+type OnMove<'a> = Box<dyn Fn(ScrollPlace) -> Option<Message> + 'a>;
 
 /*
  * around a scrollable list. two things cost far too much without it:
@@ -19,20 +19,22 @@ type OnMove<'a, Message> = Box<dyn Fn(ScrollPlace) -> Option<Message> + 'a>;
  *
  * iced builds the whole view again after each message, so the app only hears of a move when it
  * has something to do
+ *
+ * and places inside a list count from its first line, but a menu needs its place in the window
  */
-pub struct ScrollArea<'a, Message> {
+pub struct ScrollArea<'a> {
     list: Element<'a, Message>,
-    on_move: OnMove<'a, Message>,
+    on_move: OnMove<'a>,
 }
 
-pub fn scroll_area<'a, Message>(list: impl Into<Element<'a, Message>>) -> ScrollArea<'a, Message> {
+pub fn scroll_area<'a>(list: impl Into<Element<'a, Message>>) -> ScrollArea<'a> {
     ScrollArea {
         list: list.into(),
         on_move: Box::new(|_| None),
     }
 }
 
-impl<'a, Message> ScrollArea<'a, Message> {
+impl<'a> ScrollArea<'a> {
     pub fn on_move(mut self, on_move: impl Fn(ScrollPlace) -> Option<Message> + 'a) -> Self {
         self.on_move = Box::new(on_move);
 
@@ -89,7 +91,7 @@ impl Operation for ReadPosition {
     }
 }
 
-impl<Message> ScrollArea<'_, Message> {
+impl ScrollArea<'_> {
     fn notice_move(
         &mut self,
         tree: &mut Tree,
@@ -118,7 +120,7 @@ impl<Message> ScrollArea<'_, Message> {
     }
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for ScrollArea<'_, Message> {
+impl Widget<Message, Theme, Renderer> for ScrollArea<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -173,6 +175,13 @@ impl<Message> Widget<Message, Theme, Renderer> for ScrollArea<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let mut messages = Vec::new();
+        let mut inner_shell = Shell::new(&mut messages);
+
+        if shell.is_event_captured() {
+            inner_shell.capture_event();
+        }
+
         self.list.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -180,9 +189,14 @@ impl<Message> Widget<Message, Theme, Renderer> for ScrollArea<'_, Message> {
             cursor,
             renderer,
             clipboard,
-            shell,
+            &mut inner_shell,
             viewport,
         );
+
+        let seen = tree.state.downcast_ref::<State>().seen;
+        let offset = seen.map_or(Vector::ZERO, |position| position.offset);
+
+        shell.merge(inner_shell, |message| message.moved_by(offset * -1.0));
 
         if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
             self.notice_move(tree, layout, renderer, shell);
@@ -239,8 +253,8 @@ impl<Message> Widget<Message, Theme, Renderer> for ScrollArea<'_, Message> {
     }
 }
 
-impl<'a, Message: 'a> From<ScrollArea<'a, Message>> for Element<'a, Message> {
-    fn from(area: ScrollArea<'a, Message>) -> Self {
+impl<'a> From<ScrollArea<'a>> for Element<'a, Message> {
+    fn from(area: ScrollArea<'a>) -> Self {
         Element::new(area)
     }
 }

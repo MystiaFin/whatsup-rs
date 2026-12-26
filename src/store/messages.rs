@@ -1,20 +1,24 @@
 pub mod add;
 mod change;
+mod collection;
 mod facts;
 mod target;
 mod unsent;
 
+pub use collection::Collection;
 pub use facts::FileFacts;
 pub use target::{Original, PinnedMessage, Target};
 pub use unsent::Sent;
 
 use std::path::PathBuf;
 
-use rusqlite::{OptionalExtension, Result, Row, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 
 use super::Store;
 use super::contacts::choose_name;
+use super::mentions::{Mention, Mentioned, NamedText, name_mentions};
 use super::reactions::{Reaction, reactions_in};
+use crate::whatsapp::{find_mentions, read_card};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
@@ -198,7 +202,9 @@ pub struct Message {
     pub sender: String,
     pub sender_name: String,
     pub from_me: bool,
+    // with names in place of the ids in mentions
     pub text: String,
+    pub mentions: Vec<Mention>,
     pub sent_at: i64,
     pub status: Status,
     pub kind: Kind,
@@ -207,6 +213,8 @@ pub struct Message {
     pub media_path: Option<PathBuf>,
     pub media_size: Option<(u32, u32)>,
     pub facts: FileFacts,
+    // of a text with a link
+    pub card: Option<LinkCard>,
     // a voice message, by me when i got it and by the other side when i sent it
     pub is_played: bool,
     pub is_starred: bool,
@@ -251,6 +259,23 @@ pub struct MediaSource {
 const SAME_AUTHOR: &str = "(from_me = 1 OR ?3 = COALESCE(
     (SELECT phone FROM id_links WHERE lid = messages.sender), messages.sender))";
 
+// what the sender found behind a link
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkCard {
+    pub title: String,
+    pub description: String,
+    pub picture: CardPicture,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CardPicture {
+    None,
+    // it came with the message
+    Small,
+    // it has to be downloaded
+    Large,
+}
+
 // a photo or video, as the viewer lists them
 pub struct Viewable {
     pub id: String,
@@ -259,12 +284,35 @@ pub struct Viewable {
     pub seconds: Option<u32>,
 }
 
-// the columns are those of the question in `messages`
-fn read_message(row: &Row<'_>) -> Result<Message> {
+// ?4 is the time now, ?5 stands for me
+const QUESTION: &str = "
+SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
+       m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path,
+       m.rowid, m.kind, m.media_width, m.media_height, m.starred, m.edited,
+       m.pinned_until > ?4, m.quote_id, COALESCE(ql.phone, m.quote_sender),
+       m.quote_text, q.full_name, q.push_name,
+       COALESCE((SELECT from_me FROM messages
+                 WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0),
+       m.file_name, m.file_size, m.seconds, m.pages, m.wave,
+       m.played, CASE WHEN m.kind = 0 THEN m.image END,
+       CASE WHEN instr(m.text, '@') THEN m.proto END
+FROM messages m
+LEFT JOIN id_links l ON l.lid = m.sender
+LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
+LEFT JOIN id_links ql ON ql.lid = m.quote_sender
+LEFT JOIN contacts q ON q.id = COALESCE(ql.phone, m.quote_sender)
+";
+
+// the columns are those of the question above
+fn read_message(connection: &Connection, row: &Row<'_>) -> Result<Message> {
     let sender: String = row.get(1)?;
     let media_path: Option<String> = row.get(9)?;
     let width: Option<u32> = row.get(12)?;
     let height: Option<u32> = row.get(13)?;
+    let card: Option<Vec<u8>> = row.get(29)?;
+    let text: String = row.get(5)?;
+    let is_edited = row.get(15)?;
+    let NamedText { text, mentions } = name_mentions(connection, &text, read_mentions(row, 30)?.as_ref(), is_edited)?;
 
     Ok(Message {
         row: row.get(10)?,
@@ -272,7 +320,8 @@ fn read_message(row: &Row<'_>) -> Result<Message> {
         sender_name: choose_name(&sender, None, row.get(2)?, row.get(3)?),
         sender,
         from_me: row.get(4)?,
-        text: row.get(5)?,
+        text,
+        mentions,
         sent_at: row.get(6)?,
         status: Status::from_number(row.get(7)?),
         kind: Kind::from_number(row.get(11)?),
@@ -286,26 +335,35 @@ fn read_message(row: &Row<'_>) -> Result<Message> {
             pages: row.get(26)?,
             wave: row.get(27)?,
         },
+        card: card.and_then(|card| read_card(&card)),
         is_played: row.get(28)?,
         is_starred: row.get(14)?,
-        is_edited: row.get(15)?,
+        is_edited,
         is_pinned: row.get(16)?,
-        quote: read_quote(row)?,
+        quote: read_quote(connection, row)?,
         reactions: Vec::new(),
     })
 }
 
-fn read_quote(row: &Row<'_>) -> Result<Option<ShownQuote>> {
+// none when the message is not stored as a whole
+pub fn read_mentions(row: &Row<'_>, column: usize) -> Result<Option<Mentioned>> {
+    let proto: Option<Vec<u8>> = row.get(column)?;
+
+    Ok(proto.and_then(|proto| find_mentions(&proto)))
+}
+
+fn read_quote(connection: &Connection, row: &Row<'_>) -> Result<Option<ShownQuote>> {
     let Some(id) = row.get(17)? else {
         return Ok(None);
     };
 
     let sender = row.get::<_, Option<String>>(18)?.unwrap_or_default();
+    let text = row.get::<_, Option<String>>(19)?.unwrap_or_default();
 
     Ok(Some(ShownQuote {
         id,
         from_me: row.get(22)?,
-        text: row.get::<_, Option<String>>(19)?.unwrap_or_default(),
+        text: name_mentions(connection, &text, None, false)?.text,
         sender_name: choose_name(&sender, None, row.get(20)?, row.get(21)?),
     }))
 }
@@ -315,32 +373,19 @@ impl Store {
     pub fn messages(&self, chat: &str, limit: u32, until: Option<i64>) -> Result<Vec<Message>> {
         let connection = self.lock();
 
-        let mut statement = connection.prepare_cached(
-            "SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
-                    m.text, m.sent_at, m.status, m.image IS NOT NULL, m.image_path,
-                    m.rowid, m.kind, m.media_width, m.media_height, m.starred, m.edited,
-                    m.pinned_until > ?4, m.quote_id, COALESCE(ql.phone, m.quote_sender),
-                    m.quote_text, q.full_name, q.push_name,
-                    COALESCE((SELECT from_me FROM messages
-                              WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0),
-                    m.file_name, m.file_size, m.seconds, m.pages, m.wave,
-                    m.played
-             FROM messages m
-             LEFT JOIN id_links l ON l.lid = m.sender
-             LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
-             LEFT JOIN id_links ql ON ql.lid = m.quote_sender
-             LEFT JOIN contacts q ON q.id = COALESCE(ql.phone, m.quote_sender)
+        let mut statement = connection.prepare_cached(&format!(
+            "{QUESTION}
              WHERE m.chat = ?1 AND m.hidden = 0
                AND (m.sent_at, m.rowid) <= (
                    COALESCE((SELECT sent_at FROM messages WHERE rowid = ?3), 9223372036854775807),
                    COALESCE(?3, 9223372036854775807))
              ORDER BY m.sent_at DESC, m.rowid DESC
-             LIMIT ?2",
-        )?;
+             LIMIT ?2"
+        ))?;
 
         let now = chrono::Utc::now().timestamp();
 
-        let rows = statement.query_map(params![chat, limit, until, now, ME], read_message)?;
+        let rows = statement.query_map(params![chat, limit, until, now, ME], |row| read_message(&connection, row))?;
 
         let mut messages: Vec<Message> = rows.collect::<Result<_>>()?;
         messages.reverse();

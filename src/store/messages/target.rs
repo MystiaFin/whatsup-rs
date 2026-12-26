@@ -2,7 +2,8 @@ use rusqlite::{OptionalExtension, Result};
 
 use super::super::Store;
 use super::super::contacts::resolve_id;
-use super::{Kind, Media, Status};
+use super::super::mentions::name_mentions;
+use super::{Kind, Media, Status, read_mentions};
 
 // what it takes to point whatsapp at a message
 #[derive(Debug, Clone, PartialEq)]
@@ -124,15 +125,19 @@ impl Store {
         let now = chrono::Utc::now().timestamp();
 
         let mut statement = connection.prepare_cached(
-            "SELECT id, COALESCE(NULLIF(text, ''), file_name, ''), kind FROM messages
+            "SELECT id, COALESCE(NULLIF(text, ''), file_name, ''), kind,
+                    CASE WHEN instr(text, '@') THEN proto END, edited FROM messages
              WHERE chat = ?1 AND hidden = 0 AND pinned_until > ?2
              ORDER BY pinned_until DESC, rowid DESC",
         )?;
 
         let pinned = statement.query_map(rusqlite::params![chat, now], |row| {
+            let text: String = row.get(1)?;
+            let mentioned = read_mentions(row, 3)?;
+
             Ok(PinnedMessage {
                 id: row.get(0)?,
-                text: row.get(1)?,
+                text: name_mentions(&connection, &text, mentioned.as_ref(), row.get(4)?)?.text,
                 kind: Kind::from_number(row.get(2)?),
             })
         })?;

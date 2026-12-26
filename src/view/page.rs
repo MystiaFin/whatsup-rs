@@ -1,4 +1,4 @@
-use iced::widget::{Column, button, container, row, scrollable, text, text_input};
+use iced::widget::{Column, button, column, container, row, scrollable, text, text_input};
 use iced::{Center, Element, Fill, Padding};
 
 use super::hint::icon_button;
@@ -7,12 +7,14 @@ use super::scroll_area::scroll_area;
 use super::{search, style};
 use crate::app::Message;
 
+const ICON_GAP: f32 = 22.0;
 const HEADER_HEIGHT: f32 = 64.0;
 // how far the content is from the left edge
 pub const SIDE: f32 = 21.0;
 pub const SIGN: f32 = 44.0;
 const ACTION_HEIGHT: f32 = 58.0;
 const ROW_HEIGHT: f32 = 64.0;
+const DETAILED_HEIGHT: f32 = 68.0;
 
 // the line above a page that closes to the right or left
 pub fn closed_by<'a>(title: &'a str, extra: Option<Element<'a, Message>>) -> Element<'a, Message> {
@@ -62,6 +64,33 @@ fn round_sign<'a>(shape: Icon) -> Element<'a, Message> {
         .center(SIGN)
         .style(style::badge)
         .into()
+}
+
+// what it opens and a few words about that
+pub fn detailed_row<'a>(
+    shape: Icon,
+    label: &'a str,
+    details: &'a str,
+    message: Message,
+) -> Element<'a, Message> {
+    let details = text(details)
+        .size(13.5)
+        .style(style::ink(|colors| colors.secondary));
+    let words = column![text(label).size(16), details].spacing(3);
+    let line = row![icon(shape, 24.0, |colors| colors.secondary), words]
+        .spacing(ICON_GAP)
+        .align_y(Center);
+
+    row_button(line, DETAILED_HEIGHT, message)
+}
+
+pub fn red_row<'a>(shape: Icon, label: &'a str, message: Message) -> Element<'a, Message> {
+    let label = text(label).size(16).style(style::ink(|colors| colors.danger));
+    let line = row![icon(shape, 24.0, |colors| colors.danger), label]
+        .spacing(ICON_GAP)
+        .align_y(Center);
+
+    row_button(line, DETAILED_HEIGHT, message)
 }
 
 pub fn wide_row<'a>(content: impl Into<Element<'a, Message>>, message: Message) -> Element<'a, Message> {
@@ -116,6 +145,37 @@ pub fn form_field<'a>(
     }
 
     Column::new().push(name).push(field).spacing(6).into()
+}
+
+// changes one line of a page at its place
+pub fn edit_line<'a>(
+    id: &'static str,
+    hint: &'static str,
+    value: &str,
+    on_input: fn(String) -> Message,
+    save: Message,
+    stop: Message,
+) -> Element<'a, Message> {
+    let field = text_input(hint, value)
+        .id(id)
+        .on_input(on_input)
+        .on_submit(save.clone())
+        .size(15)
+        .padding(0)
+        .style(style::search_input);
+    let field = container(field)
+        .padding([10, 14])
+        .width(Fill)
+        .style(style::search_field);
+
+    row![
+        field,
+        icon_button(Icon::Tick, "Save", save),
+        icon_button(Icon::Close, "Cancel", stop)
+    ]
+    .spacing(4)
+    .align_y(Center)
+    .into()
 }
 
 // the one thing a form does, at its end

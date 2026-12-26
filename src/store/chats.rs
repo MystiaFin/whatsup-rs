@@ -2,7 +2,8 @@ use rusqlite::{OptionalExtension, Result, params};
 
 use super::Store;
 use super::contacts::{choose_name, resolve_id};
-use super::messages::{DELETED, Kind, Status};
+use super::mentions::name_mentions;
+use super::messages::{DELETED, Kind, Status, read_mentions};
 
 #[derive(Debug, Clone)]
 pub struct Chat {
@@ -71,7 +72,8 @@ impl Store {
                     COALESCE(l.phone, m.sender), s.full_name, s.push_name,
                     COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,
                     COALESCE(c.archived, 0), COALESCE(c.marked_unread, 0),
-                    COALESCE(c.mentions, 0), COALESCE(c.has_left, 0)
+                    COALESCE(c.mentions, 0), COALESCE(c.has_left, 0),
+                    CASE WHEN instr(m.text, '@') THEN m.proto END, m.edited
              FROM (SELECT chat FROM messages
                    UNION SELECT id FROM chats WHERE emptied_at > 0) known
              LEFT JOIN messages m ON m.rowid = (
@@ -91,7 +93,12 @@ impl Store {
 
             let last = match sender {
                 Some(sender) => Some(LastMessage {
-                    text: row.get(5)?,
+                    text: {
+                        let text: String = row.get(5)?;
+                        let mentioned = read_mentions(row, 19)?;
+
+                        name_mentions(&connection, &text, mentioned.as_ref(), row.get(20)?)?.text
+                    },
                     from_me: row.get(6)?,
                     kind: Kind::from_number(row.get(8)?),
                     status: Status::from_number(row.get(9)?),

@@ -88,6 +88,7 @@ fn read_group(
         None => String::new(),
     };
 
+    save_members(metadata, own_ids, store)?;
     store.set_left(&metadata.id.to_non_ad_string(), !i_am_member)?;
 
     if let Some(subject) = &metadata.subject {
@@ -102,6 +103,23 @@ fn read_group(
         i_am_admin,
         members,
     })
+}
+
+// tells later which groups i have in common with someone
+pub fn save_members(
+    metadata: &GroupMetadata,
+    own_ids: &[Option<Jid>],
+    store: &Store,
+) -> rusqlite::Result<()> {
+    let mut people = Vec::new();
+
+    for participant in &metadata.participants {
+        if !is_one_of(participant, own_ids) {
+            people.push(member_id(participant).to_non_ad_string());
+        }
+    }
+
+    store.set_group_members(&metadata.id.to_non_ad_string(), &people)
 }
 
 // a phone number has a name more often than a private id

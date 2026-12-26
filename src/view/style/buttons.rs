@@ -223,6 +223,25 @@ pub fn new_chat_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+// oval, on the page about a chat
+pub fn page_button(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+
+    calm_button(colors.field, colors.text, status)
+}
+
+// the open one of several pages stands on a line
+pub fn tab(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, _status| {
+        let colors = colors(theme);
+
+        button::Style {
+            text_color: if is_open { colors.accent } else { colors.secondary },
+            ..button::Style::default()
+        }
+    }
+}
+
 // one of the digits
 pub fn key(theme: &Theme, status: button::Status) -> button::Style {
     let colors = colors(theme);

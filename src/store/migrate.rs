@@ -3,7 +3,7 @@ use whatsapp_rust::prelude::{ProtoMessage, wa};
 
 use super::messages::add::set_file;
 use super::removal::forget_view_once;
-use crate::whatsapp::{read_stored_file, read_wave};
+use crate::whatsapp::{read_stored_card, read_stored_file, read_wave};
 
 // Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
@@ -159,7 +159,22 @@ UPDATE messages SET played = 1 WHERE from_me = 1 AND EXISTS (
     WHERE chat = messages.chat AND message = messages.id AND played_at IS NOT NULL);
 ";
 
-const NEWEST: i64 = 7;
+const VERSION_8: &str = "
+-- the page about a chat counts these with every new message
+CREATE INDEX shared_files ON messages (chat, sent_at) WHERE kind IN (1, 4, 5, 8, 12);
+CREATE INDEX messages_with_links ON messages (chat, sent_at) WHERE instr(text, '://') > 0;
+CREATE INDEX starred_messages ON messages (chat, sent_at) WHERE starred = 1;
+
+-- without me
+CREATE TABLE group_members (
+    chat   TEXT NOT NULL,
+    person TEXT NOT NULL,
+    PRIMARY KEY (chat, person)
+);
+CREATE INDEX groups_of_a_person ON group_members (person);
+";
+
+const NEWEST: i64 = 9;
 
 // Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -196,14 +211,25 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(VERSION_6)?;
     }
 
-    transaction.execute_batch(VERSION_7)?;
+    if version < 7 {
+        transaction.execute_batch(VERSION_7)?;
+    }
+
+    if version < 8 {
+        transaction.execute_batch(VERSION_8)?;
+    }
 
     // needs all columns
     if version < 6 {
         replace_labels(&transaction)?;
     }
 
-    add_waves(&transaction)?;
+    if version < 7 {
+        add_waves(&transaction)?;
+    }
+
+    add_cards(&transaction)?;
+
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
     transaction.commit()
@@ -254,6 +280,33 @@ fn replace_labels(connection: &Connection) -> Result<()> {
 
     for (row, file) in found {
         set_file(connection, row, &file)?;
+    }
+
+    Ok(())
+}
+
+// earlier versions only showed the words of a message with a link
+fn add_cards(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, proto FROM messages
+         WHERE kind = 0 AND image IS NULL AND proto IS NOT NULL AND text LIKE '%.%'",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        let proto: Vec<u8> = row.get(1)?;
+
+        if let Some(card) = read_stored_card(&proto) {
+            found.push((row.get::<_, i64>(0)?, card));
+        }
+    }
+
+    for (row, card) in found {
+        connection.execute(
+            "UPDATE messages SET image = ?2, media_width = ?3, media_height = ?4 WHERE rowid = ?1",
+            params![row, card.proto, card.width, card.height],
+        )?;
     }
 
     Ok(())
@@ -488,6 +541,58 @@ mod tests {
             .query_row("SELECT wave FROM messages WHERE id = 'B'", [], |row| row.get(0))
             .unwrap();
         assert_eq!(wave, [0, 50, 100]);
+    }
+
+    #[test]
+    fn version_7_learns_to_find_what_was_shared() {
+        let mut connection = old_database();
+        let versions = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7];
+
+        for version in versions {
+            connection.execute_batch(version).unwrap();
+        }
+
+        connection.pragma_update(None, "user_version", 7).unwrap();
+        let kinds = read_kinds(&connection);
+
+        run(&mut connection).unwrap();
+
+        assert_eq!(read_kinds(&connection), kinds);
+        assert!(connection.prepare("SELECT person FROM group_members").is_ok());
+    }
+
+    #[test]
+    fn version_8_learns_what_is_behind_a_link() {
+        let mut connection = old_database();
+        let versions = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8];
+
+        for version in versions {
+            connection.execute_batch(version).unwrap();
+        }
+
+        let mut link = wa::message::ExtendedTextMessage::default();
+        link.text = Some("https://example.com".into());
+        link.title = Some("Example".into());
+
+        let mut message = wa::Message::default();
+        message.extended_text_message = whatsapp_rust::prelude::MessageField::some(link);
+
+        connection.pragma_update(None, "user_version", 8).unwrap();
+        connection
+            .execute(
+                "UPDATE messages SET proto = ?1, kind = 0, image = NULL, text = 'https://example.com'
+                 WHERE id = 'A'",
+                [message.encode_to_vec()],
+            )
+            .unwrap();
+
+        run(&mut connection).unwrap();
+
+        let card: Vec<u8> = connection
+            .query_row("SELECT image FROM messages WHERE id = 'A'", [], |row| row.get(0))
+            .unwrap();
+
+        assert_eq!(crate::whatsapp::read_card(&card).unwrap().title, "Example");
     }
 
     #[test]

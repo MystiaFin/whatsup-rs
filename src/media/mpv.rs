@@ -4,6 +4,8 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, LazyLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use libloading::Library;
 
@@ -12,15 +14,10 @@ const LIBRARY: &str = "libmpv-2.dll";
 #[cfg(not(windows))]
 const LIBRARY: &str = "libmpv.so.2";
 
-const OPTIONS: &[(&str, &str)] = &[
-    ("vo", "libmpv"),
-    ("ao", if cfg!(test) { "null" } else { "" }),
-    ("audio-client-name", "whatsup-rs"),
-    // without a sound card the pictures still move
-    ("audio-fallback-to-null", "yes"),
-    // the last picture stays
-    ("keep-open", "yes"),
-    // a file from a stranger is only read as a video, and leads to no other file
+type Options = [(&'static str, &'static str)];
+
+// a file is only read as a video, and leads to no other file. it can come from a stranger
+const READING: &Options = &[
     ("config", "no"),
     ("ytdl", "no"),
     ("load-scripts", "no"),
@@ -32,11 +29,39 @@ const OPTIONS: &[(&str, &str)] = &[
     ("cache", "no"),
     ("demuxer-max-bytes", "8MiB"),
     ("demuxer-max-back-bytes", "1MiB"),
+];
+
+const PLAYING: &Options = &[
+    ("vo", "libmpv"),
+    ("ao", if cfg!(test) { "null" } else { "" }),
+    ("audio-client-name", "whatsup-rs"),
+    // without a sound card the pictures still move
+    ("audio-fallback-to-null", "yes"),
+    // the last picture stays
+    ("keep-open", "yes"),
     // the usual way to scale keeps two cores busy, this one a tenth of that
     ("sws-allow-zimg", "no"),
     ("sws-fast", "yes"),
     ("vd-lavc-threads", "2"),
 ];
+
+// what every phone plays. some refuse a video that names a higher level or has all 256 shades,
+// as screen recorders like to write them
+const CONVERTING: &Options = &[
+    ("of", "mp4"),
+    ("ofopts", "movflags=+faststart"),
+    ("ovc", "libx264"),
+    ("ovcopts", "preset=veryfast,crf=23,profile=high,level=4.2,maxrate=8M,bufsize=16M"),
+    ("oac", "aac"),
+    ("oacopts", "b=128k"),
+    ("audio-channels", "stereo"),
+    (
+        "vf",
+        "lavfi=[scale=w=min(iw\\,1920):h=min(ih\\,1920):force_original_aspect_ratio=decrease\
+         :force_divisible_by=2:out_range=tv,format=yuv420p,setsar=1]",
+    ),
+];
+const LONGEST_CONVERSION: Duration = Duration::from_secs(10 * 60);
 
 const END_OF_FILE: c_int = 7;
 const HAS_PICTURE: u64 = 1;
@@ -132,6 +157,13 @@ unsafe impl Sync for Player {}
 
 impl Player {
     pub fn open(path: &Path) -> Result<Self, String> {
+        Self::start(path, READING.iter().chain(PLAYING).copied())
+    }
+
+    fn start<'a>(
+        path: &Path,
+        options: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, String> {
         let mpv = mpv()?;
         // SAFETY: the core is checked below
         let core = unsafe { (mpv.mpv_create)() };
@@ -142,7 +174,7 @@ impl Player {
 
         let player = Self { core, mpv };
 
-        for (name, value) in OPTIONS {
+        for (name, value) in options {
             let (name, value) = (to_text(name), to_text(value));
 
             // an option that this version does not have is no reason to stop
@@ -279,6 +311,31 @@ impl Drop for Screen {
     fn drop(&mut self) {
         // SAFETY: the player is still here, mpv wants the context to end first
         unsafe { (self.player.mpv.mpv_render_context_free)(self.context) };
+    }
+}
+
+// writes the video again in the way that phones expect it. takes some seconds, so not on the
+// thread that draws
+pub fn convert(from: &Path, to: &Path) -> Result<(), String> {
+    let target = to.to_string_lossy();
+    let options = READING.iter().chain(CONVERTING).copied();
+    let player = Player::start(from, options.chain([("o", &*target)]))?;
+    let latest = Instant::now() + LONGEST_CONVERSION;
+
+    while !player.has_ended() {
+        if Instant::now() > latest {
+            return Err(String::from("the video takes too long to convert"));
+        }
+
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    // the end of the file is written now
+    drop(player);
+
+    match to.metadata() {
+        Ok(about) if about.len() > 0 => Ok(()),
+        _ => Err(String::from("the video could not be converted")),
     }
 }
 

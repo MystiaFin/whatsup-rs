@@ -23,6 +23,9 @@ pub enum Icon {
     AddGroupLine,
     AddPerson,
     AddPersonLine,
+    Call,
+    HangUp,
+    MicrophoneOff,
     Mail,
     Archive,
     Back,
@@ -30,6 +33,7 @@ pub enum Icon {
     Blocked,
     Bubble,
     Chats,
+    ChatsLine,
     Clear,
     Clip,
     Clock,
@@ -48,6 +52,14 @@ pub enum Icon {
     Group,
     Info,
     Leave,
+    Profile,
+    Key,
+    Link,
+    Lock,
+    At,
+    Camera,
+    Keyboard,
+    Help,
     Loud,
     Microphone,
     Moon,
@@ -57,6 +69,7 @@ pub enum Icon {
     Pause,
     Person,
     Photo,
+    Photos,
     Pin,
     PinLine,
     Play,
@@ -114,6 +127,18 @@ impl Icon {
                 "<circle cx='9.500' cy='8.500' r='3.200'/>
                  <path d='M3 18.500v-1.500c0-2.300 3.200-3.500 6.500-3.500s6.500 1.200 6.500 3.500v1.500zM19 7v5.600M16.200 9.800h5.600'/>"
             ),
+            Icon::Call => outline!(
+                "0 0 24 24",
+                "<path d='M6.500 3.500h3l1.500 4.500-2 1.500a12 12 0 0 0 5.500 5.500l1.500-2 4.500 1.500v3a2.500 2.500 0 0 1-2.700 2.500C10.500 19.300 4.700 13.500 4 6.200a2.500 2.500 0 0 1 2.500-2.700z'/>"
+            ),
+            Icon::HangUp => outline!(
+                "0 0 24 24",
+                "<path d='M3 14.500c0-3 4-5.500 9-5.500s9 2.500 9 5.500v1.500l-5 .800-.800-3a11 11 0 0 0-6.400 0l-.800 3-5-.800z' fill='#000'/>"
+            ),
+            Icon::MicrophoneOff => outline!(
+                "0 0 24 24",
+                "<path d='M9 9v2.500a3 3 0 0 0 4.700 2.400M15 11V6.500a3 3 0 0 0-5.700-1.300M5.500 11.500a6.500 6.500 0 0 0 10 5.500M18.500 11.500a6.500 6.500 0 0 1-.700 3M12 18v3M4 3l16 17'/>"
+            ),
             Icon::Mail => outline!(
                 "0 0 24 24",
                 "<rect x='3' y='5' width='18' height='14' rx='1.800'/><path d='M3.500 7l8.500 5.800L20.500 7'/>"
@@ -148,6 +173,10 @@ impl Icon {
                 "<circle cx='12' cy='12' r='8.5'/><path d='M6 6l12 12'/>"
             ),
             // filled because it is always the open page, the lines are holes
+            Icon::ChatsLine => outline!(
+                "0 0 24 24",
+                "<path d='M3 5h17a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V8zM9.500 10h8M9.500 14h5.500'/>"
+            ),
             Icon::Chats => outline!(
                 "0 0 24 24",
                 "<path fill='#000' stroke='none' fill-rule='evenodd'
@@ -289,6 +318,44 @@ impl Icon {
                 "0 0 24 24",
                 "<path stroke-width='3' d='M12 5.5v.01M12 12v.01M12 18.5v.01'/>"
             ),
+            Icon::Profile => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/><circle cx='12' cy='10' r='2.8'/>
+                 <path d='M6.300 18.200c1.200-2 3.300-3 5.700-3s4.500 1 5.700 3'/>"
+            ),
+            Icon::At => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='3.800'/>
+                 <path d='M15.800 8.500v4.700a2.400 2.400 0 0 0 4.800 0V12a8.600 8.600 0 1 0-3.500 6.900'/>"
+            ),
+            Icon::Camera => outline!(
+                "0 0 24 24",
+                "<path d='M14 5.500H9L7.500 7.500H4.500a1 1 0 0 0-1 1V18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7.500M19.500 3v5M17 5.500h5'/>
+                 <circle cx='11.500' cy='13' r='3.200'/>"
+            ),
+            Icon::Key => outline!(
+                "0 0 24 24",
+                "<path d='M11.500 12a4.250 4.250 0 1 1-8.500 0 4.250 4.250 0 0 1 8.500 0zM11.500 12H21v3.500M17.300 12v2.800'/>"
+            ),
+            Icon::Link => outline!(
+                "0 0 24 24",
+                "<path d='M10.500 7H8a5 5 0 0 0 0 10h2.500M13.500 7H16a5 5 0 0 1 0 10h-2.500M8.500 12h7'/>"
+            ),
+            Icon::Lock => outline!(
+                "0 0 24 24",
+                "<rect x='5.500' y='9.500' width='13' height='11' rx='1.500'/>
+                 <path d='M8.500 9.500V7a3.500 3.500 0 0 1 7 0v2.500M12 14.500v1'/>"
+            ),
+            Icon::Keyboard => outline!(
+                "0 0 24 24",
+                "<rect x='3' y='6' width='18' height='12' rx='1.500'/>
+                 <path d='M6.500 9.500h.1M9.500 9.500h.1M12.500 9.500h.1M15.500 9.500h.1M6.500 12.200h.1M9.500 12.200h.1M12.500 12.200h.1M15.500 12.200h.1M9 15h6'/>"
+            ),
+            Icon::Help => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/>
+                 <path d='M9.700 10a2.300 2.300 0 1 1 3.500 2c-.8.500-1.200.9-1.200 1.700M12 16.300v.1'/>"
+            ),
             Icon::Leave => outline!(
                 "0 0 24 24",
                 "<path d='M13.5 4.5H6.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5h7M10 12h10M16.5 8.5L20 12l-3.5 3.5'/>"
@@ -332,6 +399,11 @@ impl Icon {
             Icon::Reply => outline!(
                 "0 0 24 24",
                 "<path d='M9 6L4.5 10.500 9 15M4.500 10.500H15a4.500 4.500 0 0 1 4.500 4.500V18'/>"
+            ),
+            Icon::Photos => outline!(
+                "0 0 24 24",
+                "<path d='M7 4.500h4l1.500 1.500H20a1.200 1.200 0 0 1 1.200 1.200V15a1.200 1.200 0 0 1-1.200 1.200H7A1.200 1.200 0 0 1 5.800 15V5.700A1.200 1.200 0 0 1 7 4.500z
+                 M2.800 8v10.300A1.200 1.200 0 0 0 4 19.500h14M8.700 13.500l2.600-3.300 2 2.300 1.600-2 3 3z'/>"
             ),
             Icon::Report => outline!(
                 "0 0 24 24",

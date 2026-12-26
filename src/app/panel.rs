@@ -7,7 +7,7 @@ use crate::store::Receiver;
 // what stands to the right of the open chat
 pub enum Panel {
     Search(Search),
-    Info(Info),
+    Info(Box<Info>),
     // who got one of my messages
     MessageInfo {
         id: String,
@@ -36,6 +36,7 @@ impl App {
                 // moves to a new id once the phone number is known, like the chat
                 info.id = self.store.resolve(&info.id)?;
                 info.name = self.store.chat_name(&info.id)?;
+                info.gather(&self.store)?;
             }
             Panel::MessageInfo { id, receivers } => {
                 *receivers = self.store.receivers(&chat.id, id)?;

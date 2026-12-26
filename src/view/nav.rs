@@ -5,7 +5,7 @@ use super::avatar::avatar;
 use super::hint::hinted_beside;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{App, AppearanceMessage, Message};
+use crate::app::{App, AppearanceMessage, Message, SettingsMessage};
 
 pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
@@ -22,7 +22,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let own_picture = app
         .own_id
         .as_deref()
-        .map(|id| avatar(app, id, "You", 28.0));
+        .map(|id| settings_button(avatar(app, id, "You", 28.0)));
 
     let buttons = Column::new()
         .push(chats_button(app))
@@ -39,6 +39,15 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .padding(iced::Padding::ZERO.top(4).bottom(12))
         .style(style::fill(|colors| colors.rail))
         .into()
+}
+
+fn settings_button(own_picture: Element<'_, Message>) -> Element<'_, Message> {
+    let settings = button(own_picture)
+        .padding(6)
+        .style(style::round_button)
+        .on_press(Message::Settings(SettingsMessage::Open));
+
+    hinted_beside(settings, "Settings")
 }
 
 fn chats_button(app: &App) -> Element<'_, Message> {
