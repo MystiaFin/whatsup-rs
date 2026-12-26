@@ -1,3 +1,4 @@
+mod film;
 mod zoomable;
 
 use iced::widget::{Row, Space, button, center, column, container, image, opaque, row, stack, text};
@@ -6,9 +7,10 @@ use iced::{Center, Element, Fill, Size};
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
+use super::spinner::spinner;
 use super::{photo, style, time};
 use crate::app::{
-    App, MOST_THUMBNAILS, Message, MessageAction, PhotoMessage, PhotoState, THUMBNAIL_SIDE, Viewer,
+    App, MOST_THUMBNAILS, Message, MessageAction, OpenFilm, PhotoMessage, PhotoState, THUMBNAIL_SIDE, Viewer,
     ViewerMessage, can_be_answered,
 };
 use crate::store;
@@ -21,7 +23,7 @@ const THUMBNAIL_GAP: f32 = 6.0;
 pub fn view<'a>(app: &'a App, viewer: &'a Viewer) -> Element<'a, Message> {
     let middle = row![
         arrow(Icon::Previous, viewer.has_previous(), ViewerMessage::Previous),
-        open_photo(viewer),
+        open_photo(app, viewer),
         arrow(Icon::Next, viewer.has_next(), ViewerMessage::Next),
     ]
     .spacing(12)
@@ -99,7 +101,11 @@ fn arrow<'a>(shape: Icon, is_active: bool, message: ViewerMessage) -> Element<'a
     bar_button(shape, Message::Viewer(message))
 }
 
-fn open_photo(viewer: &Viewer) -> Element<'_, Message> {
+fn open_photo<'a>(app: &App, viewer: &'a Viewer) -> Element<'a, Message> {
+    if let Some(OpenFilm::Ready(film)) = &viewer.film {
+        return film::film(film, app.appearance.scale, app.film_volume);
+    }
+
     let photo = viewer.photo();
     let picture = photo.and_then(|photo| photo.picture.as_ref());
 
@@ -109,11 +115,17 @@ fn open_photo(viewer: &Viewer) -> Element<'_, Message> {
         (None, Some(picture)) => Size::new(picture.width, picture.height),
         (None, None) => Size::ZERO,
     };
+    // a video that is on its way, or that another program shows
+    let is_loading = viewer.message.kind.is_video()
+        && !matches!(viewer.film, Some(OpenFilm::Failed));
     let shown = zoomable(picture.map(|picture| &picture.handle), own_size, viewer.zoom);
 
     let label = match photo.map(|photo| &photo.state) {
         Some(PhotoState::Failed) => String::from("Retry"),
         Some(PhotoState::TooBig(size)) => photo::size_label(*size),
+        _ if is_loading => {
+            return stack![shown, center(spinner(40.0, style::photo_text))].into();
+        }
         _ => return shown.into(),
     };
 

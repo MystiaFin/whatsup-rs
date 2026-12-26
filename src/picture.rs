@@ -2,9 +2,11 @@ mod gif;
 mod photo;
 mod player;
 mod source;
+mod video;
 
 pub use photo::{PhotoPlace, ShownPhoto, decode_photo, decode_square, decode_thumbnail, fit_photo};
 pub use player::Player;
+pub use video::{first_picture, play_gif};
 
 use std::io::{BufReader, Cursor};
 use std::sync::Arc;

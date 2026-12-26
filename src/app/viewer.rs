@@ -1,5 +1,9 @@
+mod film;
 mod zoom;
 
+#[cfg(test)]
+pub use film::ReadyFilm;
+pub use film::{FilmMessage, OpenFilm};
 pub use zoom::Zoom;
 
 use std::collections::{HashMap, HashSet};
@@ -7,19 +11,19 @@ use std::collections::{HashMap, HashSet};
 use iced::Task;
 use iced::widget::image::Handle;
 
-use super::photos::start_load;
+use super::photos::{start_fetch, start_load};
 use super::{App, Message, Photo, PhotoMessage, PhotoState};
 use crate::picture::{self, PhotoPlace};
-use crate::store;
+use crate::store::{self, Kind};
 use crate::whatsapp::MediaRequest;
 
 // to each side of the open photo
 pub const MOST_THUMBNAILS: usize = 10;
 pub const THUMBNAIL_SIDE: f32 = 52.0;
 
-// shows the photos of the open chat over the whole window
+// shows the photos and videos of the open chat over the whole window
 pub struct Viewer {
-    // ids of all photos in the chat, the oldest first
+    // ids of all photos and videos in the chat, the oldest first
     ids: Vec<String>,
     // which of them is open
     pub place: usize,
@@ -30,6 +34,8 @@ pub struct Viewer {
     // by message id, none when a message came without one
     thumbnails: HashMap<String, Option<Handle>>,
     pub zoom: Zoom,
+    // none for a photo, and until the file of a video is here
+    pub film: Option<OpenFilm>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +46,7 @@ pub enum ViewerMessage {
     Previous,
     Close,
     Zoom(Zoom),
+    Film(FilmMessage),
     Photo(String, PhotoMessage),
     ThumbnailsLoaded(Vec<(String, Option<Handle>)>),
 }
@@ -101,6 +108,7 @@ impl App {
 
                 Task::none()
             }
+            ViewerMessage::Film(message) => self.update_film(message),
             ViewerMessage::Photo(id, PhotoMessage::Load) => self.load_viewed_photo(&id, true),
             ViewerMessage::Photo(id, step) => {
                 let photo = self
@@ -112,7 +120,7 @@ impl App {
                     photo.follow(step);
                 }
 
-                Task::none()
+                self.open_film()
             }
             ViewerMessage::ThumbnailsLoaded(thumbnails) => {
                 if let Some(viewer) = &mut self.viewer {
@@ -149,7 +157,7 @@ impl App {
             }
         }
 
-        self.load_viewed()
+        Task::batch([self.load_viewed(), self.open_film()])
     }
 
     // returns false when the photo is gone
@@ -158,7 +166,7 @@ impl App {
             return Ok(false);
         };
 
-        let ids = self.store.photo_ids(&chat.id)?;
+        let ids = self.store.viewable_ids(&chat.id)?;
         let message = self.store.message(&chat.id, id)?;
 
         let (Some(message), Some(place)) = (message, ids.iter().position(|other| other == id))
@@ -166,9 +174,9 @@ impl App {
             return Ok(false);
         };
 
-        let (photos, thumbnails, zoom) = match self.viewer.take() {
-            Some(old) if old.message.id == id => (old.photos, old.thumbnails, old.zoom),
-            Some(old) => (old.photos, old.thumbnails, Zoom::default()),
+        let (photos, thumbnails, zoom, film) = match self.viewer.take() {
+            Some(old) if old.message.id == id => (old.photos, old.thumbnails, old.zoom, old.film),
+            Some(old) => (old.photos, old.thumbnails, Zoom::default(), None),
             None => Default::default(),
         };
 
@@ -179,6 +187,7 @@ impl App {
             photos,
             thumbnails,
             zoom,
+            film,
         };
         let neighbours = viewer.neighbours();
 
@@ -234,7 +243,13 @@ impl App {
             return Task::none();
         };
 
-        let (task, photo) = start_load(request, PhotoPlace::Viewer, viewer.photos.remove(id));
+        let old = viewer.photos.remove(id);
+        let is_video = request.source().is_ok_and(|source| source.kind.is_video());
+        let (task, photo) = if is_video {
+            start_fetch(request, PhotoPlace::Viewer, None, old)
+        } else {
+            start_load(request, PhotoPlace::Viewer, old)
+        };
         let id = String::from(id);
         viewer.photos.insert(id.clone(), photo);
 
@@ -290,9 +305,13 @@ fn decode_thumbnails(requests: Vec<MediaRequest>, side: u32) -> Vec<(String, Opt
 
 // a photo that was sent from here has no thumbnail, but its file is here
 fn read_file(request: &MediaRequest) -> Option<Vec<u8>> {
-    let path = request.source().ok()?.path?;
+    let source = request.source().ok()?;
 
-    std::fs::read(path).ok()
+    if source.kind != Kind::Photo {
+        return None;
+    }
+
+    std::fs::read(source.path?).ok()
 }
 
 #[cfg(test)]

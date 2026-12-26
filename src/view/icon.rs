@@ -40,6 +40,7 @@ pub enum Icon {
     Group,
     Info,
     Leave,
+    Loud,
     Microphone,
     Moon,
     Muted,
@@ -57,6 +58,7 @@ pub enum Icon {
     Search,
     Select,
     Send,
+    Silent,
     Smile,
     Sound,
     Star,
@@ -150,6 +152,15 @@ impl Icon {
                 "0 0 24 24",
                 "<rect x='3.5' y='6.5' width='11.5' height='11' rx='2.5'/>
                  <path d='M15 10.5l5.5-3v9l-5.5-3z'/>"
+            ),
+            Icon::Loud => outline!(
+                "0 0 24 24",
+                "<path d='M4 9.5v5h3.5l4.5 4V5.5l-4.5 4z'/>\
+                 <path d='M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'/>"
+            ),
+            Icon::Silent => outline!(
+                "0 0 24 24",
+                "<path d='M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM16 9.5l5 5M21 9.5l-5 5'/>"
             ),
             Icon::Pause => outline!(
                 "0 0 24 24",

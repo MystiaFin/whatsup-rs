@@ -43,7 +43,7 @@ impl Player {
         Self::start(move |stop| open(file.clone(), stop.clone())).await
     }
 
-    async fn start(
+    pub async fn start(
         open: impl Fn(&Arc<AtomicBool>) -> Result<Frames, String> + Send + 'static,
     ) -> Result<Self, String> {
         let (sender, frames) = channel(FRAMES_AHEAD);

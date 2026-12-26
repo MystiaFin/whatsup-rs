@@ -361,18 +361,24 @@ impl Store {
         Ok(self.messages(chat, 1, Some(row))?.pop())
     }
 
-    // the oldest first, only those that can be shown
-    pub fn photo_ids(&self, chat: &str) -> Result<Vec<String>> {
+    // photos and videos, the oldest first, only those that can be shown
+    pub fn viewable_ids(&self, chat: &str) -> Result<Vec<String>> {
         let connection = self.lock();
 
         let mut statement = connection.prepare_cached(
             "SELECT id FROM messages
-             WHERE chat = ?1 AND hidden = 0 AND kind = ?2
+             WHERE chat = ?1 AND hidden = 0 AND kind IN (?2, ?3, ?4, ?5)
                AND (image IS NOT NULL OR image_path IS NOT NULL)
              ORDER BY sent_at, rowid",
         )?;
 
-        let ids = statement.query_map(params![chat, Kind::Photo.to_number()], |row| row.get(0))?;
+        let ids = statement.query_map(params![
+                chat,
+                Kind::Photo.to_number(),
+                Kind::Video.to_number(),
+                Kind::Gif.to_number(),
+                Kind::VideoNote.to_number()
+            ], |row| row.get(0))?;
 
         ids.collect()
     }

@@ -4,12 +4,13 @@
 mod made_up;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Renderer as _, layout, mouse};
+use iced::futures::executor::block_on;
 use iced::theme::Mode;
 use iced::{Pixels, Point, Rectangle, Renderer, Size, window};
 use image::RgbaImage;
@@ -18,10 +19,12 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter,
-    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
+    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter, FilmMessage,
+    ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, ReadyFilm, Screen,
     PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker, ViewerMessage, Zoom, prepare_now,
 };
+use crate::media::film::Film;
+use crate::media::movie::tests::sample;
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
 use crate::whatsapp::{Group, Member, PictureSource, StopReason, Update};
@@ -68,6 +71,7 @@ impl Preview {
             let photo = Photo {
                 picture: Some(picture::decode_photo(&file, place).unwrap()),
                 state: PhotoState::Ready,
+                motion: None,
             };
 
             self.app.photos.insert(id.into(), photo);
@@ -100,6 +104,7 @@ impl Preview {
             let photo = Photo {
                 picture: Some(blurred),
                 state,
+                motion: None,
             };
 
             self.app.photos.insert(id.into(), photo);
@@ -113,6 +118,7 @@ impl Preview {
             let file = Photo {
                 picture: None,
                 state,
+                motion: None,
             };
 
             self.app.photos.insert(id.into(), file);
@@ -174,6 +180,17 @@ impl Preview {
         self.send(Message::Escape);
         self.send(Message::Escape);
         assert!(self.app.viewer.is_none());
+    }
+
+    fn open_video(&mut self) {
+        self.send(Message::Viewer(ViewerMessage::Open("video".into())));
+        let arrived = PhotoMessage::Arrived(Ok(()));
+        self.send(Message::Viewer(ViewerMessage::Photo("video".into(), arrived)));
+
+        let film = block_on(Film::open(sample("clip.mp4"), (640, 480), 1.0)).unwrap();
+        film.playback.pause();
+        let opened = FilmMessage::Opened("video".into(), Ok(ReadyFilm::new(film)));
+        self.send(Message::Viewer(ViewerMessage::Film(opened)));
     }
 
     // everything that opens from a message
@@ -388,6 +405,7 @@ fn messages_can_change_their_shape() {
         let photo = Photo {
             picture: None,
             state,
+            motion: None,
         };
 
         preview.app.photos.insert("photo".into(), photo);
@@ -488,10 +506,31 @@ fn messages_can_change_their_shape() {
     preview.send(Message::Sound(SoundMessage::Stop));
     preview.lay_out(&mut tree, &renderer);
 
+    preview.open_video();
+    preview.lay_out(&mut tree, &renderer);
+    preview.send(Message::Escape);
+    preview.lay_out(&mut tree, &renderer);
+
+    let place = PhotoPlace::Bubble {
+        size: Some((64, 48)),
+        scale: SCALE,
+        is_shaded: false,
+        is_round: false,
+    };
+    let player = block_on(picture::play_gif(sample("clip.mp4"), place)).unwrap();
+    let gif = Photo {
+        picture: None,
+        state: PhotoState::Ready,
+        motion: Some(Arc::new(Mutex::new(player))),
+    };
+    preview.app.photos.insert("gif".into(), gif);
+    preview.lay_out(&mut tree, &renderer);
+
     for (id, sender) in [("video", "10@s.whatsapp.net"), ("audio", "me"), ("document", "10@s.whatsapp.net")] {
         let failed = || Photo {
             picture: None,
             state: PhotoState::Failed,
+            motion: None,
         };
 
         for state in [PhotoState::TooBig(1), PhotoState::Ready] {
@@ -539,6 +578,9 @@ fn preview() {
         preview.save(&format!("{name}-files"), Size::new(1100.0, 1900.0));
         preview.send(Message::Sound(SoundMessage::Press("voice".into())));
         preview.save(&format!("{name}-playing"), Size::new(1100.0, 1900.0));
+        preview.open_video();
+        preview.save(&format!("{name}-film"), WIDE);
+        preview.send(Message::Escape);
         preview.open("100@g.us");
 
         preview.send(Message::Filter(Filter::Archived));

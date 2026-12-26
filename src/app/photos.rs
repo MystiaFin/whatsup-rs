@@ -1,10 +1,13 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
 use iced::{Task, stream, task};
 use tokio::sync::Semaphore;
 
 use super::{App, Message};
-use crate::picture::{self, PhotoPlace, ShownPhoto};
+use crate::picture::{self, PhotoPlace, Player, ShownPhoto};
 use crate::store::Kind;
 use crate::whatsapp::{MediaProblem, MediaRequest};
 
@@ -17,6 +20,8 @@ pub struct Photo {
     // the thumbnail until the photo is here, none when there is nothing to show yet
     pub picture: Option<ShownPhoto>,
     pub state: PhotoState,
+    // only a gif moves, and only while it is on screen
+    pub motion: Option<Arc<Mutex<Player>>>,
 }
 
 #[derive(Debug)]
@@ -35,7 +40,10 @@ pub enum PhotoMessage {
     Hide,
     // a click after a failure, or on one that is too big to come by itself
     Load,
-    Blurred(ShownPhoto),
+    // stands in for the photo, or the first picture of a video
+    Preview(ShownPhoto),
+    // a gif, ready to play
+    Moving(Arc<Mutex<Player>>),
     // a file without a picture of its own is here
     Arrived(Result<(), MediaProblem>),
     Loaded(Result<ShownPhoto, MediaProblem>),
@@ -81,12 +89,14 @@ impl App {
             return Task::none();
         };
 
-        let has_photo = message.kind == Kind::Photo;
+        let kind = message.kind;
         let old = self.photos.remove(&id);
-        let (task, photo) = if has_photo {
+        let (task, photo) = if kind == Kind::Photo {
             start_load(request, place, old)
         } else {
-            start_fetch(request, place, old)
+            let moving_kind = Some(kind).filter(|kind| kind.is_video());
+
+            start_fetch(request, place, moving_kind, old)
         };
         self.photos.insert(id.clone(), photo);
 
@@ -128,7 +138,7 @@ impl Photo {
     // what a load tells on its way
     pub(super) fn follow(&mut self, step: PhotoMessage) {
         match step {
-            PhotoMessage::Blurred(blurred) => self.picture = Some(blurred),
+            PhotoMessage::Preview(blurred) => self.picture = Some(blurred),
             PhotoMessage::Loaded(Ok(picture)) => {
                 self.picture = Some(picture);
                 self.state = PhotoState::Ready;
@@ -136,6 +146,7 @@ impl Photo {
             PhotoMessage::Loaded(Err(problem)) | PhotoMessage::Arrived(Err(problem)) => {
                 self.stop(problem);
             }
+            PhotoMessage::Moving(player) => self.motion = Some(player),
             PhotoMessage::Arrived(Ok(())) => self.state = PhotoState::Ready,
             PhotoMessage::Show | PhotoMessage::Hide | PhotoMessage::Load => {}
         }
@@ -166,22 +177,78 @@ pub(super) fn start_load(
 }
 
 // for a video, a sound or a document, only a video has something to show
-fn start_fetch(
+pub(super) fn start_fetch(
     request: MediaRequest,
     place: PhotoPlace,
+    // none for a sound or a document
+    moving_kind: Option<Kind>,
     old: Option<Photo>,
 ) -> (Task<PhotoMessage>, Photo) {
     let steps = stream::channel(1, async move |mut steps: Sender<PhotoMessage>| {
         if let Some(blurred) = blur(&request, place).await {
-            let _ = steps.send(PhotoMessage::Blurred(blurred)).await;
+            let _ = steps.send(PhotoMessage::Preview(blurred)).await;
         }
 
-        let result = request.load_file().await.map(|_path| ());
+        let result = request.load_file().await;
 
+        if let (Ok(path), Some(kind)) = (&result, moving_kind) {
+            show_video(path, kind, place, &mut steps).await;
+        }
+
+        let result = result.map(|_path| ());
         let _ = steps.send(PhotoMessage::Arrived(result)).await;
     });
 
     follow_load(Task::stream(steps), old)
+}
+
+// a codec that is not known keeps the blurred picture, it can still be opened
+async fn show_video(
+    path: &Path,
+    kind: Kind,
+    place: PhotoPlace,
+    steps: &mut Sender<PhotoMessage>,
+) {
+    let file = path.to_path_buf();
+    let decode = move || picture::first_picture(file, place);
+
+    match decode_apart(decode).await {
+        Ok(still) => {
+            let _ = steps.send(PhotoMessage::Preview(still)).await;
+        }
+        Err(problem) => {
+            log::info!("a video has no still picture: {problem:?}");
+
+            return;
+        }
+    }
+
+    if kind != Kind::Gif {
+        return;
+    }
+
+    match picture::play_gif(path.to_path_buf(), place).await {
+        Ok(player) => {
+            let player = Arc::new(Mutex::new(player));
+            let _ = steps.send(PhotoMessage::Moving(player)).await;
+        }
+        Err(error) => log::info!("a gif does not play: {error}"),
+    }
+}
+
+// not too many at once, and a damaged file cannot take anything else down
+async fn decode_apart<Decoded: Send + 'static>(
+    decode: impl FnOnce() -> Result<Decoded, String> + Send + 'static,
+) -> Result<Decoded, MediaProblem> {
+    let Ok(_permit) = DECODERS.acquire().await else {
+        return Err(MediaProblem::Offline);
+    };
+
+    let decoded = tokio::task::spawn_blocking(decode)
+        .await
+        .map_err(|error| error.to_string())??;
+
+    Ok(decoded)
 }
 
 fn follow_load(steps: Task<PhotoMessage>, old: Option<Photo>) -> (Task<PhotoMessage>, Photo) {
@@ -190,6 +257,7 @@ fn follow_load(steps: Task<PhotoMessage>, old: Option<Photo>) -> (Task<PhotoMess
     let photo = Photo {
         picture: old.and_then(|photo| photo.picture),
         state: PhotoState::Loading(handle.abort_on_drop()),
+        motion: None,
     };
 
     (task, photo)
@@ -197,7 +265,7 @@ fn follow_load(steps: Task<PhotoMessage>, old: Option<Photo>) -> (Task<PhotoMess
 
 async fn load(request: MediaRequest, place: PhotoPlace, mut steps: Sender<PhotoMessage>) {
     if let Some(blurred) = blur(&request, place).await {
-        let _ = steps.send(PhotoMessage::Blurred(blurred)).await;
+        let _ = steps.send(PhotoMessage::Preview(blurred)).await;
     }
 
     let result = decode(&request, place).await;
@@ -216,21 +284,13 @@ async fn blur(request: &MediaRequest, place: PhotoPlace) -> Option<ShownPhoto> {
 async fn decode(request: &MediaRequest, place: PhotoPlace) -> Result<ShownPhoto, MediaProblem> {
     let path = request.load_file().await?;
 
-    let Ok(_permit) = DECODERS.acquire().await else {
-        return Err(MediaProblem::Offline);
-    };
-
     let decode = move || {
         let file = std::fs::read(path).map_err(|error| error.to_string())?;
 
         picture::decode_photo(&file, place)
     };
 
-    let photo = tokio::task::spawn_blocking(decode)
-        .await
-        .map_err(|error| error.to_string())??;
-
-    Ok(photo)
+    decode_apart(decode).await
 }
 
 #[cfg(test)]

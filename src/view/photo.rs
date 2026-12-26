@@ -1,6 +1,7 @@
 use iced::widget::{Space, button, center, container, image, row, stack, text};
 use iced::{Center, Element};
 
+use super::animation::animation;
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::presence::{Distance, presence};
@@ -42,7 +43,7 @@ impl Download {
         let id = message.id.clone();
 
         match self {
-            Download::Loading | Download::Ready if message.kind == Kind::Photo => {
+            Download::Loading | Download::Ready if message.kind.is_picture() => {
                 Some(Message::Viewer(ViewerMessage::Open(id)))
             }
             Download::Ready => Some(Message::OpenFile(id)),
@@ -86,7 +87,9 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
             .into();
     }
 
+    let motion = photo.and_then(|photo| photo.motion.as_ref());
     let picture: Element<'_, Message> = match photo.and_then(|photo| photo.picture.as_ref()) {
+        _ if let Some(player) = motion => animation(player, width, height).into(),
         Some(picture) => image(&picture.handle).width(width).height(height).into(),
         None => container(Space::new().width(width).height(height))
             .style(style::photo_box)
@@ -114,8 +117,12 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
         photo.map(|photo| &photo.state),
         Some(PhotoState::Loading(_))
     );
+    let is_playable = matches!(download, Download::Ready)
+        && matches!(message.kind, Kind::Video | Kind::VideoNote);
     let sign: Element<'_, Message> = if is_loading {
         center(spinner(32.0, style::photo_text)).into()
+    } else if is_playable {
+        center(play_sign()).into()
     } else {
         Space::new().into()
     };
@@ -131,6 +138,13 @@ pub fn view<'a>(message: &'a store::Message, photo: Option<&'a Photo>) -> Elemen
     let picture = stack![picture, sign, mark];
 
     over(picture, follow_scrolling(message, photo)).into()
+}
+
+fn play_sign<'a>() -> Element<'a, Message> {
+    container(icon(Icon::Play, 30.0, style::photo_text))
+        .center(52)
+        .style(style::play_sign)
+        .into()
 }
 
 // none for a photo

@@ -24,7 +24,7 @@ pub fn view<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Messag
     let content: Element<'_, Message> = match sticker {
         None | Some(Sticker::Loading(None, _)) => tile(Space::new().into()),
         Some(Sticker::Loading(Some(frame), _) | Sticker::Paused(frame)) => still(frame),
-        Some(Sticker::Playing(player)) => animation(player, SIDE).into(),
+        Some(Sticker::Playing(player)) => animation(player, SIDE, SIDE).into(),
         Some(Sticker::Lottie {
             picture: Some(frame),
             ..

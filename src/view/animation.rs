@@ -12,11 +12,14 @@ use crate::picture::Player;
 /// Plays by itself, without a message or a new view per frame.
 pub struct Animation<'a> {
     player: &'a Mutex<Player>,
-    side: f32,
+    size: Size,
 }
 
-pub fn animation(player: &Mutex<Player>, side: f32) -> Animation<'_> {
-    Animation { player, side }
+pub fn animation(player: &Mutex<Player>, width: f32, height: f32) -> Animation<'_> {
+    Animation {
+        player,
+        size: Size::new(width, height),
+    }
 }
 
 impl Animation<'_> {
@@ -27,7 +30,7 @@ impl Animation<'_> {
 
 impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(self.side), Length::Fixed(self.side))
+        Size::new(Length::Fixed(self.size.width), Length::Fixed(self.size.height))
     }
 
     fn layout(
@@ -36,7 +39,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Animation<'_> {
         _renderer: &Renderer,
         _limits: &layout::Limits,
     ) -> layout::Node {
-        layout::Node::new(Size::new(self.side, self.side))
+        layout::Node::new(self.size)
     }
 
     fn update(

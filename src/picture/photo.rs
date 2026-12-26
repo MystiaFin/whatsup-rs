@@ -13,7 +13,7 @@ const LONGEST_THUMBNAIL_SIDE: u32 = 512;
 // in pixels of the thumbnail, hides its blocks
 const THUMBNAIL_BLUR: f32 = 1.5;
 
-const LARGEST_PHOTO: f32 = 330.0;
+pub const LARGEST_PHOTO: f32 = 330.0;
 const SMALLEST_PHOTO: f32 = 100.0;
 /// logical, like the two above
 const PHOTO_RADIUS: f32 = 6.0;
@@ -79,7 +79,7 @@ fn blur_thumbnail(thumbnail: &[u8]) -> Result<DynamicImage, String> {
     Ok(picture.fast_blur(THUMBNAIL_BLUR))
 }
 
-fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
+pub fn fill_place(picture: DynamicImage, place: PhotoPlace) -> ShownPhoto {
     let own_size = (picture.width(), picture.height());
 
     let PhotoPlace::Bubble {

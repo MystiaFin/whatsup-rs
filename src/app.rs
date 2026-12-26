@@ -67,7 +67,9 @@ pub use session::{Connection, Screen};
 pub use sound::{PlayingSound, SoundMessage};
 pub use stickers::{Sticker, StickerMessage};
 pub use toast::Toast;
-pub use viewer::{MOST_THUMBNAILS, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
+#[cfg(test)]
+pub use viewer::ReadyFilm;
+pub use viewer::{FilmMessage, MOST_THUMBNAILS, OpenFilm, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
 pub use window_events::{is_chat_search, read_event};
 
 use std::collections::{HashMap, HashSet};
@@ -113,6 +115,8 @@ pub struct App {
     pub layer: Option<Layer>,
     // below a dialog that was opened from it
     pub viewer: Option<Viewer>,
+    // 0 to 1, stays the same for the next video
+    pub film_volume: f32,
     pending_deletion: Option<PendingDeletion>,
     // the keys that are held down
     modifiers: Modifiers,
@@ -243,6 +247,7 @@ impl App {
             toast: None,
             layer: None,
             viewer: None,
+            film_volume: 1.0,
             pending_deletion: None,
             modifiers: Modifiers::default(),
             chats: Vec::new(),
@@ -301,6 +306,7 @@ impl App {
             expiry::watch_expiry(),
             self.watch_toast(),
             self.watch_sound(),
+            self.watch_film(),
         ])
     }
 
