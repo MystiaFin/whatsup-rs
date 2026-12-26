@@ -278,6 +278,10 @@ impl App {
                 self.drafts.insert(current_id.clone(), draft);
             }
 
+            if let Some(voice) = self.new_voice.as_mut().filter(|voice| voice.chat == open.id) {
+                voice.chat = current_id.clone();
+            }
+
             open.id = current_id;
         }
 

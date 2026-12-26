@@ -11,7 +11,7 @@ const STEP: Duration = Duration::from_millis(100);
 
 // a voice message for the open chat, it only starts with a click
 pub struct NewVoice {
-    chat: String,
+    pub(super) chat: String,
     number: u64,
     // none until the microphone is open
     pub recording: Option<Recording>,
@@ -67,16 +67,28 @@ impl App {
             return;
         };
 
-        let is_in_sight = self.picture_page().is_none()
-            && self.is_blocked(&voice.chat) != Some(true)
-            && self
-                .open_chat
-                .as_ref()
-                .is_some_and(|chat| chat.id == voice.chat);
+        let is_in_open_chat = self
+            .open_chat
+            .as_ref()
+            .is_some_and(|chat| chat.id == voice.chat);
 
-        if !is_in_sight {
+        if !is_in_open_chat || !self.shows_writing_line() {
             self.new_voice = None;
         }
+    }
+
+    // the field and the recording stand in the same place, nothing else may be there or
+    // cover the chat
+    fn shows_writing_line(&self) -> bool {
+        let Some(chat) = &self.open_chat else {
+            return false;
+        };
+
+        chat.selection.is_none()
+            && self.viewer.is_none()
+            && self.picture_page().is_none()
+            && self.can_write()
+            && self.is_blocked(&chat.id) != Some(true)
     }
 
     pub(super) fn watch_recording(&self) -> Subscription<Message> {
@@ -92,7 +104,7 @@ impl App {
             return Task::none();
         };
 
-        if self.new_voice.is_some() {
+        if self.new_voice.is_some() || !self.shows_writing_line() {
             return Task::none();
         }
 
@@ -178,7 +190,8 @@ impl App {
 mod tests {
     use super::super::layers::tests::{FRIEND, app_with_open_chat};
     use super::*;
-    use crate::store::Kind;
+    use crate::app::{ChatMessage, MessageAction, ViewerMessage};
+    use crate::store::{Kind, Media, NewMessage};
 
     fn send(app: &mut App, message: RecordingMessage) {
         let _ = app.update(Message::Recording(message));
@@ -231,5 +244,80 @@ mod tests {
         assert!(app.new_voice.is_none() && late.take().is_none());
 
         assert!(app.store.chats().expect("failed to read").iter().any(|chat| chat.id == FRIEND));
+    }
+
+    #[test]
+    fn the_microphone_closes_when_its_line_is_covered() {
+        let photo = NewMessage {
+            chat: FRIEND.into(),
+            id: "photo".into(),
+            kind: Kind::Photo,
+            media: Some(Media {
+                proto: Some(Vec::new()),
+                ..Media::default()
+            }),
+            ..NewMessage::default()
+        };
+        let covers = [
+            Message::Act("m1".into(), MessageAction::Select),
+            Message::Viewer(ViewerMessage::Open("photo".into())),
+        ];
+
+        for cover in covers {
+            let mut app = app_with_open_chat();
+            app.store.add_message(&photo).expect("failed to add");
+            app.reload();
+            record(&mut app);
+            assert!(app.new_voice.is_some());
+
+            let _ = app.update(cover.clone());
+            assert!(app.new_voice.is_none(), "{cover:?}");
+        }
+    }
+
+    #[test]
+    fn the_microphone_closes_when_i_am_removed_from_the_group() {
+        const GROUP: &str = "7@g.us";
+
+        let mut app = app_with_open_chat();
+        app.store
+            .add_message(&NewMessage {
+                chat: GROUP.into(),
+                id: "g1".into(),
+                ..NewMessage::default()
+            })
+            .expect("failed to add");
+        app.reload();
+        let _ = app.update(Message::Chat(ChatMessage::Open(GROUP.into())));
+        record(&mut app);
+        assert!(app.new_voice.is_some());
+
+        app.store.set_left(GROUP, true).expect("failed to leave");
+        app.reload();
+        send(&mut app, RecordingMessage::Step);
+        assert!(app.new_voice.is_none());
+    }
+
+    #[test]
+    fn a_recording_follows_its_chat_to_the_phone_number() {
+        const LID: &str = "9@lid";
+        const PHONE: &str = "9@s.whatsapp.net";
+
+        let mut app = app_with_open_chat();
+        app.store
+            .add_message(&NewMessage {
+                chat: LID.into(),
+                id: "l1".into(),
+                ..NewMessage::default()
+            })
+            .expect("failed to add");
+        app.reload();
+        let _ = app.update(Message::Chat(ChatMessage::Open(LID.into())));
+        record(&mut app);
+
+        app.store.link_ids(LID, PHONE).expect("failed to link");
+        app.reload();
+        send(&mut app, RecordingMessage::Step);
+        assert!(app.new_voice.as_ref().is_some_and(|voice| voice.chat == PHONE));
     }
 }
