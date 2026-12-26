@@ -51,6 +51,11 @@ jobs:
           echo "$HASH  mpv.7z" | sha256sum -c
           7z e mpv.7z libmpv-2.dll -ompv
           cygpath -w "$PWD/mpv" >> "$GITHUB_PATH"
+      # writes h264 videos, a windows for servers comes without it
+      - name: turn on media foundation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Install-WindowsFeature Server-Media-Foundation
       - run: cargo test --release --locked
       - run: cargo build --release --locked
       - run: mkdir out

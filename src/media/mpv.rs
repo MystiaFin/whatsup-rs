@@ -50,8 +50,8 @@ const PLAYING: &Options = &[
 const CONVERTING: &Options = &[
     ("of", "mp4"),
     ("ofopts", "movflags=+faststart"),
-    ("ovc", "libx264"),
-    ("ovcopts", "preset=veryfast,crf=23,profile=high,level=4.2,maxrate=8M,bufsize=16M"),
+    ("ovc", ENCODER.0),
+    ("ovcopts", ENCODER.1),
     ("oac", "aac"),
     ("oacopts", "b=128k"),
     ("audio-channels", "stereo"),
@@ -61,6 +61,12 @@ const CONVERTING: &Options = &[
          :force_divisible_by=2:out_range=tv,format=yuv420p,setsar=1]",
     ),
 ];
+// the mpv that comes with the windows version has no x264, windows itself can do it
+const ENCODER: (&str, &str) = if cfg!(windows) {
+    ("h264_mf", "rate_control=quality,quality=70,profile=100")
+} else {
+    ("libx264", "preset=veryfast,crf=23,profile=high,level=4.2,maxrate=8M,bufsize=16M")
+};
 const LONGEST_CONVERSION: Duration = Duration::from_secs(10 * 60);
 
 const END_OF_FILE: c_int = 7;
