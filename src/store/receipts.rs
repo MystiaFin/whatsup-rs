@@ -105,8 +105,29 @@ pub fn apply_early_receipts(connection: &Connection, chat: &str, message: &str) 
     }
 
     if receiver_count > 0 {
-        return raise_private(connection, chat, message, Status::Delivered);
+        raise_private(connection, chat, message, Status::Delivered)?;
     }
+
+    raise_before_read(connection, chat, message)
+}
+
+// the same as in raise_private, for a message that comes after that receipt. one that
+// failed or waits was not seen by anybody
+fn raise_before_read(connection: &Connection, chat: &str, message: &str) -> Result<()> {
+    connection.execute(
+        "UPDATE messages AS older SET status = ?3
+         WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status IN (?4, ?5)
+           AND EXISTS (SELECT 1 FROM messages
+                       WHERE chat = ?1 AND from_me = 1 AND status = ?3
+                         AND sent_at >= older.sent_at)",
+        params![
+            chat,
+            message,
+            Status::Read.to_number(),
+            Status::Sent.to_number(),
+            Status::Delivered.to_number()
+        ],
+    )?;
 
     Ok(())
 }
@@ -172,4 +193,39 @@ fn raise_in_group(connection: &Connection, chat: &str, message: &str) -> Result<
     )?;
 
     Ok(raised > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::NewMessage;
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn who_read_a_newer_message_has_seen_a_late_one() {
+        const FRIEND: &str = "1@s.whatsapp.net";
+
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+        let add = |id: &str, sent_at: i64, status: Status| {
+            let message = NewMessage {
+                chat: FRIEND.into(),
+                id: id.into(),
+                from_me: true,
+                sent_at,
+                status,
+                ..NewMessage::default()
+            };
+
+            store.add_message(&message).expect("failed to add");
+            store.message(FRIEND, id).expect("failed to read").expect("it is there").status
+        };
+
+        add("newer", 20, Status::Sent);
+        store.raise_status(FRIEND, "newer", Status::Read).expect("failed to raise");
+
+        assert_eq!(add("older", 10, Status::Sent), Status::Read);
+        assert_eq!(add("failed", 10, Status::Failed), Status::Failed);
+        assert_eq!(add("waiting", 10, Status::Sending), Status::Sending);
+        assert_eq!(add("newest", 30, Status::Sent), Status::Sent);
+    }
 }
