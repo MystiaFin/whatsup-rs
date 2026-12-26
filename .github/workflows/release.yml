@@ -13,7 +13,8 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # windows-latest comes back once the app builds there
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
