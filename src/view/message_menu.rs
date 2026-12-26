@@ -1,23 +1,27 @@
-use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Alignment, Center, Element, Fill};
 
 use super::avatar::avatar;
+use super::click::on_press_right;
 use super::ellipsis::ellipsis;
 use super::emoji::EMOJI;
-use super::icon::Icon;
+use super::icon::{Icon, icon};
+use super::over::over;
 use super::popup::{self, Entry};
 use super::style;
-use crate::app::{App, Message, MessageAction, actions_for, can_be_answered};
+use crate::app::{App, Menu, Message, MessageAction, actions_for, can_be_answered, open_menu_to};
 use crate::store::{self, ME, Reactor};
 use crate::whatsapp::PinDuration;
 
 const USUAL_EMOJIS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const EMOJI_SIZE: f32 = 16.0;
 // an emoji with the room around it
-pub const CELL: f32 = 31.0;
-pub const PILL_HEIGHT: f32 = 37.0;
-pub const PILL_EDGE: f32 = 2.0;
+const CELL: f32 = 31.0;
+const PILL_HEIGHT: f32 = 37.0;
+const PILL_EDGE: f32 = 2.0;
 const PILL_GAP: f32 = 5.0;
+const DIVIDER_ROOM: f32 = 10.0;
+const DIVIDER_HEIGHT: f32 = 21.0;
 const REACTOR_AVATAR: f32 = 32.0;
 
 // two boxes, their edges are level on the side of the bubble
@@ -55,7 +59,40 @@ pub fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
     pill(emoji_row(message))
 }
 
-pub fn pill<'a>(line: Row<'a, Message>) -> Element<'a, Message> {
+// above the bubble under the pointer
+pub fn hover_bar<'a>(message: &store::Message) -> Element<'a, Message> {
+    let menu = Menu::Message(message.id.clone());
+    let dots = over(cell(Icon::Dots), on_press_right(open_menu_to(menu, message.from_me)));
+
+    if !can_be_answered(message) {
+        return pill(row![dots]);
+    }
+
+    let line = container(Space::new().width(1).height(DIVIDER_HEIGHT))
+        .style(style::fill(|colors| colors.list_line));
+
+    let react = Menu::React(message.id.clone());
+    let react = over(cell(Icon::SmileAdd), on_press_right(open_menu_to(react, message.from_me)));
+
+    let reply = button(cell(Icon::Reply))
+        .padding(0)
+        .style(style::round_button)
+        .on_press(act(message, MessageAction::Reply));
+
+    let bar = emoji_row(message)
+        .push(react)
+        .push(container(line).center_x(DIVIDER_ROOM))
+        .push(reply)
+        .push(dots);
+
+    pill(bar)
+}
+
+fn cell<'a>(shape: Icon) -> Element<'a, Message> {
+    container(icon(shape, 20.0, |colors| colors.text)).center(CELL).into()
+}
+
+fn pill<'a>(line: Row<'a, Message>) -> Element<'a, Message> {
     let line = container(line)
         .padding([0.0, PILL_EDGE])
         .center_y(PILL_HEIGHT);
@@ -63,7 +100,7 @@ pub fn pill<'a>(line: Row<'a, Message>) -> Element<'a, Message> {
     popup::frame(line, PILL_HEIGHT / 2.0)
 }
 
-pub fn emoji_row<'a>(message: &store::Message) -> Row<'a, Message> {
+fn emoji_row<'a>(message: &store::Message) -> Row<'a, Message> {
     let mut line = row![].align_y(Center);
 
     for emoji in USUAL_EMOJIS {
@@ -167,7 +204,7 @@ fn reactor_row<'a>(app: &App, id: &str, reactor: &Reactor) -> Element<'a, Messag
 }
 
 fn entry(message: &store::Message, action: MessageAction) -> Entry {
-    let (icon, label) = match &action {
+    let (shape, label) = match &action {
         MessageAction::SendAgain => (Icon::Send, "Try again"),
         MessageAction::Info => (Icon::Info, "Message info"),
         MessageAction::Reply => (Icon::Reply, "Reply"),
@@ -191,7 +228,7 @@ fn entry(message: &store::Message, action: MessageAction) -> Entry {
         MessageAction::Delete => (Icon::Delete, "Delete"),
     };
 
-    Entry::new(icon, label, act(message, action))
+    Entry::new(shape, label, act(message, action))
 }
 
 fn act(message: &store::Message, action: MessageAction) -> Message {

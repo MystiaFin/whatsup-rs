@@ -11,6 +11,7 @@ mod events;
 mod file;
 mod forward;
 mod hover;
+mod hover_bar;
 mod icon;
 mod info;
 mod layer;

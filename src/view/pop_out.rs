@@ -112,7 +112,7 @@ fn grown(area: Rectangle, origin: Point, size: f32) -> Rectangle {
 
 // the renderer gives colours that are already mixed with their strength
 fn take_strength_out(pixels: &mut [u8]) {
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let strength = u32::from(pixel[3]);
 
         if strength == 0 || strength == 255 {

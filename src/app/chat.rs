@@ -52,6 +52,8 @@ pub struct OpenChat {
     pub pictures: Option<PicturePage>,
     // the message the list is about to move to, until then its position means nothing
     pub jump_target: Option<String>,
+    // the message under the pointer
+    pub hovered: Option<String>,
 }
 
 impl OpenChat {
@@ -198,6 +200,7 @@ impl App {
             group: None,
             pictures: None,
             jump_target: None,
+            hovered: None,
         });
         self.layer = None;
         self.viewer = None;

@@ -15,6 +15,7 @@ mod focus;
 mod forward;
 mod group;
 mod history;
+mod hover;
 mod info;
 mod layers;
 mod links;
@@ -47,6 +48,7 @@ pub use filter::Filter;
 pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
 pub use group::GroupAction;
 pub use history::OlderMessages;
+pub use hover::bubble_id;
 pub use info::{INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH};
 pub use layers::{Anchor, Dialog, Layer, Menu, open_menu, open_menu_to};
 #[cfg(test)]
@@ -81,6 +83,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use iced::advanced::widget::Id;
 use iced::keyboard::Modifiers;
 use iced::widget::operation;
 use iced::{Size, Subscription, Task, stream, window};
@@ -229,6 +232,8 @@ pub enum Message {
     SaveCopy(PathBuf, String),
     OpenFile(String),
 
+    // the bubble under the pointer
+    Hover(Option<Id>),
     OpenMenu(Menu, Anchor),
     CloseLayer,
     OpenLink(String),
@@ -327,6 +332,11 @@ impl App {
         let task = self.route(message);
         self.stop_hidden_recording();
 
+        // the pointer is somewhere else when they are gone
+        if !self.can_hover() {
+            self.hover(None);
+        }
+
         // first, the message itself can want another field
         self.follow_typing_place(typing_place).chain(task)
     }
@@ -379,6 +389,7 @@ impl App {
             Message::SaveCopy(path, name) => return file_window::save_copy(path, name),
             Message::OpenFile(id) => return self.open_file(&id),
 
+            Message::Hover(bubble) => self.hover(bubble),
             Message::OpenMenu(menu, at) => self.open_menu(menu, at),
             Message::CloseLayer => self.layer = None,
             Message::OpenLink(address) => return links::open_link(address),

@@ -4,25 +4,24 @@ use iced::widget::{
     Space, button, center, column, container, keyed_column, mouse_area, row, scrollable, stack,
     text, text_editor,
 };
-use iced::{Alignment, Center, Element, Fill, Padding, padding};
+use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
 
 use super::avatar::avatar;
 use super::click::on_press_right;
 use super::ellipsis::ellipsis;
+use super::hover_bar::{Bar, hover_area};
 use super::icon::{Icon, icon};
 use super::list_item::list_item;
 use super::over::over;
 use super::wallpaper::wallpaper;
+use super::pop_out::pop_out;
 use super::quote::quote;
 use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::soft_shadow::lifted;
 use super::spinner::spinner;
-use super::{bubble, pinned, recording, sound, style, time};
-use crate::app::{
-    App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET,
-    MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose,
-    RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu, open_menu_to,
+use super::{bubble, pinned, recording, sound, style, time, message_menu};
+use crate::app::{App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu_to, bubble_id,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -45,7 +44,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
 
     // without the clip its layers are as big as the window, and so is what is painted again
-    let mut messages = stack![container(message_list(app, chat)).align_bottom(Fill)].clip(true);
+    let mut messages = stack![message_area(app, chat)].clip(true);
 
     if !chat.sees_newest {
         messages = messages.push(newest_button());
@@ -123,6 +122,29 @@ fn member_names(group: &Group) -> String {
     }
 
     names.join(", ")
+}
+
+// the list with the bar for the bubble under the pointer
+fn message_area<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
+    let list = container(message_list(app, chat)).align_bottom(Fill);
+
+    let bar = app.hovered_message().map(|message| {
+        // the bar clamps it to the corner that touches the bubble
+        let corner = if message.from_me {
+            Point::new(f32::MAX, f32::MAX)
+        } else {
+            Point::new(0.0, f32::MAX)
+        };
+        let content = message_menu::hover_bar(message);
+
+        Bar {
+            bubble: bubble_id(&message.id),
+            is_right: message.from_me,
+            content: pop_out(content, corner, app.appearance.scale, message.id.clone()).into(),
+        }
+    });
+
+    hover_area(list, bar, app.can_hover(), Message::Hover).into()
 }
 
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {

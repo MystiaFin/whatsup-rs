@@ -25,7 +25,7 @@ use crate::app::{
     DraftMessage, Filter, FilmMessage, ForwardDialog, Layer, Menu, Message, MessageAction, Photo,
     PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
     PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker,
-    ViewerMessage, Zoom, prepare_now, Anchor,
+    ViewerMessage, Zoom, prepare_now, Anchor, bubble_id,
 };
 use crate::media::film::Film;
 use crate::media::movie::tests::sample;
@@ -264,6 +264,13 @@ impl Preview {
         }
 
         self.age = None;
+        self.send(Message::CloseLayer);
+
+        for id in ["g10", "a2", "g07", "waiting"] {
+            self.send(Message::Hover(Some(bubble_id(id))));
+            self.save(&format!("{name}-hover-{id}"), WIDE);
+        }
+
         self.send(Message::OpenMenu(Menu::Message("a2".into()), Point::new(700.0, 100.0).into()));
         self.save(&format!("{name}-menu-other"), WIDE);
         self.send(Message::OpenMenu(Menu::React("g11".into()), at));
@@ -463,6 +470,122 @@ impl Preview {
     }
 }
 
+// a chat that takes events like the window does
+struct Pointed {
+    preview: Preview,
+    tree: Tree,
+    renderer: Renderer,
+    now: Instant,
+    pointer: Point,
+}
+
+impl Pointed {
+    // the messages the app got
+    fn feed(&mut self, event: Event) -> Vec<Message> {
+        let limits = layout::Limits::new(Size::ZERO, WIDE);
+        let mut messages = Vec::new();
+        let mut element = super::view(&self.preview.app);
+        self.tree.diff(&element);
+        let node = element.as_widget_mut().layout(&mut self.tree, &self.renderer, &limits);
+
+        element.as_widget_mut().update(
+            &mut self.tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Available(self.pointer),
+            &self.renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(WIDE),
+        );
+
+        drop(element);
+
+        for message in messages.clone() {
+            self.preview.send(message);
+        }
+
+        messages
+    }
+
+    // and waits there for a moment
+    fn point_at(&mut self, pointer: Point) {
+        self.pointer = pointer;
+        self.feed(Event::Mouse(mouse::Event::CursorMoved { position: pointer }));
+        self.wait();
+    }
+
+    fn wait(&mut self) {
+        for _ in 0..4 {
+            self.now += Duration::from_millis(100);
+            self.feed(Event::Window(window::Event::RedrawRequested(self.now)));
+        }
+    }
+
+    fn hovered(&self) -> Option<&str> {
+        self.preview.app.hovered_message().map(|message| message.id.as_str())
+    }
+}
+
+#[test]
+fn the_bar_belongs_to_the_bubble_under_the_pointer() {
+    let folder = std::env::temp_dir().join(format!("wa-iced-hover-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut preview = Preview::new(folder.clone());
+    preview.open("100@g.us");
+
+    let mut chat = Pointed {
+        preview,
+        tree: Tree::empty(),
+        renderer: new_renderer(),
+        now: Instant::now(),
+        pointer: Point::ORIGIN,
+    };
+
+    // the last bubbles are mine, on the right above the field
+    let x = 1430.0;
+    let mut met: Vec<(String, f32)> = Vec::new();
+
+    for y in (340..740).step_by(4) {
+        chat.point_at(Point::new(x, 100.0));
+        chat.point_at(Point::new(x, y as f32));
+
+        if let Some(id) = chat.hovered() {
+            met.push((id.into(), y as f32));
+        }
+    }
+
+    met.dedup_by(|next, kept| next.0 == kept.0);
+    assert_eq!(met.len(), 3, "{met:?}");
+
+    // from the bubble up to the bar, which lies over the bubble before
+    let (id, top) = met[met.len() - 1].clone();
+    chat.point_at(Point::new(x, top));
+    chat.point_at(Point::new(x, top - 15.0));
+    assert_eq!(chat.hovered(), Some(id.as_str()));
+
+    // buttons of the bar work, also the one that opens the menu
+    let messages = chat.feed(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
+    assert!(messages.iter().any(|message| matches!(message, Message::OpenMenu(..))), "{messages:?}");
+    assert_eq!(chat.hovered(), None);
+    chat.preview.send(Message::CloseLayer);
+
+    chat.point_at(Point::new(x, top));
+    assert!(chat.hovered().is_some());
+    chat.feed(Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    }));
+    assert_eq!(chat.hovered(), None);
+
+    // next to every bubble, and outside of the chat
+    chat.wait();
+    chat.point_at(Point::new(x, top));
+    chat.point_at(Point::new(200.0, top));
+    assert_eq!(chat.hovered(), None);
+
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// iced keeps the state of what was drawn before, and panics when it does not fit.
 #[test]
 fn messages_can_change_their_shape() {
@@ -517,6 +640,9 @@ fn messages_can_change_their_shape() {
     for message in [
         Message::Act("g11".into(), MessageAction::Select),
         Message::Select(SelectionMessage::Stop),
+        Message::Hover(Some(bubble_id("g10"))),
+        Message::Hover(Some(bubble_id("g13"))),
+        Message::Hover(Some(bubble_id("a2"))),
         Message::OpenMenu(Menu::Message("g11".into()), Point::ORIGIN.into()),
         Message::Act("g11".into(), MessageAction::Reply),
         Message::Act("g11".into(), MessageAction::Edit),
