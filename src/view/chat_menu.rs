@@ -4,7 +4,7 @@ use super::dialog::{self, Choice};
 use super::icon::Icon;
 use super::popup::{self, Entry};
 use crate::app::{
-    App, ChatAction, GroupAction, InfoMessage, MUTE_TIMES, Message, open_chat_actions, row_actions,
+    App, ChatAction, GroupAction, InfoMessage, MUTE_TIMES, Message, row_actions,
 };
 use crate::whatsapp::Member;
 
@@ -28,15 +28,17 @@ pub fn row<'a>(app: &App, id: &str) -> Option<Element<'a, Message>> {
 
 pub fn open_chat<'a>(app: &App, id: &str) -> Element<'a, Message> {
     let now = chrono::Utc::now().timestamp();
-    let actions = open_chat_actions(app.chat(id), app.is_blocked(id), now);
 
-    menu(id, actions)
+    menu(id, app.open_chat_actions(id, now))
 }
 
 fn menu<'a>(id: &str, actions: Vec<ChatAction>) -> Element<'a, Message> {
-    let entries = actions.into_iter().map(|action| entry(id, action)).collect();
+    let (last, first): (Vec<_>, Vec<_>) = actions.into_iter().partition(|action| action.is_last());
+    let entries = |actions: Vec<ChatAction>| {
+        actions.into_iter().map(|action| entry(id, action)).collect()
+    };
 
-    popup::menu(vec![entries])
+    popup::menu(vec![entries(first), entries(last)])
 }
 
 pub fn mute_times<'a>(id: &str) -> Element<'a, Message> {
@@ -57,8 +59,9 @@ pub fn entry(id: &str, action: ChatAction) -> Entry {
     let (icon, label) = match action {
         ChatAction::ShowInfo if is_group => (Icon::Info, "Group info"),
         ChatAction::ShowInfo => (Icon::Info, "Contact info"),
+        ChatAction::Search => (Icon::Search, "Search"),
         ChatAction::Select => (Icon::Select, "Select messages"),
-        ChatAction::Close => (Icon::Close, "Close chat"),
+        ChatAction::Close => (Icon::CloseRound, "Close chat"),
         ChatAction::Pin => (Icon::PinLine, "Pin chat"),
         ChatAction::Unpin => (Icon::Unpin, "Unpin chat"),
         ChatAction::Archive => (Icon::Archive, "Archive chat"),
@@ -67,6 +70,9 @@ pub fn entry(id: &str, action: ChatAction) -> Entry {
         ChatAction::Unmute => (Icon::Bell, "Unmute notifications"),
         ChatAction::MarkRead => (Icon::Read, "Mark as read"),
         ChatAction::MarkUnread => (Icon::Unread, "Mark as unread"),
+        ChatAction::ChooseTimer | ChatAction::SetTimer(_) => (Icon::Timer, "Disappearing messages"),
+        ChatAction::Export => (Icon::Save, "Export chat"),
+        ChatAction::Report => (Icon::Report, "Report"),
         ChatAction::Block => (Icon::Blocked, "Block"),
         ChatAction::Unblock => (Icon::Blocked, "Unblock"),
         ChatAction::Clear => (Icon::Clear, "Clear chat"),
@@ -127,6 +133,11 @@ pub fn chat_question<'a>(app: &App, id: &str, action: ChatAction) -> Element<'a,
             format!("Exit {name}?"),
             "You will not get new messages of this group. The messages so far stay.",
             "Exit group",
+        ),
+        ChatAction::Report => (
+            format!("Report {name}?"),
+            "The newest message from someone else is sent to WhatsApp. Nobody in the chat is told.",
+            "Report",
         ),
         ChatAction::Block => (
             format!("Block {name}?"),

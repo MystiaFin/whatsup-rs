@@ -71,6 +71,13 @@ pub fn load_original(store: &Store, chat: &str, id: &str) -> Result<Original, Pr
         .ok_or_else(|| Problem::from("This message is no longer here"))
 }
 
+// where the report was asked for
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReportedFrom {
+    Message,
+    Chat,
+}
+
 impl MessageChange {
     fn load(&self) -> Result<(Original, Address), Problem> {
         let original = load_original(&self.store, &self.chat, &self.id)?;
@@ -180,7 +187,7 @@ impl MessageChange {
     }
 
     // sends the message to whatsapp, the store does not change
-    pub async fn report(self) -> Result<(), Problem> {
+    pub async fn report(self, place: ReportedFrom) -> Result<(), Problem> {
         let (original, address) = self.load()?;
         let is_group = self.chat.ends_with("@g.us");
         let group_name = if is_group {
@@ -196,7 +203,11 @@ impl MessageChange {
             participant_jid: address.sender.filter(|_| is_group),
             group_jid: is_group.then_some(address.chat),
             group_subject: group_name,
-            spam_flow: SpamFlow::MessageMenu,
+            spam_flow: match place {
+                ReportedFrom::Message => SpamFlow::MessageMenu,
+                ReportedFrom::Chat if is_group => SpamFlow::GroupInfoReport,
+                ReportedFrom::Chat => SpamFlow::ContactInfo,
+            },
             raw_message: original.proto,
             ..SpamReportRequest::default()
         };

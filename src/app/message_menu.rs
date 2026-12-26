@@ -3,7 +3,7 @@ use iced::{Task, clipboard};
 use super::draft::Answer;
 use super::{Anchor, App, Dialog, Layer, Menu, Message};
 use crate::store::{self, Kind, Status};
-use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, quote_text};
+use crate::whatsapp::{MessageChange, MessagePlace, PinDuration, ReportedFrom, quote_text};
 
 // the same limit as whatsapp
 const EDIT_SECONDS: i64 = 15 * 60;
@@ -187,7 +187,7 @@ impl App {
 
                 Task::none()
             }
-            MessageAction::Report => self.report_message(&id),
+            MessageAction::Report => self.report(&id, ReportedFrom::Message),
             MessageAction::Edit => self.start_edit(id, &message.text),
             MessageAction::Delete => {
                 self.layer = Some(Layer::Dialog(Dialog::Delete(vec![id])));
@@ -279,12 +279,12 @@ impl App {
         )
     }
 
-    fn report_message(&mut self, id: &str) -> Task<Message> {
+    pub(super) fn report(&mut self, id: &str, place: ReportedFrom) -> Task<Message> {
         let Some(change) = self.message_change(id) else {
             return self.say_offline();
         };
 
-        Task::perform(change.report(), |result| match result {
+        Task::perform(change.report(place), |result| match result {
             Ok(()) => Message::Toast(String::from("The message was reported")),
             Err(error) => report("Could not report the message", Err(error)),
         })

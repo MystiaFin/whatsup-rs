@@ -29,6 +29,7 @@ pub enum Icon {
     Clip,
     Clock,
     Close,
+    CloseRound,
     Copy,
     Delete,
     Document,
@@ -64,6 +65,7 @@ pub enum Icon {
     Sound,
     Star,
     Submenu,
+    Timer,
     StarLine,
     Sticker,
     Sun,
@@ -111,6 +113,14 @@ impl Icon {
                  <path d='M10 3v2.7h2'/></g>"
             ),
             Icon::Close => outline!("0 0 24 24", "<path d='M6.5 6.5l11 11M17.5 6.5l-11 11'/>"),
+            Icon::CloseRound => outline!(
+                "0 0 24 24",
+                "<circle cx='12' cy='12' r='8.5'/><path d='M9 9l6 6M15 9l-6 6'/>"
+            ),
+            Icon::Timer => outline!(
+                "0 0 24 24",
+                "<path d='M12 3.500a8.500 8.500 0 0 1 0 17M12 12l-3.500-3.500M7.700 4.700l.01 0M4.700 7.700l.01 0M3.500 12h.01M4.700 16.300l.01 0M7.700 19.300l.01 0'/>"
+            ),
             Icon::Down => outline!("0 0 24 24", "<path d='M6.5 9.5l5.5 5.5 5.5-5.5'/>"),
             Icon::Failed => outline!(
                 "0 0 16 11",

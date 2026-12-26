@@ -113,6 +113,17 @@ pub fn round_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+// around a button that is not one of iced, lit while its menu is open
+pub fn round_box(is_lit: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let light = colors(theme).text.scale_alpha(if is_lit { 0.06 } else { 0.0 });
+
+        container::Style::default()
+            .background(light)
+            .border(border::rounded(ROUND))
+    }
+}
+
 pub fn floating_button(theme: &Theme, status: button::Status) -> button::Style {
     let colors = colors(theme);
 

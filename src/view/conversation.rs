@@ -20,8 +20,12 @@ use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::soft_shadow::lifted;
 use super::spinner::spinner;
-use super::{bubble, pinned, recording, sound, style, time, message_menu};
-use crate::app::{App, COMPOSER, ChatAction, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat, PicturesMessage, Purpose, RecordingMessage, SearchMessage, can_be_answered, is_chat_search, open_menu_to, bubble_id, Anchor,
+use super::{bubble, message_menu, pinned, recording, sound, style, time};
+use crate::app::{
+    Anchor, App, COMPOSER, ChatAction, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET,
+    LIST_PADDING, Layer, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat,
+    PicturesMessage, Purpose, RecordingMessage, SearchMessage, bubble_id, can_be_answered,
+    is_chat_search, open_menu_to,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -82,7 +86,13 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .style(style::round_button)
         .on_press(Message::Search(SearchMessage::ShowInChat));
 
-    let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text)).padding(8);
+    let is_open = matches!(
+        &app.layer,
+        Some(Layer::Menu { menu: Menu::OpenChat(_) | Menu::MuteTime(_), .. })
+    );
+    let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text))
+        .padding(8)
+        .style(style::round_box(is_open));
     let menu = over(menu, on_press_right(open_menu_to(Menu::OpenChat(chat.id.clone()), true)));
 
     let who = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), names.spacing(1)]

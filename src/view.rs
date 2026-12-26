@@ -44,6 +44,7 @@ mod sticker;
 mod stretched;
 pub mod style;
 mod time;
+mod timer_choice;
 mod toast;
 mod viewer;
 pub mod wallpaper;

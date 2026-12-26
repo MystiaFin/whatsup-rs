@@ -1,7 +1,7 @@
 use iced::Element;
 
 use super::dialog::{self, Choice};
-use super::{chat_menu, emoji_picker, forward, message_menu, popup};
+use super::{chat_menu, emoji_picker, forward, message_menu, popup, timer_choice};
 use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageAction};
 
 // none when the message it belongs to is gone
@@ -46,6 +46,7 @@ fn dialog_content<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> 
         Dialog::Delete(ids) => delete_question(app, ids),
         Dialog::ReportMessage(id) => report_question(id),
         Dialog::Chat { id, action } => chat_menu::chat_question(app, id, *action),
+        Dialog::Timer { id, current } => timer_choice::view(id, *current),
         Dialog::RemoveMember(member) => chat_menu::remove_question(member),
         Dialog::LogOut => chat_menu::log_out_question(),
         Dialog::Forward(forward) => forward::view(app, forward),

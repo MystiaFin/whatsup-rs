@@ -26,7 +26,7 @@ pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
 pub use media::PictureSource;
 pub use new_file::{Prepared, PreparedFile, prepare};
-pub use message::{MessageChange, PinDuration};
+pub use message::{MessageChange, PinDuration, ReportedFrom};
 pub use outbox::{SendResult, send_unsent};
 pub use people::{load_about, load_blocked, set_blocked};
 pub use read_marks::{mark_played, mark_read};

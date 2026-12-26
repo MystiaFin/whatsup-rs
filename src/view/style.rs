@@ -5,7 +5,7 @@ mod quote;
 
 pub use buttons::{
     accent_button, row_corner, bare_button, chat_row, chip, floating_button, photo_button, plain_button,
-    rail_button, round_button,
+    rail_button, round_box, round_button,
 };
 pub use fields::{
     composer, composer_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,

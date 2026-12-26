@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced::advanced::widget::Tree;
-use iced::advanced::{Layout, Renderer as _, layout, mouse, Shell, clipboard};
+use iced::advanced::{Layout, Renderer as _, Shell, clipboard, layout, mouse};
 use iced::futures::executor::block_on;
 use iced::theme::Mode;
 use iced::{Event, Pixels, Point, Rectangle, Renderer, Size, window};
@@ -21,11 +21,11 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog,
-    DraftMessage, Filter, FilmMessage, ForwardDialog, Layer, Menu, Message, MessageAction, Photo,
-    PhotoMessage, PhotoState, ReadyFilm, RecordingMessage, StartedRecording, Screen,
-    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker,
-    ViewerMessage, Zoom, prepare_now, Anchor, bubble_id, EmojiMessage,
+    Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, Connection, Dialog,
+    DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
+    Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm,
+    RecordingMessage, Screen, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage,
+    StartedRecording, Sticker, ViewerMessage, Zoom, bubble_id, prepare_now,
 };
 use crate::media::film::Film;
 use crate::media::movie::tests::sample;
@@ -320,6 +320,8 @@ impl Preview {
         self.save(&format!("{name}-chat-menu"), WIDE);
         self.send(Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::new(1450.0, 50.0).into()));
         self.save(&format!("{name}-open-chat-menu"), WIDE);
+        self.send(Message::ActOnChat("100@g.us".into(), ChatAction::ChooseTimer));
+        self.save(&format!("{name}-timer"), WIDE);
         self.send(Message::ActOnChat("100@g.us".into(), ChatAction::LeaveGroup));
         self.save(&format!("{name}-leave"), WIDE);
         self.send(Message::Escape);
@@ -654,6 +656,9 @@ fn messages_can_change_their_shape() {
         Message::Hover(Some(bubble_id("g10"))),
         Message::Hover(Some(bubble_id("g13"))),
         Message::Hover(Some(bubble_id("a2"))),
+        Message::OpenMenu(Menu::OpenChat("100@g.us".into()), Point::ORIGIN.into()),
+        Message::OpenMenu(Menu::MuteTime("100@g.us".into()), Point::ORIGIN.into()),
+        Message::ActOnChat("100@g.us".into(), ChatAction::ChooseTimer),
         Message::OpenMenu(Menu::Emojis, Point::ORIGIN.into()),
         Message::Emoji(EmojiMessage::ChooseTone),
         Message::Emoji(EmojiMessage::Search("cat".into())),

@@ -2,6 +2,7 @@ use std::error::Error;
 use std::sync::Arc;
 
 use whatsapp_rust::prelude::{Client, Jid};
+use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::{ClearChatOptions, StarredMessages, SyncActionMessageRange, message_range};
 
 use super::message::Address;
@@ -94,6 +95,26 @@ impl ChatChange {
         }
 
         self.store.set_muted_until(&self.chat, until)?;
+
+        Ok(())
+    }
+
+    // seconds, 0 for ever. for messages that are written from now on
+    pub async fn set_timer(self, seconds: u32) -> Result<(), Problem> {
+        let chat: Jid = self.chat.parse()?;
+
+        if chat.is_group() {
+            self.client.groups().set_ephemeral(chat, seconds).await?;
+        } else {
+            let address = self.address()?;
+
+            self.client
+                .set_chat_disappearing_timer(address, seconds)
+                .await?;
+        }
+
+        let now = chrono::Utc::now().timestamp();
+        self.store.set_timer(&self.chat, seconds, now)?;
 
         Ok(())
     }

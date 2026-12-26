@@ -66,6 +66,8 @@ pub enum Dialog {
     Forward(ForwardDialog),
     // a chat, and what happens to it after a yes
     Chat { id: String, action: ChatAction },
+    // how long new messages of a chat stay, none when nobody knows what it is now
+    Timer { id: String, current: Option<u32> },
     RemoveMember(Member),
     LogOut,
 }

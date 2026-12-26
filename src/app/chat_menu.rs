@@ -1,8 +1,8 @@
 use iced::Task;
 
-use super::{App, Dialog, InfoMessage, Layer, Menu, Message, message_menu};
-use crate::store::Chat;
-use crate::whatsapp::ChatChange;
+use super::{App, Dialog, InfoMessage, Layer, Menu, Message, can_be_answered, message_menu};
+use crate::store::{self, Chat};
+use crate::whatsapp::{ChatChange, ReportedFrom};
 
 const HOUR: i64 = 60 * 60;
 // the same limit as whatsapp
@@ -15,9 +15,18 @@ pub const MUTE_TIMES: [(&str, Option<i64>); 3] = [
     ("Always", None),
 ];
 
+// seconds, the only ones whatsapp offers
+pub const TIMERS: [(&str, u32); 4] = [
+    ("24 hours", 24 * 60 * 60),
+    ("7 days", 7 * 24 * 60 * 60),
+    ("90 days", 90 * 24 * 60 * 60),
+    ("Off", 0),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ChatAction {
     ShowInfo,
+    Search,
     Select,
     Close,
     Pin,
@@ -30,6 +39,12 @@ pub enum ChatAction {
     Unmute,
     MarkRead,
     MarkUnread,
+    ChooseTimer,
+    // seconds, 0 for ever
+    SetTimer(u32),
+    Export,
+    // of the newest message from someone else
+    Report,
     Block,
     Unblock,
     Clear,
@@ -40,9 +55,14 @@ pub enum ChatAction {
 impl ChatAction {
     // what cannot be taken back, or changes what others can do
     pub fn asks_first(self) -> bool {
-        use ChatAction::{Block, Clear, Delete, LeaveGroup};
+        use ChatAction::{Block, Clear, Delete, LeaveGroup, Report};
 
-        matches!(self, Block | Clear | Delete | LeaveGroup)
+        matches!(self, Block | Clear | Delete | LeaveGroup | Report)
+    }
+
+    // below the line in a menu
+    pub fn is_last(self) -> bool {
+        self.asks_first() || self == ChatAction::Unblock
     }
 }
 
@@ -70,41 +90,18 @@ pub fn row_actions(chat: &Chat, is_blocked: Option<bool>, now: i64) -> Vec<ChatA
     actions
 }
 
-// what the menu above the open chat offers
-pub fn open_chat_actions(
-    // none for someone without a chat in the list
-    chat: Option<&Chat>,
-    is_blocked: Option<bool>,
-    now: i64,
-) -> Vec<ChatAction> {
-    let mut actions = vec![ChatAction::ShowInfo];
-
-    let Some(chat) = chat else {
-        actions.push(ChatAction::Close);
-        actions.extend(block_action(is_blocked));
-
-        return actions;
-    };
-
-    actions.extend([ChatAction::Select, mute_action(chat, now), ChatAction::Close]);
-    actions.extend(last_actions(chat, is_blocked));
-
-    actions
-}
-
 // the lower half of every menu and of the page about a chat
 pub fn last_actions(chat: &Chat, is_blocked: Option<bool>) -> Vec<ChatAction> {
     let mut actions = Vec::new();
 
     actions.extend(block_action(is_blocked));
-    actions.push(ChatAction::Clear);
 
-    // the chat would come back with the next message of a group i am still in
-    actions.push(if chat.is_group() && !chat.has_left {
-        ChatAction::LeaveGroup
+    // a deleted chat would come back with the next message of a group i am still in
+    if chat.is_group() && !chat.has_left {
+        actions.extend([ChatAction::LeaveGroup, ChatAction::Clear]);
     } else {
-        ChatAction::Delete
-    });
+        actions.extend([ChatAction::Clear, ChatAction::Delete]);
+    }
 
     actions
 }
@@ -128,6 +125,70 @@ pub fn block_action(is_blocked: Option<bool>) -> Option<ChatAction> {
 }
 
 impl App {
+    // what the menu above the open chat offers
+    pub fn open_chat_actions(&self, id: &str, now: i64) -> Vec<ChatAction> {
+        let is_blocked = self.is_blocked(id);
+        let mut actions = vec![ChatAction::ShowInfo, ChatAction::Search];
+
+        // someone from a group can have no chat yet
+        let Some(chat) = self.chat(id) else {
+            actions.push(ChatAction::Close);
+            actions.extend(block_action(is_blocked));
+
+            return actions;
+        };
+
+        actions.extend([ChatAction::Select, mute_action(chat, now)]);
+
+        if self.can_set_timer() {
+            actions.push(ChatAction::ChooseTimer);
+        }
+
+        actions.extend([ChatAction::Export, ChatAction::Close]);
+
+        if self.newest_from_others().is_some() {
+            actions.push(ChatAction::Report);
+        }
+
+        actions.extend(last_actions(chat, is_blocked));
+
+        actions
+    }
+
+    // some groups leave it to their admins
+    fn can_set_timer(&self) -> bool {
+        let Some(open) = self.open_chat.as_ref().filter(|_| self.can_write()) else {
+            return false;
+        };
+
+        !open.is_group || open.group.as_ref().is_some_and(|group| group.i_can_edit)
+    }
+
+    fn newest_from_others(&self) -> Option<&str> {
+        let messages = &self.open_chat.as_ref()?.messages;
+        let is_theirs = |message: &&store::Message| !message.from_me && can_be_answered(message);
+
+        messages.iter().rev().find(is_theirs).map(|message| message.id.as_str())
+    }
+
+    fn choose_timer(&mut self, id: String) {
+        match self.store.timer(&id) {
+            Ok(current) => self.layer = Some(Layer::Dialog(Dialog::Timer { id, current })),
+            Err(error) => self.show_failure("Could not read the timer", error),
+        }
+    }
+
+    // the question can belong to a chat that is not open any more
+    fn report_chat(&mut self, chat: &str) -> Task<Message> {
+        let is_open = self.open_chat.as_ref().is_some_and(|open| open.id == chat);
+        let newest = self.newest_from_others().filter(|_| is_open).map(String::from);
+
+        match newest {
+            Some(message) => self.report(&message, ReportedFrom::Chat),
+            None => Task::none(),
+        }
+    }
+
     pub fn chat(&self, id: &str) -> Option<&Chat> {
         self.chats.iter().find(|chat| chat.id == id)
     }
@@ -146,6 +207,7 @@ impl App {
 
         match action {
             ChatAction::ShowInfo => self.update_info(InfoMessage::Open(id)),
+            ChatAction::Search => self.show_chat_search(),
             ChatAction::Select => {
                 self.start_selecting(None);
 
@@ -192,6 +254,18 @@ impl App {
                 ChatChange::mark_unread,
                 "Could not mark the chat as unread",
             ),
+            ChatAction::ChooseTimer => {
+                self.choose_timer(id);
+
+                Task::none()
+            }
+            ChatAction::SetTimer(seconds) => self.change_chat(
+                id,
+                move |change| change.set_timer(seconds),
+                "Could not change how long messages stay",
+            ),
+            ChatAction::Export => self.export_chat(id),
+            ChatAction::Report => self.report_chat(&id),
             ChatAction::Block => self.set_blocked(id, true),
             ChatAction::Unblock => self.set_blocked(id, false),
             ChatAction::Clear => {
@@ -300,6 +374,7 @@ mod tests {
             ChatAction::Delete,
             ChatAction::Block,
             ChatAction::LeaveGroup,
+            ChatAction::Report,
         ] {
             let mut app = app_with_open_chat();
             let press = || Message::ActOnChat(String::from(FRIEND), action);
@@ -311,6 +386,25 @@ mod tests {
             assert!(app.layer.is_none());
             assert!(app.toast.is_some());
         }
+    }
+
+    #[test]
+    fn the_menu_above_the_chat_offers_what_works() {
+        let mut app = app_with_open_chat();
+        let actions = app.open_chat_actions(FRIEND, 0);
+        assert!(actions.contains(&ChatAction::ChooseTimer));
+        assert!(actions.contains(&ChatAction::Report));
+
+        // the lower half is one block
+        let first_last = actions.iter().position(|action| action.is_last()).unwrap();
+        assert!(actions[first_last..].iter().all(|action| action.is_last()));
+
+        let _ = app.update(Message::ActOnChat(FRIEND.into(), ChatAction::ChooseTimer));
+        assert!(matches!(app.layer, Some(Layer::Dialog(Dialog::Timer { .. }))));
+
+        let _ = app.update(Message::ActOnChat(FRIEND.into(), ChatAction::SetTimer(0)));
+        assert!(app.layer.is_none());
+        assert!(app.toast.is_some(), "there is no connection");
     }
 
     #[test]

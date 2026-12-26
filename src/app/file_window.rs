@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use iced::Task;
@@ -44,6 +44,18 @@ fn path_of(file: &FileHandle) -> PathBuf {
 }
 
 pub fn save_copy(source: PathBuf, name: String) -> Task<Message> {
+    save_new(name, move |target| {
+        std::fs::copy(source, target)
+            .map(|_size| ())
+            .map_err(|error| error.to_string())
+    })
+}
+
+// asks for a place, then writes there on another thread
+pub fn save_new(
+    name: String,
+    write: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+) -> Task<Message> {
     let window = AsyncFileDialog::new().set_file_name(name).save_file();
 
     Task::future(async move {
@@ -53,10 +65,14 @@ pub fn save_copy(source: PathBuf, name: String) -> Task<Message> {
             Err(problem) => return Message::Toast(problem),
         };
 
-        Message::Toast(match tokio::fs::copy(source, target).await {
-            Ok(_) => String::from("Saved"),
+        let written = tokio::task::spawn_blocking(move || write(&target))
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+
+        Message::Toast(match written {
+            Ok(()) => String::from("Saved"),
             Err(error) => {
-                log::warn!("failed to save a copy of a file: {error}");
+                log::warn!("failed to save a file: {error}");
 
                 String::from("Could not save the file")
             }
