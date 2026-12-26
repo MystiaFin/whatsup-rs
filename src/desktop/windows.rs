@@ -43,6 +43,6 @@ impl Desktop {
 }
 
 // dropped files come as events of the window here
-pub fn watch(window: window::Id) -> (Desktop { window }, Task<Arrival>) {
+pub fn watch(window: window::Id) -> (Desktop, Task<Arrival>) {
     (Desktop { window }, Task::none())
 }
