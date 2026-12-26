@@ -7,7 +7,9 @@
     { nixpkgs, ... }:
     let
       system = "x86_64-linux";
-      package = nixpkgs.legacyPackages.${system}.callPackage ./package.nix { };
+      # only on the branch "release", there the finished program is downloaded
+      release = if builtins.pathExists ./release.json then nixpkgs.lib.importJSON ./release.json else null;
+      package = nixpkgs.legacyPackages.${system}.callPackage ./package.nix { inherit release; };
     in
     {
       packages.${system}.default = package;

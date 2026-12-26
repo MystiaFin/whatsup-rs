@@ -1,0 +1,24 @@
+<!-- installs for one user, so nobody needs to be an administrator -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="whatsup-rs" Manufacturer="MystiaFin" Version="$(Version)"
+           UpgradeCode="d5a195a8-0ccc-4715-935b-525aed131381" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of whatsup-rs is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="installer/whatsup-rs.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="whatsup-rs">
+          <Component>
+            <File Id="Program" Source="target/release/whatsup-rs.exe" KeyPath="yes">
+              <Shortcut Id="StartMenu" Name="whatsup-rs" Directory="ProgramMenuFolder" Icon="AppIcon" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+  </Package>
+</Wix>

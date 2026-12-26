@@ -1,13 +1,18 @@
 {
   lib,
+  stdenv,
+  runCommand,
+  fetchurl,
   rustPlatform,
+  autoPatchelfHook,
   makeWrapper,
   makeDesktopItem,
-  copyDesktopItems,
   wayland,
   libxkbcommon,
   dbus,
   xdg-utils,
+  # version, url and hash of a finished program. without it, everything is compiled here
+  release ? null,
 }:
 
 let
@@ -18,42 +23,54 @@ let
     libxkbcommon
     dbus
   ];
+
+  compiled = rustPlatform.buildRustPackage {
+    pname = "whatsup-rs-program";
+    version = "0.1.0";
+
+    src = lib.cleanSource ./.;
+    cargoLock.lockFile = ./Cargo.lock;
+  };
+
+  downloaded = stdenv.mkDerivation {
+    pname = "whatsup-rs-program";
+    inherit (release) version;
+
+    src = fetchurl { inherit (release) url hash; };
+    sourceRoot = ".";
+
+    nativeBuildInputs = [ autoPatchelfHook ];
+    buildInputs = [ stdenv.cc.cc.lib ];
+
+    installPhase = ''
+      install -D whatsup-rs $out/bin/whatsup-rs
+    '';
+  };
+
+  program = if release == null then compiled else downloaded;
+
+  desktopItem = makeDesktopItem {
+    name = "whatsup-rs";
+    desktopName = "whatsup-rs";
+    comment = "Unofficial WhatsApp client";
+    exec = "whatsup-rs";
+    icon = "whatsup-rs";
+    categories = [
+      "Network"
+      "InstantMessaging"
+    ];
+  };
 in
-rustPlatform.buildRustPackage {
-  pname = "whatsup-rs";
-  version = "0.1.0";
+runCommand "whatsup-rs-${program.version}"
+  {
+    nativeBuildInputs = [ makeWrapper ];
+    meta.mainProgram = "whatsup-rs";
+  }
+  ''
+    install -Dm644 ${desktopItem}/share/applications/* -t $out/share/applications
+    install -Dm644 ${./assets/whatsup-rs.svg} $out/share/icons/hicolor/scalable/apps/whatsup-rs.svg
 
-  src = lib.cleanSource ./.;
-  cargoLock.lockFile = ./Cargo.lock;
-
-  nativeBuildInputs = [
-    makeWrapper
-    copyDesktopItems
-  ];
-
-  desktopItems = [
-    (makeDesktopItem {
-      name = "whatsup-rs";
-      desktopName = "whatsup-rs";
-      comment = "Unofficial WhatsApp client";
-      exec = "whatsup-rs";
-      icon = "whatsup-rs";
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-    })
-  ];
-
-  postInstall = ''
-    install -Dm644 assets/whatsup-rs.svg -t $out/share/icons/hicolor/scalable/apps
-  '';
-
-  postFixup = ''
-    wrapProgram $out/bin/whatsup-rs \
+    makeWrapper ${program}/bin/whatsup-rs $out/bin/whatsup-rs \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibraries} \
       --suffix PATH : ${lib.makeBinPath [ xdg-utils ]}
-  '';
-
-  meta.mainProgram = "whatsup-rs";
-}
+  ''
