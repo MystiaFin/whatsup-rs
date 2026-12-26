@@ -27,6 +27,7 @@ mod pictures;
 mod search;
 mod selection;
 mod session;
+mod sound;
 mod stickers;
 mod toast;
 mod viewer;
@@ -63,6 +64,7 @@ pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 pub use search::ScrollToMessage;
 pub use selection::{Selection, SelectionMessage};
 pub use session::{Connection, Screen};
+pub use sound::{PlayingSound, SoundMessage};
 pub use stickers::{Sticker, StickerMessage};
 pub use toast::Toast;
 pub use viewer::{MOST_THUMBNAILS, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
@@ -124,6 +126,10 @@ pub struct App {
     pub open_chat: Option<OpenChat>,
     /// kept per chat, so switching away does not lose a half-written message
     drafts: HashMap<String, Draft>,
+    // none while it is quiet
+    pub sound: Option<PlayingSound>,
+    // of voice messages, it stays until the app ends
+    pub sound_speed: f32,
     /// by message id, only for the open chat
     pub stickers: HashMap<String, Sticker>,
     /// by message id, only for the open chat
@@ -200,6 +206,7 @@ pub enum Message {
 
     // the id of a message in the open chat
     Sticker(String, StickerMessage),
+    Sound(SoundMessage),
     Photo(String, PhotoMessage),
     Viewer(ViewerMessage),
     // the id of a chat or contact
@@ -245,6 +252,8 @@ impl App {
             filter: Filter::All,
             open_chat: None,
             drafts: HashMap::new(),
+            sound: None,
+            sound_speed: 1.0,
             stickers: HashMap::new(),
             photos: HashMap::new(),
             avatars: HashMap::new(),
@@ -291,6 +300,7 @@ impl App {
             appearance::watch_theme(),
             expiry::watch_expiry(),
             self.watch_toast(),
+            self.watch_sound(),
         ])
     }
 
@@ -342,6 +352,7 @@ impl App {
             Message::Outbox(message) => return self.update_outbox(message),
 
             Message::Sticker(id, message) => return self.update_sticker(id, message),
+            Message::Sound(message) => return self.update_sound(message),
             Message::Photo(id, message) => return self.update_photo(id, message),
             Message::Viewer(message) => return self.update_viewer(message),
             Message::Avatar(id, message) => return self.update_avatar(id, message),
@@ -386,6 +397,7 @@ impl App {
 
         self.reload_panel()?;
         self.reload_viewer()?;
+        self.drop_deleted_sound()?;
 
         self.reload_open_chat()
     }

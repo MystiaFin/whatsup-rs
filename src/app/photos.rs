@@ -97,13 +97,17 @@ impl App {
     pub(super) fn media_request(&self, id: &str, is_wanted: bool) -> Option<MediaRequest> {
         let chat = self.open_chat.as_ref()?;
 
-        Some(MediaRequest {
-            client: self.client.clone().filter(|_| self.is_online()),
+        Some(self.media_request_in(chat.id.clone(), id, is_wanted))
+    }
+
+    pub(super) fn media_request_in(&self, chat: String, id: &str, is_wanted: bool) -> MediaRequest {
+        MediaRequest {
+            client: self.online_client(),
             store: self.store.clone(),
-            chat: chat.id.clone(),
+            chat,
             id: String::from(id),
             is_wanted,
-        })
+        }
     }
 
     // what did not arrive is asked for again as soon as it is on screen

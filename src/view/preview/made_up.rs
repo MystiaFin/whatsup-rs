@@ -69,7 +69,7 @@ pub fn add(store: &Store, id: &str, line: Line<'_>) {
                     size: Some(1_300_000),
                     seconds: (!is_document).then_some(65),
                     pages: is_document.then_some(12),
-                    wave: (line.kind == Kind::Voice).then(|| (0..64).map(|bar| bar * 37 % 101).collect()),
+                    wave: (line.kind == Kind::Voice).then(|| (0..64_u32).map(|bar| (bar * 37 % 101) as u8).collect()),
                 },
             }),
             ..NewMessage::default()

@@ -17,7 +17,7 @@ use super::quote::quote;
 use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::spinner::spinner;
-use super::{bubble, pinned, style, time};
+use super::{bubble, pinned, sound, style, time};
 use crate::app::{
     App, COMPOSER, LIST_PADDING, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET, MESSAGE_LIST, Menu, Message, MessageAction,
     OlderMessages, OpenChat, PicturesMessage, Purpose, SearchMessage, can_be_answered, is_chat_search, open_menu,
@@ -61,7 +61,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
     let body = stack![background, column![messages, bottom]];
 
-    column![header(app, chat), pinned::bar(chat), body].into()
+    column![header(app, chat), sound::bar(app), pinned::bar(chat), body].into()
 }
 
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {

@@ -18,6 +18,7 @@ pub fn view<'a>(message: &'a store::Message, file: Option<&'a Photo>) -> Element
     let download = Download::of(message, file);
 
     let shape = match message.kind {
+        // only when the file is lost, the others play in their bubble
         Kind::Voice => Icon::Microphone,
         Kind::Audio => Icon::Sound,
         _ => Icon::Document,

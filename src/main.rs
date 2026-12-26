@@ -1,5 +1,6 @@
 mod app;
 mod desktop;
+mod media;
 mod notification;
 mod paths;
 mod picture;

@@ -18,7 +18,7 @@ use super::over::over;
 use super::quote::quote;
 use super::stretched::stretched;
 use super::style::{self, Pick};
-use super::{file, photo, sticker, time};
+use super::{file, photo, sound, sticker, time};
 use crate::app::{App, InfoMessage, Message, OpenChat, SearchMessage, split_links};
 use crate::store::{self, Kind, ShownQuote};
 use crate::whatsapp;
@@ -130,6 +130,8 @@ fn framed<'a>(
 ) -> Element<'a, Message> {
     let is_photo = message.kind.is_picture();
     let is_file = message.kind.is_file();
+    // it plays here, unless its file is lost
+    let is_sound = matches!(message.kind, Kind::Voice | Kind::Audio) && !message.has_no_file();
     let has_text = !words_of(message).is_empty();
     let photo_state = app.photos.get(&message.id);
 
@@ -154,14 +156,16 @@ fn framed<'a>(
         content = content.push(photo::view(message, photo_state));
     }
 
-    if is_file {
+    if is_sound {
+        content = content.push(sound::view(app, message, photo_state));
+    } else if is_file {
         content = content.push(file::view(message, photo_state));
     }
 
     // the corners of a round video are empty, the time could not be read there
     let is_round = message.kind == Kind::VideoNote;
 
-    if (is_file || is_round) && !has_text {
+    if (is_file && !is_sound || is_round) && !has_text {
         content = content.push(Space::new().height(FOOTER_ROOM));
     }
 

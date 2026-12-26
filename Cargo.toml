@@ -25,6 +25,12 @@ dirs = "6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # reads animations in pieces, the version that image uses
 gif = "0.14"
+# sound in mp4, mp3 and ogg files, all in rust
+symphonia = { version = "0.6", default-features = false, features = ["aac", "mp3", "isomp4", "ogg", "opt-simd"] }
+# the codec of voice messages, in both directions. libopus translated to rust
+unsafe-libopus = "0.2"
+# h264 video, a c++ library that is built with the app
+openh264 = "0.9"
 open = "5"
 rfd = "0.17"
 log = "0.4"
@@ -40,7 +46,12 @@ wayland-backend = { version = "0.3", features = ["client_system"] }
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 tokio = { version = "1", features = ["net", "io-util"] }
 
+# sound in and out, pipewire speaks its language too
+pulseaudio = "0.3"
+
 [target.'cfg(windows)'.dependencies]
+# sound in and out
+cpal = "0.18"
 clipboard-win = "5"
 notify-rust = "4"
 # what the clipboard of windows holds

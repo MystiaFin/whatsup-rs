@@ -20,7 +20,7 @@ use super::wallpaper::Pattern;
 use crate::app::{
     App, AppearanceMessage, Avatar, ChatAction, ChatMessage, InfoMessage, Connection, Dialog, DraftMessage, Filter,
     ForwardDialog, Layer, Menu, Message, MessageAction, Photo, PhotoMessage, PhotoState, Screen,
-    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, Sticker, ViewerMessage, Zoom, prepare_now,
+    PicturesMessage, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage, Sticker, ViewerMessage, Zoom, prepare_now,
 };
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
@@ -474,6 +474,20 @@ fn messages_can_change_their_shape() {
     preview.open("10@s.whatsapp.net");
     preview.lay_out(&mut tree, &renderer);
 
+    for message in [SoundMessage::Press("voice".into()), SoundMessage::ChangeSpeed] {
+        preview.send(Message::Sound(message));
+        preview.lay_out(&mut tree, &renderer);
+    }
+
+    // the bar for a sound of another chat
+    for chat in ["1@s.whatsapp.net", "10@s.whatsapp.net"] {
+        preview.open(chat);
+        preview.lay_out(&mut tree, &renderer);
+    }
+
+    preview.send(Message::Sound(SoundMessage::Stop));
+    preview.lay_out(&mut tree, &renderer);
+
     for (id, sender) in [("video", "10@s.whatsapp.net"), ("audio", "me"), ("document", "10@s.whatsapp.net")] {
         let failed = || Photo {
             picture: None,
@@ -523,6 +537,8 @@ fn preview() {
         preview.open("10@s.whatsapp.net");
         preview.load_unfinished_photos();
         preview.save(&format!("{name}-files"), Size::new(1100.0, 1900.0));
+        preview.send(Message::Sound(SoundMessage::Press("voice".into())));
+        preview.save(&format!("{name}-playing"), Size::new(1100.0, 1900.0));
         preview.open("100@g.us");
 
         preview.send(Message::Filter(Filter::Archived));

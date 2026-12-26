@@ -377,6 +377,33 @@ impl Store {
         ids.collect()
     }
 
+    // what comes right after a voice message, none unless it is another one
+    pub fn next_voice(&self, chat: &str, id: &str) -> Result<Option<Message>> {
+        let Some(row) = self.message_row(chat, id)? else {
+            return Ok(None);
+        };
+
+        let next: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT id FROM messages
+                 WHERE chat = ?1 AND hidden = 0 AND (sent_at, rowid) > (
+                     (SELECT sent_at FROM messages WHERE rowid = ?2), ?2)
+                 ORDER BY sent_at, rowid LIMIT 1",
+                params![chat, row],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let Some(next) = next else {
+            return Ok(None);
+        };
+
+        Ok(self
+            .message(chat, &next)?
+            .filter(|message| message.kind == Kind::Voice))
+    }
+
     /// The row that many messages later, None when the newest message is not further away.
     pub fn later_row(&self, chat: &str, row: i64, count: u32) -> Result<Option<i64>> {
         let connection = self.lock();
