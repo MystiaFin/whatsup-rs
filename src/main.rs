@@ -1,3 +1,6 @@
+// no black window behind the app
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod desktop;
 mod media;
@@ -47,6 +50,10 @@ fn main() -> iced::Result {
         .title(App::title)
         .theme(App::theme)
         .default_font(view::style::FONT)
+        .font(include_bytes!("../assets/fonts/Roboto-Regular.ttf"))
+        .font(include_bytes!("../assets/fonts/Roboto-Medium.ttf"))
+        .font(include_bytes!("../assets/fonts/Roboto-Bold.ttf"))
+        .font(include_bytes!("../assets/fonts/Roboto-Italic.ttf"))
         .subscription(App::subscription)
         .window(window_settings())
         .exit_on_close_request(false)
