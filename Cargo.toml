@@ -31,6 +31,17 @@ rfd = "0.17"
 log = "0.4"
 env_logger = "0.11"
 
+# pasted and dropped files, iced only knows text. both are part of iced's window already
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+tokio = { version = "1", features = ["net", "io-util"] }
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5"
+# what the clipboard of windows holds
+image = { version = "0.25", default-features = false, features = ["bmp"] }
+
 # libraries are built once and fast to run, our own code is fast to build
 [profile.dev]
 # without it, shrinking the frames of one sticker keeps a whole core busy

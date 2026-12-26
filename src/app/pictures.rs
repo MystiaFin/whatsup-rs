@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::Task;
@@ -145,15 +144,6 @@ impl App {
 
             Message::Pictures(PicturesMessage::Add(chat, sources))
         })
-    }
-
-    pub(super) fn add_files(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
-        let Some(chat) = self.open_chat.as_ref().map(|chat| chat.id.clone()) else {
-            return Task::none();
-        };
-        let sources = paths.into_iter().map(PictureSource::File).collect();
-
-        self.add_pictures(chat, sources)
     }
 
     pub(super) fn add_pictures(

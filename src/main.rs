@@ -1,4 +1,5 @@
 mod app;
+mod arrivals;
 mod notification;
 mod paths;
 mod picture;

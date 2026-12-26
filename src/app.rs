@@ -1,4 +1,5 @@
 mod appearance;
+mod arrivals;
 mod avatars;
 mod blocking;
 mod chat;
@@ -80,6 +81,7 @@ use self::deletion::PendingDeletion;
 use self::first_load::FirstLoad;
 use self::history::HistoryRequests;
 use self::outbox::Outbox;
+use crate::arrivals::{Arrival, Clipboard};
 use crate::store::{Chat, Store};
 use crate::whatsapp::{self, Command, Group, Update};
 
@@ -139,6 +141,10 @@ pub struct App {
     pub appearance: Appearance,
     pub window_width: f32,
     window_is_focused: bool,
+    // something that can be sent lies over the window, held by the pointer
+    pub files_are_hovered: bool,
+    // none until the window is open
+    clipboard: Option<Clipboard>,
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +152,10 @@ pub enum Message {
     WhatsApp(Update),
     Window(window::Event),
     ModifiersChanged(Modifiers),
+    WindowOpened(window::Id),
+    // pasted or dropped, but not text
+    Arrived(Arrival),
+    Paste,
     Appearance(AppearanceMessage),
     LinkAgain,
     Restart,
@@ -238,6 +248,8 @@ impl App {
             window_width: WINDOW_SIZE.width,
             // the first event says so when it is
             window_is_focused: false,
+            files_are_hovered: false,
+            clipboard: None,
         };
 
         app.remove_expired();
@@ -281,6 +293,9 @@ impl App {
             Message::WhatsApp(update) => return self.apply(update),
             Message::Window(event) => return self.handle_window(event),
             Message::ModifiersChanged(modifiers) => self.modifiers = modifiers,
+            Message::WindowOpened(id) => return self.watch_arrivals(id),
+            Message::Arrived(arrival) => return self.receive_arrival(arrival),
+            Message::Paste => return self.paste(),
             Message::Appearance(message) => return self.update_appearance(message),
             Message::LinkAgain => self.start_over(Command::LinkAgain),
             Message::Restart => self.start_over(Command::Restart),

@@ -99,7 +99,7 @@ impl App {
                 return Task::batch([self.reload_info_picture(&id), self.reload_avatar(id)]);
             }
             Update::NewMessage(incoming) => return self.receive(incoming),
-            Update::Closed => return iced::exit(),
+            Update::Closed => return self.exit(),
         }
 
         Task::none()

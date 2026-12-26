@@ -4752,6 +4752,7 @@ name = "wa-iced"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "clipboard-win",
  "dirs",
  "env_logger",
  "gif 0.14.2",
@@ -4763,6 +4764,8 @@ dependencies = [
  "rfd",
  "rusqlite",
  "tokio",
+ "wayland-backend",
+ "wayland-client",
  "whatsapp-rust",
 ]
 

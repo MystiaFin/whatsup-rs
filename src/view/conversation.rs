@@ -354,6 +354,14 @@ pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message
         return Some(Binding::Custom(on_enter));
     }
 
+    // the field only takes text
+    if let Some(Binding::Paste) = Binding::<Message>::from_key_press(press.clone()) {
+        return Some(Binding::Sequence(vec![
+            Binding::Paste,
+            Binding::Custom(Message::Paste),
+        ]));
+    }
+
     // not a letter for the message
     if is_chat_search(&press.key, press.physical_key, press.modifiers) {
         return None;

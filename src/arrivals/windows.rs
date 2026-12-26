@@ -1,0 +1,41 @@
+use std::path::PathBuf;
+
+use clipboard_win::{formats, get_clipboard};
+use iced::{Task, window};
+
+use super::Arrival;
+
+pub struct Clipboard;
+
+impl Clipboard {
+    // nothing for text, the field takes that itself
+    pub fn paste(&self) -> Task<Arrival> {
+        let files: Vec<String> = get_clipboard(formats::FileList).unwrap_or_default();
+
+        if !files.is_empty() {
+            let files = files.into_iter().map(PathBuf::from).collect();
+
+            return Task::done(Arrival::Files(files));
+        }
+
+        let text: Result<String, _> = get_clipboard(formats::Unicode);
+        let has_text = text.is_ok_and(|text| !text.is_empty());
+
+        if has_text {
+            return Task::none();
+        }
+
+        let picture: Vec<u8> = get_clipboard(formats::Bitmap).unwrap_or_default();
+
+        if picture.is_empty() {
+            return Task::none();
+        }
+
+        Task::done(Arrival::Picture(picture))
+    }
+}
+
+// dropped files come as events of the window here
+pub fn watch(_window: window::Id) -> (Clipboard, Task<Arrival>) {
+    (Clipboard, Task::none())
+}

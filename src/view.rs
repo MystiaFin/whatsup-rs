@@ -40,7 +40,7 @@ mod toast;
 mod viewer;
 pub mod wallpaper;
 
-use iced::widget::{Space, container, row, stack};
+use iced::widget::{Space, center, container, row, stack, text};
 use iced::{Element, Fill};
 
 use crate::app::{App, Message, Panel, Screen, read_event};
@@ -70,11 +70,22 @@ pub fn view(app: &App) -> Element<'_, Message> {
         layers = layers.push(layer::view(app, layer));
     }
 
+    if app.files_are_hovered && app.open_chat.is_some() {
+        layers = layers.push(drop_cover());
+    }
+
     if let Some(toast) = &app.toast {
         layers = layers.push(toast::view(toast));
     }
 
     with_events(layers, read_event).into()
+}
+
+fn drop_cover() -> Element<'static, Message> {
+    let words = text("Drop pictures here").size(22).font(style::MEDIUM);
+    let words = container(words).padding([24, 40]).style(style::popup);
+
+    container(center(words)).style(style::dimmed).into()
 }
 
 fn chats(app: &App) -> Element<'_, Message> {

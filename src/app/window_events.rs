@@ -3,6 +3,7 @@ use iced::{Event, Task, window};
 
 use super::appearance::{AppearanceMessage, ask_for_theme};
 use super::{App, Message, SearchMessage};
+use crate::arrivals::Arrival;
 use crate::whatsapp::Command;
 
 impl App {
@@ -22,9 +23,12 @@ impl App {
                 self.window_width = size.width;
 
                 // only a change is reported, not what it is at the start
-                return window::latest()
+                let scale = window::latest()
                     .and_then(window::scale_factor)
                     .map(|scale| Message::Appearance(AppearanceMessage::Rescaled(scale)));
+                let id = window::latest().and_then(|id| Task::done(Message::WindowOpened(id)));
+
+                return Task::batch([scale, id]);
             }
             window::Event::Resized(size) => self.window_width = size.width,
             window::Event::Rescaled(scale) => return Task::done(Message::Appearance(AppearanceMessage::Rescaled(scale))),
@@ -33,8 +37,14 @@ impl App {
                 let was_asked = self.command(Command::Quit);
 
                 if !was_asked {
-                    return iced::exit();
+                    return self.exit();
                 }
+            }
+            // wayland tells about these in arrivals.rs
+            window::Event::FileHovered(_) => self.files_are_hovered = true,
+            window::Event::FilesHoveredLeft => self.files_are_hovered = false,
+            window::Event::FileDropped(path) => {
+                return self.receive_arrival(Arrival::Files(vec![path]));
             }
             _ => {}
         }
@@ -52,7 +62,10 @@ pub fn read_event(event: &Event) -> Option<Message> {
             | window::Event::Unfocused
             | window::Event::Opened { .. }
             | window::Event::Resized(_)
-            | window::Event::Rescaled(_)),
+            | window::Event::Rescaled(_)
+            | window::Event::FileHovered(_)
+            | window::Event::FilesHoveredLeft
+            | window::Event::FileDropped(_)),
         ) => Some(Message::Window(event.clone())),
         Event::Keyboard(event) => read_shortcut(event),
         _ => None,
