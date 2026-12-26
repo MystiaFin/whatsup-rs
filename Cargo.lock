@@ -5152,6 +5152,7 @@ dependencies = [
  "rfd",
  "rusqlite",
  "symphonia",
+ "tiny-skia",
  "tokio",
  "unsafe-libopus",
  "wayland-backend",

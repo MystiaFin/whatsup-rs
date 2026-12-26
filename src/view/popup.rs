@@ -4,6 +4,7 @@ use iced::widget::{Column, button, column, container, mouse_area, opaque, row, t
 use iced::{Center, Element, Fill, Point};
 
 use super::icon::{Icon, icon};
+use super::soft_shadow::lifted;
 use super::style::{self, Pick};
 use crate::app::Message;
 
@@ -46,7 +47,7 @@ impl Entry {
 pub fn view(content: Element<'_, Message>, at: Point) -> Element<'_, Message> {
     let frame = container(content).padding(8).style(style::popup);
 
-    let outside = mouse_area(placed(opaque(frame), at))
+    let outside = mouse_area(placed(opaque(lifted(frame, style::POPUP_RADIUS)), at))
         .on_press(Message::CloseLayer)
         .on_right_press(Message::CloseLayer)
         .on_scroll(|_delta| Message::CloseLayer);

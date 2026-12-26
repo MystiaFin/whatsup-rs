@@ -1,6 +1,6 @@
 use iced::border;
 use iced::widget::{button, checkbox, container};
-use iced::{Background, Color, Shadow, Theme, Vector};
+use iced::{Background, Color, Theme};
 
 use super::{ROUND, colors};
 
@@ -22,6 +22,8 @@ pub fn toast_button(theme: &Theme, _status: button::Status) -> button::Style {
     }
 }
 
+pub const POPUP_RADIUS: f32 = 14.0;
+
 // menus and dialogs. the line keeps them apart from what lies below in the dark theme
 pub fn popup(theme: &Theme) -> container::Style {
     let colors = colors(theme);
@@ -29,12 +31,7 @@ pub fn popup(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(colors.popup)
         .color(colors.text)
-        .border(border::rounded(16).width(1).color(colors.popup_line))
-        .shadow(Shadow {
-            color: Color::BLACK.scale_alpha(0.16),
-            offset: Vector::new(0.0, 2.0),
-            blur_radius: 8.0,
-        })
+        .border(border::rounded(POPUP_RADIUS).width(1).color(colors.popup_line))
 }
 
 // over the window while a dialog is open

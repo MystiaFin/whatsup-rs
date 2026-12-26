@@ -12,6 +12,7 @@ pub use fields::{
     search_input,
 };
 pub use layers::{
+    POPUP_RADIUS,
     check_mark, danger_button, dimmed, emoji_button, menu_entry, outlined_button, pill_button,
     pinned_bar, popup, thumbnail, toast, toast_button,
 };
@@ -172,7 +173,7 @@ const LIGHT: Colors = Colors {
     scrollbar: color!(0xc4c1bc),
 
     popup: color!(0xffffff),
-    popup_line: color!(0xe9e6e2),
+    popup_line: color!(0xffffff),
     popup_hover: color!(0xf6f5f4),
 
     chip_active: color!(0xd9fdd3),

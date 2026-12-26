@@ -1,6 +1,6 @@
 use iced::border;
 use iced::widget::{button, container};
-use iced::{Background, Color, Shadow, Theme, Vector};
+use iced::{Background, Color, Theme};
 
 use super::{PHOTO_TEXT, ROUND, colors};
 
@@ -124,11 +124,6 @@ pub fn floating_button(theme: &Theme, status: button::Status) -> button::Style {
     button::Style {
         background: Some(Background::Color(background)),
         border: border::rounded(ROUND),
-        shadow: Shadow {
-            color: colors.shadow,
-            offset: Vector::new(0.0, 1.0),
-            blur_radius: 2.0,
-        },
         ..button::Style::default()
     }
 }

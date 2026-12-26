@@ -8,6 +8,8 @@ use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 pub struct Over<'a, Message> {
     /// the lower one first
     parts: [Element<'a, Message>; 2],
+    // the part that sets the size
+    main: usize,
 }
 
 pub fn over<'a, Message>(
@@ -16,6 +18,18 @@ pub fn over<'a, Message>(
 ) -> Over<'a, Message> {
     Over {
         parts: [base.into(), top.into()],
+        main: 0,
+    }
+}
+
+// the same with the size of the upper one
+pub fn under<'a, Message>(
+    base: impl Into<Element<'a, Message>>,
+    top: impl Into<Element<'a, Message>>,
+) -> Over<'a, Message> {
+    Over {
+        main: 1,
+        ..over(base, top)
     }
 }
 
@@ -29,7 +43,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
     }
 
     fn size(&self) -> Size<Length> {
-        self.parts[0].as_widget().size()
+        self.parts[self.main].as_widget().size()
     }
 
     fn layout(
@@ -38,20 +52,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Over<'_, Message> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let [base, top] = &mut self.parts;
+        let main = self.parts[self.main].as_widget_mut().layout(
+            &mut tree.children[self.main],
+            renderer,
+            limits,
+        );
+        let size = main.size();
 
-        let base = base
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits);
-        let size = base.size();
-
-        let top = top.as_widget_mut().layout(
-            &mut tree.children[1],
+        let other = 1 - self.main;
+        let fitted = self.parts[other].as_widget_mut().layout(
+            &mut tree.children[other],
             renderer,
             &layout::Limits::new(Size::ZERO, size),
         );
 
-        layout::Node::with_children(size, vec![base, top])
+        let nodes = if self.main == 0 {
+            vec![main, fitted]
+        } else {
+            vec![fitted, main]
+        };
+
+        layout::Node::with_children(size, nodes)
     }
 
     fn operate(

@@ -1,6 +1,7 @@
 use iced::widget::{button, center, column, container, mouse_area, opaque, row, text};
 use iced::{Center, Element, Fill};
 
+use super::soft_shadow::lifted;
 use super::style;
 use crate::app::Message;
 
@@ -20,7 +21,7 @@ pub fn view(content: Element<'_, Message>) -> Element<'_, Message> {
         .padding(24)
         .style(style::popup);
 
-    let outside = mouse_area(center(opaque(frame)).padding(16).style(style::dimmed))
+    let outside = mouse_area(center(opaque(lifted(frame, style::POPUP_RADIUS))).padding(16).style(style::dimmed))
         .on_press(Message::CloseLayer);
 
     opaque(outside)

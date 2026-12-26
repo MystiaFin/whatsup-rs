@@ -35,6 +35,7 @@ mod seek_bar;
 mod selection;
 mod sidebar;
 mod sound;
+mod soft_shadow;
 mod spinner;
 mod sticker;
 mod stretched;
@@ -49,6 +50,7 @@ use iced::{Element, Fill};
 
 use crate::app::{App, Message, Panel, Screen, read_event};
 use events::with_events;
+use soft_shadow::lifted;
 use style::Pick;
 
 const SMALLEST_CHAT: f32 = 360.0;
@@ -89,7 +91,7 @@ fn drop_cover() -> Element<'static, Message> {
     let words = text("Drop pictures here").size(22).font(style::MEDIUM);
     let words = container(words).padding([24, 40]).style(style::popup);
 
-    container(center(words)).style(style::dimmed).into()
+    container(center(lifted(words, style::POPUP_RADIUS))).style(style::dimmed).into()
 }
 
 fn chats(app: &App) -> Element<'_, Message> {

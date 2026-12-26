@@ -16,6 +16,7 @@ use super::wallpaper::wallpaper;
 use super::quote::quote;
 use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
+use super::soft_shadow::lifted;
 use super::spinner::spinner;
 use super::{bubble, pinned, recording, sound, style, time};
 use crate::app::{
@@ -29,6 +30,7 @@ const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 40.0;
 // the same for all, so nothing moves when one replaces another
 const SIGN_HEIGHT: f32 = 40.0;
+const NEWEST_SIZE: f32 = 40.0;
 const RUN_GAP: f32 = 12.0;
 const BUBBLE_GAP: f32 = 2.0 - bubble::SHADOW;
 
@@ -248,11 +250,11 @@ fn answers_on_double_click<'a>(
 
 fn newest_button() -> Element<'static, Message> {
     let button = button(icon(Icon::Down, 24.0, |colors| colors.secondary))
-        .padding(8)
+        .padding((NEWEST_SIZE - 24.0) / 2.0)
         .style(style::floating_button)
         .on_press(Message::Chat(ChatMessage::ShowNewest));
 
-    container(button)
+    container(lifted(button, NEWEST_SIZE / 2.0))
         .align_right(Fill)
         .align_bottom(Fill)
         .padding(16)
