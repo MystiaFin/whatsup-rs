@@ -1,3 +1,4 @@
+mod activity;
 mod appearance;
 mod avatars;
 mod blocking;
@@ -37,6 +38,7 @@ mod toast;
 mod viewer;
 mod window_events;
 
+pub use activity::ActivityMessage;
 pub use appearance::AppearanceMessage;
 pub use avatars::{Avatar, AvatarMessage};
 pub use blocking::BlockingMessage;
@@ -96,6 +98,7 @@ use iced::{Size, Subscription, Task, stream, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
+use self::activity::Activities;
 use self::appearance::{Appearance, ask_for_theme};
 use self::deletion::PendingDeletion;
 use self::first_load::FirstLoad;
@@ -164,6 +167,7 @@ pub struct App {
     pub own_id: Option<String>,
     // by contact id, none until whatsapp told
     blocked: Option<HashSet<String>>,
+    activities: Activities,
     outbox: Outbox,
     // how many were ever added, each gets a number of its own
     pub picture_count: u64,
@@ -208,6 +212,7 @@ pub enum Message {
     GroupLoaded(String, Result<Group, String>),
     GroupChanged(String, Result<(), String>),
 
+    Activity(ActivityMessage),
     // the id of a chat
     ActOnChat(String, ChatAction),
     ActOnGroup(GroupAction),
@@ -291,6 +296,7 @@ impl App {
             waiting_avatars: HashSet::new(),
             own_id: None,
             blocked: None,
+            activities: Activities::default(),
             outbox: Outbox::default(),
             picture_count: 0,
             history_requests: HistoryRequests::default(),
@@ -347,8 +353,12 @@ impl App {
             self.hover(None);
         }
 
+        let pause = self.follow_own_activity();
+
         // first, the message itself can want another field
-        self.follow_typing_place(typing_place).chain(task)
+        let task = self.follow_typing_place(typing_place).chain(task);
+
+        Task::batch([task, pause])
     }
 
     fn route(&mut self, message: Message) -> Task<Message> {
@@ -377,6 +387,7 @@ impl App {
             Message::ActOnChat(id, action) => return self.act_on_chat(id, action),
             Message::ActOnGroup(action) => return self.act_on_group(action),
             Message::OpenPerson(id) => return self.open_person(id),
+            Message::Activity(message) => self.update_activities(message),
             Message::MarkAllRead => return self.mark_all_read(),
             Message::AskLogOut => self.layer = Some(Layer::Dialog(Dialog::LogOut)),
             Message::Info(message) => return self.update_info(message),

@@ -250,9 +250,10 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
     let name = ellipsis(chat.name.as_str(), 16.0, |colors| colors.text);
     let first_line = row![name, time].spacing(8).align_y(Center);
 
-    let preview = match &chat.last {
-        Some(last) => last_message(last, chat.is_group()),
-        None => Space::new().width(Fill).into(),
+    let preview = match (app.activity_words(&chat.id), &chat.last) {
+        (Some(words), _) => ellipsis(words, 14.0, |colors| colors.accent).into(),
+        (None, Some(last)) => last_message(last, chat.is_group()),
+        (None, None) => Space::new().width(Fill).into(),
     };
 
     let second_line = row![preview, badges(chat)].spacing(6).height(20).align_y(Center);

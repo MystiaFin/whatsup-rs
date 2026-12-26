@@ -14,6 +14,7 @@ use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
 use whatsapp_rust::wacore_binary::JidExt;
 
 use super::account::link_number;
+use super::activity::{read_activity, read_presence};
 use super::{StopReason, Update, history};
 use crate::paths;
 use crate::store::{Seen, Status, Store};
@@ -103,6 +104,9 @@ fn apply(event: &Event, store: &Store) -> Outcome {
 
             Update::Stopped(StopReason::Banned { hours })
         }
+
+        Event::ChatPresence(update) => return Ok(read_activity(update, store)?),
+        Event::Presence(update) => return Ok(read_presence(update, store)?),
 
         Event::Receipt(receipt) => return apply_receipt(receipt, store),
 

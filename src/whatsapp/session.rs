@@ -9,7 +9,7 @@ use whatsapp_rust::PresencePolicy;
 use whatsapp_rust::prelude::{Bot, BotHandle, Client, EventDelivery, SqliteStore};
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 
-use super::{Command, StopReason, Update, events, history};
+use super::{Command, StopReason, Update, events, history, tell_activity, watch_person};
 use super::history::PartKeeper;
 use crate::paths;
 use crate::store::Store;
@@ -132,6 +132,12 @@ async fn wait_for_command(
             Some(Command::SetAvailable(is_available)) => {
                 set_available(&handle.client(), is_available).await;
             }
+            Some(Command::TellActivity(chat, activity)) => {
+                tell_activity(&handle.client(), &chat, activity).await;
+            }
+            Some(Command::WatchPerson(person, is_watched)) => {
+                watch_person(&handle.client(), &person, is_watched).await;
+            }
             command => break command,
         }
     };
@@ -161,7 +167,11 @@ async fn log_out(client: &Arc<Client>) {
 async fn wait_for_end(inbox: &mut mpsc::Receiver<Command>) -> Option<Command> {
     loop {
         match inbox.recv().await {
-            Some(Command::SetAvailable(_)) => {}
+            Some(
+                Command::SetAvailable(_)
+                | Command::TellActivity(..)
+                | Command::WatchPerson(..),
+            ) => {}
             command => return command,
         }
     }

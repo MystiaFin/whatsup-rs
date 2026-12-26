@@ -1,4 +1,5 @@
 mod account;
+mod activity;
 mod avatar;
 mod chat_change;
 mod content;
@@ -17,6 +18,7 @@ mod session;
 mod timer;
 mod write;
 
+pub use activity::{Activity, ActivityChange, Presence, tell_activity, watch_person};
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar};
 pub use chat_change::ChatChange;
 pub use content::{notice, preview, quote_text, read_stored_file, read_wave};
@@ -60,6 +62,10 @@ pub enum Update {
     HistoryAnswered(String),
     /// the profile picture of this id is new or gone
     AvatarChanged(String),
+    // someone writes or records, or stopped doing so
+    Activity(ActivityChange),
+    // of someone i asked for, none when it is hidden from me
+    Presence(String, Option<Presence>),
     NewMessage(Incoming),
     Stopped(StopReason),
     Closed,
@@ -93,10 +99,14 @@ pub struct Incoming {
     pub muted: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Command {
     // whether i am in front of the app
     SetAvailable(bool),
+    // what i do in this chat, none when i stopped
+    TellActivity(String, Option<Activity>),
+    // whether the presence of this person is of interest
+    WatchPerson(String, bool),
     // drops the link of this device and shows a new code
     LinkAgain,
     // starts the session once more with the link it has

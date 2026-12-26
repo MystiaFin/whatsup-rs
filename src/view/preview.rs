@@ -3,6 +3,7 @@
 //! With `WA_ICED_ONLY=menu` only the pictures with this in their name.
 
 mod made_up;
+mod side;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -32,7 +33,7 @@ use crate::media::movie::tests::sample;
 use crate::media::recording::Recording;
 use crate::picture::{self, PhotoPlace};
 use crate::store::{Kind, Status, Store};
-use crate::whatsapp::{Group, Member, PictureSource, StopReason, Update};
+use crate::whatsapp::{Activity, ActivityChange, Group, Member, PictureSource, StopReason, Update};
 
 const SCALE: f32 = 1.25;
 const WIDE: Size = Size::new(1510.0, 800.0);
@@ -941,6 +942,8 @@ fn preview() {
             preview.save(&format!("{name}-{shot}"), Size::new(900.0, 600.0));
         }
 
+        preview.app.screen = Screen::Chats;
+        preview.save_side(name);
         preview.save_first_load(name);
     }
 }

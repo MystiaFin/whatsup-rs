@@ -4,6 +4,7 @@ use iced::Task;
 use iced::widget::qr_code;
 use whatsapp_rust::Client;
 
+use super::activity::Activities;
 use super::{App, HistoryRequests, Message, Search};
 use crate::whatsapp::{Command, Incoming, StopReason, Update};
 
@@ -75,7 +76,10 @@ impl App {
                     self.wait_for_quiet(),
                 ]);
             }
-            Update::Disconnected => self.connection = Connection::Offline,
+            Update::Disconnected => {
+                self.connection = Connection::Offline;
+                self.activities = Activities::default();
+            }
             Update::OwnNameKnown => self.announce_presence(),
             Update::Stopped(reason) => {
                 self.connection = Connection::Offline;
@@ -97,6 +101,8 @@ impl App {
             Update::AvatarChanged(id) => {
                 return Task::batch([self.reload_info_picture(&id), self.reload_avatar(id)]);
             }
+            Update::Activity(change) => return self.notice_activity(change),
+            Update::Presence(person, presence) => self.notice_presence(&person, presence),
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::Closed => return self.exit(),
         }
@@ -144,10 +150,17 @@ impl App {
     }
 
     // the phone only rings while nobody sits in front of this window
-    pub(super) fn announce_presence(&self) {
-        if self.is_online() {
-            self.command(Command::SetAvailable(self.window_is_focused));
+    pub(super) fn announce_presence(&mut self) {
+        if !self.is_online() {
+            return;
         }
+
+        // nobody writes who is not there
+        if !self.window_is_focused {
+            let _ = self.follow_own_activity();
+        }
+
+        self.command(Command::SetAvailable(self.window_is_focused));
     }
 
     pub(super) fn command(&self, command: Command) -> bool {
@@ -159,6 +172,7 @@ impl App {
     }
 
     fn receive(&mut self, incoming: Incoming) -> Task<Message> {
+        self.end_activity(&incoming.chat);
         self.reload();
 
         let is_open = self

@@ -43,7 +43,7 @@ mod spinner;
 mod sticker;
 mod stretched;
 pub mod style;
-mod time;
+pub mod time;
 mod timer_choice;
 mod toast;
 mod viewer;

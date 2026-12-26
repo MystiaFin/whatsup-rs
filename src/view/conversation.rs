@@ -75,10 +75,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
 fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let mut names = column![ellipsis(chat.name.as_str(), 16.0, |colors| colors.text)];
 
-    if let Some(group) = &chat.group {
-        let members = ellipsis(member_names(group), 13.0, |colors| colors.secondary);
+    let members = chat.group.as_ref().map(member_names);
+    let words = app
+        .activity_words(&chat.id)
+        .or_else(|| app.presence_words())
+        .or(members);
 
-        names = names.push(members);
+    if let Some(words) = words {
+        names = names.push(ellipsis(words, 13.0, |colors| colors.secondary));
     }
 
     let search = button(icon(Icon::Search, 24.0, |colors| colors.text))

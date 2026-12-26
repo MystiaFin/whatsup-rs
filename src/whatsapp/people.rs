@@ -53,6 +53,6 @@ pub async fn load_about(client: Arc<Client>, id: String) -> Result<Option<String
     Ok(about.filter(|about| !about.trim().is_empty()))
 }
 
-fn read_id(id: &str) -> Result<Jid, String> {
+pub fn read_id(id: &str) -> Result<Jid, String> {
     id.parse().map_err(|_| format!("{id} is not an address"))
 }

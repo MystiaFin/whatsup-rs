@@ -113,6 +113,10 @@ impl App {
     }
 
     fn change_draft(&mut self, action: text_editor::Action) {
+        if action.is_edit() {
+            self.notice_typing();
+        }
+
         if let Some(draft) = self.draft_mut() {
             draft.content.perform(action);
         }
