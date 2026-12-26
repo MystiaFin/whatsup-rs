@@ -16,6 +16,9 @@
               <Shortcut Id="StartMenu" Name="whatsup-rs" Directory="ProgramMenuFolder" Icon="AppIcon" />
             </File>
           </Component>
+          <Component>
+            <File Source="mpv/libmpv-2.dll" KeyPath="yes" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
