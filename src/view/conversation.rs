@@ -9,6 +9,7 @@ use iced::{Alignment, Center, Element, Fill, Padding, padding};
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
 use super::icon::{Icon, icon};
+use super::list_item::list_item;
 use super::wallpaper::wallpaper;
 use super::quote::quote;
 use super::scroll_area::scroll_area;
@@ -172,7 +173,7 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     // looking whether it fits, and panics. a column has none itself and checks what is in it
     let items = items
         .into_iter()
-        .map(|(key, item)| (key, column![item].width(Fill).into()));
+        .map(|(key, item)| (key, list_item(column![item].width(Fill)).into()));
 
     // the key keeps the state of a message with it when older ones load above
     let list = keyed_column(items)

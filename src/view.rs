@@ -11,6 +11,7 @@ mod forward;
 mod hover;
 mod icon;
 mod layer;
+mod list_item;
 mod login;
 mod message_info;
 mod message_menu;
