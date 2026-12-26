@@ -34,6 +34,8 @@ enum Failure {
     // the same thing can work in a moment
     Passing(String),
     Lasting(String),
+    // sent, failed or deleted meanwhile
+    Dropped,
 }
 
 impl<T: Into<Problem>> From<T> for Failure {
@@ -55,18 +57,9 @@ pub async fn send_unsent(
     let mut problem = String::new();
 
     for _ in 0..MOST_TRIES {
-        match store.is_waiting(&chat, &id) {
-            Ok(true) => {}
-            Ok(false) => return SendResult::Refused,
-            Err(error) => {
-                log::error!("failed to look at an unsent message: {error}");
-
-                return SendResult::Interrupted;
-            }
-        }
-
         match try_to_send(&client, &store, &chat, &id).await {
             Ok(()) => return SendResult::Sent,
+            Err(Failure::Dropped) => return SendResult::Refused,
             Err(Failure::Lasting(lasting)) => {
                 problem = lasting;
                 break;
@@ -102,6 +95,8 @@ async fn try_to_send(
     chat: &str,
     id: &str,
 ) -> Result<(), Failure> {
+    check_waiting(store, chat, id)?;
+
     let original = load_original(store, chat, id)?;
     let mut message = rebuild(&original).ok_or("nothing is stored to send it again")?;
 
@@ -116,6 +111,9 @@ async fn try_to_send(
     if let Some(seconds) = timer {
         options = options.with_ephemeral_expiration(seconds);
     }
+
+    // it can be deleted during a long upload
+    check_waiting(store, chat, id)?;
 
     // before sending, the answer can be faster than the next line
     let (watcher, mut answers) = AnswerWatcher::new(id);
@@ -140,6 +138,14 @@ async fn try_to_send(
     )?;
 
     Ok(())
+}
+
+fn check_waiting(store: &Store, chat: &str, id: &str) -> Result<(), Failure> {
+    if store.is_waiting(chat, id)? {
+        return Ok(());
+    }
+
+    Err(Failure::Dropped)
 }
 
 // a forwarded file is already there
