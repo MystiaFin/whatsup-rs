@@ -268,6 +268,14 @@ impl Preview {
         self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
         self.save(&format!("{name}-menu"), WIDE);
 
+        for (place, y) in [("below", 300.0), ("above", 720.0)] {
+            let pointer = Point::new(1100.0, y);
+            self.send(Message::OpenMenu(Menu::Message("g11".into()), pointer.into()));
+            self.save(&format!("{name}-menu-{place}"), WIDE);
+        }
+
+        self.send(Message::OpenMenu(Menu::Message("g11".into()), at));
+
         for milliseconds in [15, 50, 129] {
             self.age = Some(Duration::from_millis(milliseconds));
             self.save(&format!("{name}-menu-after-{milliseconds}"), WIDE);

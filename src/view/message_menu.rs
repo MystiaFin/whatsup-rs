@@ -1,5 +1,5 @@
 use iced::widget::{Column, Row, Space, button, column, container, row, text};
-use iced::{Alignment, Center, Element, Fill, Point};
+use iced::{Alignment, Center, Element, Fill, Point, Vector};
 
 use super::avatar::avatar;
 use super::click::on_press_right;
@@ -21,12 +21,15 @@ const CELL: f32 = 31.0;
 const PILL_HEIGHT: f32 = 37.0;
 const PILL_EDGE: f32 = 2.0;
 const PILL_GAP: f32 = 5.0;
+// the usual emojis and the plus
+const PILL_WIDTH: f32 = (USUAL_EMOJIS.len() + 1) as f32 * CELL + 2.0 * PILL_EDGE;
 const DIVIDER_ROOM: f32 = 10.0;
 const DIVIDER_HEIGHT: f32 = 21.0;
 const REACTOR_AVATAR: f32 = 32.0;
 
-// two boxes, their edges are level on the side of the bubble
-pub fn view<'a>(app: &App, message: &store::Message, opens_left: bool) -> Element<'a, Message> {
+// two boxes, their edges are level on the side of the bubble. the menu begins at the pointer,
+// the emojis come before it by what is returned
+pub fn view<'a>(app: &App, message: &store::Message) -> (Element<'a, Message>, Vector) {
     let is_group = app.open_chat.as_ref().is_some_and(|chat| chat.is_group);
     let can_write = app.can_write();
     let now = chrono::Utc::now().timestamp();
@@ -44,22 +47,25 @@ pub fn view<'a>(app: &App, message: &store::Message, opens_left: bool) -> Elemen
         group.push(entry(message, action));
     }
 
-    let menu = popup::menu(vec![entries, last_entries]);
+    let groups = vec![entries, last_entries];
+    let menu_width = popup::menu_width(&groups);
+    let menu = popup::menu(groups);
 
     if !can_be_answered(message) || !can_write {
-        return menu;
+        return (menu, Vector::ZERO);
     }
 
-    let side = if opens_left {
-        Alignment::End
+    let (side, lead) = if message.from_me {
+        (Alignment::End, f32::max(PILL_WIDTH - menu_width, 0.0))
     } else {
-        Alignment::Start
+        (Alignment::Start, 0.0)
     };
 
-    column![reaction_pill(message), menu]
+    let boxes = column![reaction_pill(message), menu]
         .spacing(PILL_GAP)
-        .align_x(side)
-        .into()
+        .align_x(side);
+
+    (boxes.into(), Vector::new(lead, PILL_HEIGHT + PILL_GAP))
 }
 
 fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {

@@ -6,7 +6,7 @@ use super::super::hover::on_row_hover;
 use super::super::icon::{Icon, icon};
 use super::super::over::over;
 use super::super::style;
-use crate::app::{Menu, Message, MessageAction, bubble_id, can_be_answered, open_menu_to};
+use crate::app::{Menu, Message, MessageAction, bubble_id, can_be_answered, open_menu};
 use crate::store;
 
 const BUTTON_SIZE: f32 = 30.0;
@@ -19,7 +19,7 @@ pub fn with_menu<'a>(
     message: &store::Message,
 ) -> Element<'a, Message> {
     let menu = Menu::Message(message.id.clone());
-    let bubble = over(bubble, on_right_press(open_menu_to(menu, message.from_me)));
+    let bubble = over(bubble, on_right_press(open_menu(menu)));
 
     container(bubble).id(bubble_id(&message.id)).into()
 }

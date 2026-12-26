@@ -1,4 +1,4 @@
-use iced::Element;
+use iced::{Element, Vector};
 
 use super::dialog::{self, Choice};
 use super::{chat_menu, emoji_picker, forward, message_menu, popup, start, timer_choice};
@@ -8,19 +8,16 @@ use crate::app::{App, DeletionMessage, Dialog, Layer, Menu, Message, MessageActi
 pub fn view<'a>(app: &'a App, layer: &'a Layer) -> Option<Element<'a, Message>> {
     match layer {
         Layer::Menu { menu, at } => {
-            let content = menu_content(app, menu, at.opens_left)?;
+            let (content, lead) = menu_content(app, menu)?;
 
-            Some(popup::view(content, *at, app.appearance.scale, format!("{menu:?}")))
+            Some(popup::view(content, *at, lead, app.appearance.scale, format!("{menu:?}")))
         }
         Layer::Dialog(dialog) => Some(dialog::view(dialog_content(app, dialog))),
     }
 }
 
-fn menu_content<'a>(
-    app: &'a App,
-    menu: &'a Menu,
-    opens_left: bool,
-) -> Option<Element<'a, Message>> {
+// and how much of it comes before the point it opens at
+fn menu_content<'a>(app: &'a App, menu: &'a Menu) -> Option<(Element<'a, Message>, Vector)> {
     let content = match menu {
         Menu::Chats => chat_menu::all_chats(),
         Menu::Chat(id) => chat_menu::row(app, id)?,
@@ -31,14 +28,14 @@ fn menu_content<'a>(
 
             chat_menu::member(app.member(id)?, group.i_am_admin)
         }
-        Menu::Message(id) => message_menu::view(app, app.message(id)?, opens_left),
+        Menu::Message(id) => return Some(message_menu::view(app, app.message(id)?)),
         Menu::React(_) | Menu::Emojis => emoji_picker::view(app),
         Menu::PinTime(id) => message_menu::pin_times(id),
         Menu::Failed(id) => message_menu::unsent(app.message(id)?),
         Menu::Reactors { id, reactors } => message_menu::reactors(app, id, reactors),
     };
 
-    Some(content)
+    Some((content, Vector::ZERO))
 }
 
 fn dialog_content<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {

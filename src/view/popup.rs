@@ -3,7 +3,7 @@ mod placed;
 use iced::advanced::text::Paragraph;
 use iced::border::Radius;
 use iced::widget::{Column, Space, button, column, container, mouse_area, opaque, row};
-use iced::{Center, Element, Fill, padding};
+use iced::{Center, Element, Fill, Vector, padding};
 
 use super::ellipsis::{ellipsis, measure};
 use super::hover::on_hover;
@@ -75,16 +75,18 @@ impl Entry {
     }
 }
 
-// everything outside of it closes the menu, also turning the wheel
+// everything outside of it closes the menu, also turning the wheel. the lead is how much of it
+// comes before the point, to the left and above
 pub fn view(
     content: Element<'_, Message>,
     at: Anchor,
+    lead: Vector,
     scale: f32,
     name: String,
 ) -> Element<'_, Message> {
     let content = pop_out(content, at.point, scale, name);
 
-    let outside = mouse_area(placed(content, at))
+    let outside = mouse_area(placed(content, at, lead))
         .on_press(Message::CloseLayer)
         .on_right_press(Message::CloseLayer)
         .on_scroll(|_delta| Message::CloseLayer);
@@ -105,14 +107,8 @@ pub fn frame<'a>(
 // a line lies between the groups
 pub fn menu<'a>(groups: Vec<Vec<Entry>>) -> Element<'a, Message> {
     let groups: Vec<_> = groups.into_iter().filter(|group| !group.is_empty()).collect();
-    let mut widest = 0.0;
-
-    for entry in groups.iter().flatten() {
-        widest = f32::max(widest, width_of(entry));
-    }
-
     let last_group = groups.len().saturating_sub(1);
-    let mut lines = Column::new().width(f32::min(widest, WIDEST));
+    let mut lines = Column::new().width(menu_width(&groups));
 
     for (group_place, group) in groups.into_iter().enumerate() {
         if group_place > 0 {
@@ -141,6 +137,16 @@ pub fn menu<'a>(groups: Vec<Vec<Entry>>) -> Element<'a, Message> {
 }
 
 // buttons fill what is there, so a menu needs a width of its own
+pub fn menu_width(groups: &[Vec<Entry>]) -> f32 {
+    let mut widest = 0.0;
+
+    for entry in groups.iter().flatten() {
+        widest = f32::max(widest, width_of(entry));
+    }
+
+    f32::min(widest, WIDEST)
+}
+
 fn width_of(entry: &Entry) -> f32 {
     let label = measure(&entry.label, IN_MENU.text_size, style::FONT);
     let submenu = if entry.has_submenu { SUBMENU_ROOM } else { 0.0 };
