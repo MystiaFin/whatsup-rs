@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
 use iced::advanced::widget::operation::{Outcome, Scrollable};
+use iced::widget::operation;
 use iced::advanced::widget::{Id, Operation, operate};
 use iced::{Rectangle, Task, Vector, task};
 
-use super::{App, ChatMessage, LIST_PADDING, MESSAGE_LIST, Message, Panel};
+use super::{App, ChatMessage, LIST_PADDING, MESSAGE_LIST, Message, Panel, SEARCH};
 use crate::store::Hit;
 use crate::view;
 
@@ -23,6 +24,7 @@ const SHOWN_AROUND: u32 = 50;
 pub enum SearchMessage {
     // in every chat
     All(String),
+    ShowAll,
     ShowInChat,
     InChat(String),
     // the chat, none for all of them, the text and what was found
@@ -47,6 +49,11 @@ impl App {
     pub(super) fn update_search(&mut self, message: SearchMessage) -> Task<Message> {
         match message {
             SearchMessage::All(text) => return self.search_all(text),
+            SearchMessage::ShowAll => {
+                self.show_all_chats();
+
+                return operation::focus(SEARCH);
+            }
             SearchMessage::ShowInChat => return self.show_chat_search(),
             SearchMessage::InChat(text) => return self.search_chat(text),
             SearchMessage::Done(chat, text, result) => self.finish_search(chat, text, result),

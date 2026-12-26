@@ -34,6 +34,7 @@ impl App {
     }
 
     pub(super) fn show_all_chats(&mut self) {
+        self.side = None;
         self.filter = Filter::All;
         self.search = Search::default();
     }

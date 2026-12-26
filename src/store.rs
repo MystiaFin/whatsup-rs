@@ -14,6 +14,7 @@ mod settings;
 
 pub use avatars::SavedAvatar;
 pub use chats::{Chat, LastMessage};
+pub use contacts::Contact;
 pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use messages::{
     DELETED, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,

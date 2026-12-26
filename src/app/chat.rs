@@ -66,6 +66,13 @@ impl OpenChat {
 }
 
 impl App {
+    // as whatsapp knows me, the number until then
+    pub fn own_name(&self) -> String {
+        let id = self.own_id.as_deref().unwrap_or_default();
+
+        self.store.display_name(id).unwrap_or_default()
+    }
+
     // tells the chat with myself from the others
     pub fn shown_name(&self, id: &str, name: &str) -> String {
         if self.own_id.as_deref() == Some(id) {

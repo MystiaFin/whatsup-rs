@@ -155,3 +155,41 @@ pub fn accent_button(theme: &Theme, status: button::Status) -> button::Style {
         ..button::Style::default()
     }
 }
+
+// darker below the pointer, not lighter
+pub fn new_chat_button(theme: &Theme, status: button::Status) -> button::Style {
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let accent = colors(theme).accent;
+    let dark = Color {
+        r: accent.r * 0.9,
+        g: accent.g * 0.9,
+        b: accent.b * 0.9,
+        ..accent
+    };
+
+    button::Style {
+        background: Some(Background::Color(if is_lit { dark } else { accent })),
+        ..accent_button(theme, button::Status::Active)
+    }
+}
+
+// one of the digits
+pub fn key(theme: &Theme, status: button::Status) -> button::Style {
+    let colors = colors(theme);
+    let is_lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let fill = if is_lit { colors.rail_active } else { colors.field };
+
+    button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: colors.text,
+        border: border::rounded(12),
+        ..button::Style::default()
+    }
+}
+
+// a round place for a picture
+pub fn empty_picture(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).field)
+        .border(border::rounded(ROUND))
+}

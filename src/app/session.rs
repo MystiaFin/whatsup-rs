@@ -129,6 +129,7 @@ impl App {
         self.open_chat = None;
         self.search = Search::default();
         self.chat_selection = None;
+        self.side = None;
         self.panel = None;
         self.layer = None;
         self.viewer = None;

@@ -1,5 +1,5 @@
 use iced::Element;
-use iced::widget::{container, image, sensor, text};
+use iced::widget::{container, image, sensor};
 
 use super::icon::Icon;
 use super::style;
@@ -20,7 +20,7 @@ pub fn avatar<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Mes
         .into()
 }
 
-/// The first letter of a name, or two people for a group.
+/// Someone in a colour of their own, or two people for a group.
 fn placeholder<'a>(id: &str, name: &str, size: f32) -> Element<'a, Message> {
     let is_group = id.ends_with("@g.us");
 
@@ -29,19 +29,14 @@ fn placeholder<'a>(id: &str, name: &str, size: f32) -> Element<'a, Message> {
 
         Icon::Group
             .draw(side, side, |colors| colors.text)
-            .style(style::group_icon(name))
+            .style(style::avatar_icon(name))
             .into()
     } else {
-        let initial = name
-            .chars()
-            .find(|letter| letter.is_alphanumeric())
-            .unwrap_or('#')
-            .to_uppercase()
-            .to_string();
+        let side = size * 0.55;
 
-        text(initial)
-            .size(size * 0.42)
-            .font(style::MEDIUM)
+        Icon::Person
+            .draw(side, side, |colors| colors.text)
+            .style(style::avatar_icon(name))
             .into()
     };
 

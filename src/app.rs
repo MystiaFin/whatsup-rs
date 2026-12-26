@@ -5,6 +5,7 @@ mod blocking;
 mod chat;
 mod chat_menu;
 mod chat_selection;
+mod contact_form;
 mod deletion;
 mod desktop;
 mod draft;
@@ -24,6 +25,8 @@ mod info;
 mod layers;
 mod links;
 mod message_menu;
+mod new_chat;
+mod new_group;
 mod notifications;
 mod outbox;
 mod panel;
@@ -31,6 +34,7 @@ mod photos;
 mod pictures;
 mod search;
 mod shortcuts;
+mod side;
 mod selection;
 mod recording;
 mod session;
@@ -49,6 +53,7 @@ pub use chat_menu::{
     ChatAction, MUTE_TIMES, TIMERS, block_action, last_actions, mute_action, row_actions,
 };
 pub use chat_selection::ChatSelectionMessage;
+pub use contact_form::{ContactForm, ContactMessage, FIRST_NAME};
 pub use deletion::DeletionMessage;
 pub use draft::{Draft, DraftMessage, Purpose};
 pub use emojis::{
@@ -66,6 +71,8 @@ pub use layers::{Anchor, Dialog, Layer, Menu, open_menu, open_menu_to};
 pub use message_menu::tests::message as made_up_message;
 pub use links::split_links;
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
+pub use new_chat::{NEW_CHAT_SEARCH, NUMBER_FIELD, NewChat, NewChatMessage, sections};
+pub use new_group::{GROUP_NAME, GROUP_SEARCH, GroupDetails, NewGroup, NewGroupMessage};
 pub use outbox::OutboxMessage;
 pub use panel::Panel;
 pub use files::title;
@@ -77,6 +84,7 @@ pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
 pub use shortcuts::Shortcut;
+pub use side::SidePage;
 pub use selection::{Selection, SelectionMessage};
 pub use recording::{NewVoice, RecordingMessage};
 #[cfg(test)]
@@ -145,6 +153,8 @@ pub struct App {
 
     pub chats: Vec<Chat>,
     pub search: Search,
+    // none while the list of chats is there
+    pub side: Option<SidePage>,
     pub panel: Option<Panel>,
     /// id of the message a search led to, tinted for a moment
     pub found: Option<String>,
@@ -222,6 +232,11 @@ pub enum Message {
     // the id of a chat
     ActOnChat(String, ChatAction),
     ActOnGroup(GroupAction),
+    NewChat(NewChatMessage),
+    NewGroup(NewGroupMessage),
+    Contact(ContactMessage),
+    // one step back to the list of chats
+    LeaveSidePage,
     SelectChats(ChatSelectionMessage),
     MarkAllRead,
     // the chat with someone from a group
@@ -288,6 +303,7 @@ impl App {
             modifiers: Modifiers::default(),
             chats: Vec::new(),
             search: Search::default(),
+            side: None,
             panel: None,
             found: None,
             filter: Filter::All,
@@ -396,6 +412,12 @@ impl App {
             Message::ActOnGroup(action) => return self.act_on_group(action),
             Message::OpenPerson(id) => return self.open_person(id),
             Message::Activity(message) => self.update_activities(message),
+            Message::NewChat(message) => return self.update_new_chat(message),
+            Message::NewGroup(message) => return self.update_new_group(message),
+            Message::Contact(message) => return self.update_contact(message),
+            Message::LeaveSidePage => {
+                self.leave_side_page();
+            }
             Message::SelectChats(message) => return self.update_chat_selection(message),
             Message::MarkAllRead => return self.mark_all_read(),
             Message::AskLogOut => self.layer = Some(Layer::Dialog(Dialog::LogOut)),
@@ -457,6 +479,7 @@ impl App {
         self.chats = self.store.chats()?;
         self.close_read_notifications();
 
+        self.reload_side_page()?;
         self.reload_panel()?;
         self.reload_viewer()?;
         self.drop_deleted_sound()?;

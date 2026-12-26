@@ -3,24 +3,16 @@ use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::hint::icon_button;
-use super::icon::Icon;
+use super::page;
 use super::{bubble, search, style, time};
 use crate::app::{App, Message};
 use crate::store::{Receiver, Status};
 
-const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 40.0;
 
 // who got one of my messages, and when
 pub fn panel<'a>(app: &'a App, receivers: &'a [Receiver], is_group: bool) -> Element<'a, Message> {
-    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
-    let title = text("Message info").size(16).font(style::MEDIUM);
-
-    let header = container(row![close, title].spacing(12).align_y(Center))
-        .height(HEADER_HEIGHT)
-        .padding([0, 12])
-        .align_y(Center);
+    let header = page::closed_by("Message info", None);
 
     let content = if receivers.is_empty() {
         search::hint("Nobody has received this message yet")

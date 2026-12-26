@@ -4,14 +4,16 @@ use super::dialog::{self, Choice};
 use super::icon::Icon;
 use super::popup::{self, Entry};
 use crate::app::{
-    App, ChatAction, ChatSelectionMessage, GroupAction, InfoMessage, MUTE_TIMES, Message, row_actions,
+    App, ChatAction, ChatSelectionMessage, GroupAction, InfoMessage, MUTE_TIMES, Message, NewGroupMessage, row_actions,
 };
 use crate::whatsapp::Member;
 
 // above the list, for all chats
 pub fn all_chats<'a>() -> Element<'a, Message> {
     let select = Message::SelectChats(ChatSelectionMessage::Start);
+    let new_group = Message::NewGroup(NewGroupMessage::Open);
     let entries = vec![
+        Entry::new(Icon::AddGroupLine, "New group", new_group),
         Entry::new(Icon::Select, "Select chats", select),
         Entry::new(Icon::Read, "Mark all as read", Message::MarkAllRead),
     ];

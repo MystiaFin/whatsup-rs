@@ -22,7 +22,7 @@ use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
 use crate::app::{
-    Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, Dialog,
+    Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, ContactMessage, Dialog, NewChatMessage, NewGroupMessage,
     DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
     Message, MessageAction, Photo, PhotoMessage, PhotoState, PicturesMessage, ReadyFilm,
     RecordingMessage, Screen, ScrollToMessage, SearchMessage, SelectionMessage, SoundMessage,
@@ -32,7 +32,7 @@ use crate::media::film::Film;
 use crate::media::movie::tests::sample;
 use crate::media::recording::Recording;
 use crate::picture::{self, PhotoPlace};
-use crate::store::{Kind, Status, Store};
+use crate::store::{Contact, Kind, Status, Store};
 use crate::whatsapp::{Activity, ActivityChange, Group, Member, PictureSource, StopReason, Update};
 
 const SCALE: f32 = 1.25;

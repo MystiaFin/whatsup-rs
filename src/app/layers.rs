@@ -100,7 +100,11 @@ impl App {
             return Task::none();
         }
 
-        if self.chat_selection.take().is_some() || self.panel.take().is_some() {
+        if self.chat_selection.take().is_some() || self.leave_side_page() {
+            return Task::none();
+        }
+
+        if self.panel.take().is_some() {
             return Task::none();
         }
 

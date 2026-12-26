@@ -9,14 +9,13 @@ use super::hint::{hinted, icon_button};
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::popup::{self, Entry};
-use super::{search, style, time};
+use super::{page, search, style, time};
 use crate::app::{
-    App, ChatAction, GroupAction, INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH, Menu,
+    App, ChatAction, ContactMessage, GroupAction, INFO_FIELD, Info, InfoEdit, InfoField, InfoMessage, MEMBER_SEARCH, Menu,
     Message, block_action, last_actions, mute_action, open_menu,
 };
 use crate::whatsapp::{Group, Member};
 
-const HEADER_HEIGHT: f32 = 64.0;
 const PICTURE_SIZE: f32 = 200.0;
 const MEMBER_AVATAR: f32 = 40.0;
 const SIDE: f32 = 24.0;
@@ -25,14 +24,13 @@ const SEARCHED_FROM: usize = 10;
 
 pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     let is_group = info.id.ends_with("@g.us");
-    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
     let title = if is_group { "Group info" } else { "Contact info" };
-    let title = text(title).size(16).font(style::MEDIUM);
+    let edit = app.can_name(&info.id).then(|| {
+        let edit = Message::Contact(ContactMessage::Edit(info.id.clone()));
 
-    let header = container(row![close, title].spacing(12).align_y(Center))
-        .height(HEADER_HEIGHT)
-        .padding([0, 12])
-        .align_y(Center);
+        icon_button(Icon::Edit, "Edit contact", edit)
+    });
+    let header = page::closed_by(title, edit);
 
     let open_chat = app.open_chat.as_ref().filter(|chat| chat.id == info.id);
     let group = open_chat.and_then(|chat| chat.group.as_ref());

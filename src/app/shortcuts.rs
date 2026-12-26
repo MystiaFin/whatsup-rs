@@ -1,15 +1,22 @@
 use iced::keyboard::{Key, Modifiers, key};
 
-use super::{Message, SEARCH, SearchMessage};
+use super::{Message, NewChatMessage, NewGroupMessage, SearchMessage};
 
 // the same keys as in whatsapp web
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
+    NewChat,
+    NewGroup,
     SearchChats,
     SearchInChat,
 }
 
-const ALL: [Shortcut; 2] = [Shortcut::SearchChats, Shortcut::SearchInChat];
+const ALL: [Shortcut; 4] = [
+    Shortcut::NewChat,
+    Shortcut::NewGroup,
+    Shortcut::SearchChats,
+    Shortcut::SearchInChat,
+];
 
 impl Shortcut {
     pub fn read(key: &Key, physical_key: key::Physical, modifiers: Modifiers) -> Option<Self> {
@@ -23,6 +30,8 @@ impl Shortcut {
         let usual = Modifiers::CTRL | Modifiers::ALT;
 
         match self {
+            Shortcut::NewChat => (usual, 'n'),
+            Shortcut::NewGroup => (usual | Modifiers::SHIFT, 'n'),
             Shortcut::SearchChats => (usual, '/'),
             Shortcut::SearchInChat => (usual | Modifiers::SHIFT, 'f'),
         }
@@ -38,7 +47,9 @@ impl Shortcut {
 
     pub fn message(self) -> Message {
         match self {
-            Shortcut::SearchChats => Message::Focus(SEARCH),
+            Shortcut::NewChat => Message::NewChat(NewChatMessage::Open),
+            Shortcut::NewGroup => Message::NewGroup(NewGroupMessage::Open),
+            Shortcut::SearchChats => Message::Search(SearchMessage::ShowAll),
             Shortcut::SearchInChat => Message::Search(SearchMessage::ShowInChat),
         }
     }

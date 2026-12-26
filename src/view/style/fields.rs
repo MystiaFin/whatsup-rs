@@ -1,5 +1,5 @@
 use iced::border;
-use iced::widget::{container, scrollable, text_editor, text_input};
+use iced::widget::{toggler, container, scrollable, text_editor, text_input};
 use iced::{Background, Border, Color, Theme};
 
 use super::{ROUND, colors};
@@ -21,6 +21,53 @@ pub fn search_input(theme: &Theme, _status: text_input::Status) -> text_input::S
         placeholder: colors.secondary,
         value: colors.text,
         selection: colors.accent.scale_alpha(0.4),
+    }
+}
+
+// the whole field with its round ends, a line around it says that it takes what is typed
+pub fn search_box(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    boxed_input(theme, status, ROUND)
+}
+
+pub fn form_input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    boxed_input(theme, status, 10.0)
+}
+
+fn boxed_input(theme: &Theme, status: text_input::Status, radius: f32) -> text_input::Style {
+    let colors = colors(theme);
+    let is_focused = matches!(status, text_input::Status::Focused { .. });
+    let line = if is_focused { colors.accent } else { colors.field };
+
+    text_input::Style {
+        border: border::rounded(radius).width(1.6).color(line),
+        ..search_input(theme, status)
+    }
+}
+
+// grey while it is off, as in whatsapp web
+pub fn switch(theme: &Theme, status: toggler::Status) -> toggler::Style {
+    let colors = colors(theme);
+    let is_on = match status {
+        toggler::Status::Active { is_toggled }
+        | toggler::Status::Hovered { is_toggled }
+        | toggler::Status::Disabled { is_toggled } => is_toggled,
+    };
+    let (background, line, knob) = if is_on {
+        (colors.accent, colors.accent, colors.on_accent)
+    } else {
+        (colors.field, colors.secondary, colors.secondary)
+    };
+
+    toggler::Style {
+        background: Background::Color(background),
+        background_border_width: 1.0,
+        background_border_color: line,
+        foreground: Background::Color(knob),
+        foreground_border_width: 0.0,
+        foreground_border_color: iced::Color::TRANSPARENT,
+        text_color: None,
+        border_radius: None,
+        padding_ratio: 0.2,
     }
 }
 

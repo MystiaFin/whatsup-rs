@@ -5,13 +5,13 @@ use super::avatar::avatar;
 use super::bubble::ticks;
 use super::click::{on_press, on_press_right, on_right_press};
 use super::ellipsis::ellipsis;
-use super::hint::{hinted, icon_button};
+use super::hint::hinted;
 use super::hover::on_row_hover;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::over::over;
 use super::scroll_area::scroll_area;
-use super::{chat_selection, search, style, time};
+use super::{chat_selection, new_chat, page, search, side, style, time};
 use crate::app::{
     App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
 };
@@ -33,6 +33,10 @@ pub fn width(app: &App) -> f32 {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
+    if let Some(page) = &app.side {
+        return container(side::view(app, page)).width(width(app)).height(Fill).into();
+    }
+
     let field = search::field(
         SEARCH,
         "Search or start a new chat",
@@ -44,7 +48,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let header = if app.chat_selection.is_some() {
         chat_selection::header(app, HEADER_HEIGHT)
     } else if app.filter == Filter::Archived {
-        archive_header()
+        page::led_back_by("Archived", Message::ShowAllChats)
     } else {
         header(app)
     };
@@ -83,23 +87,9 @@ fn header(app: &App) -> Element<'_, Message> {
     let menu = over(menu, on_press_right(open_menu_to(Menu::Chats, true)));
     let menu = hinted(menu, "Menu");
 
-    container(row![title, state, menu].align_y(Center))
+    container(row![title, state, menu, new_chat::open_button()].spacing(6).align_y(Center))
         .height(HEADER_HEIGHT)
-        .padding(Padding::ZERO.left(20).right(12))
-        .align_y(Center)
-        .into()
-}
-
-fn archive_header() -> Element<'static, Message> {
-    let back = icon_button(Icon::Back, "Back", Message::ShowAllChats);
-    let title = text("Archived")
-        .size(16)
-        .font(style::MEDIUM)
-        .style(style::ink(|colors| colors.text));
-
-    container(row![back, title].spacing(12).align_y(Center))
-        .height(HEADER_HEIGHT)
-        .padding([0, 14])
+        .padding(Padding::ZERO.left(20).right(20))
         .align_y(Center)
         .into()
 }

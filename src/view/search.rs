@@ -1,17 +1,17 @@
-use iced::widget::{Column, button, center, column, container, row, scrollable, text, text_input};
-use iced::{Center, Element, Fill};
+use iced::widget::{Space, Column, button, center, column, container, row, scrollable, text, text_input};
+use iced::{Center, Element, Fill, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::hint::{hinted, icon_button};
+use super::hint::hinted;
 use super::icon::{Icon, icon};
+use super::over::over;
 use super::scroll_area::scroll_area;
 use super::sidebar::list_row;
-use super::{style, time};
+use super::{page, style, time};
 use crate::app::{App, CHAT_SEARCH, Message, OpenChat, Search, SearchMessage};
 use crate::store::Hit;
 
-const HEADER_HEIGHT: f32 = 64.0;
 const AVATAR_SIZE: f32 = 48.0;
 
 /// a match further in would be cut off
@@ -32,39 +32,28 @@ pub fn field<'a>(
     let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
-        .padding(0)
+        .padding(padding::vertical(10).left(44).right(40))
+        .line_height(text::LineHeight::Absolute(20.into()))
         .size(15)
-        .style(style::search_input);
+        .style(style::search_box);
 
-    let mut line = row![magnifier, input].spacing(8).align_y(Center);
-
-    if !value.is_empty() {
+    let clear = (!value.is_empty()).then(|| {
         let clear = button(icon(Icon::Close, 18.0, |colors| colors.secondary))
             .padding(8)
             .style(style::round_button)
             .on_press(on_input(String::new()));
-        let clear = hinted(clear, "Clear");
 
-        line = line.push(clear);
-    }
+        hinted(clear, "Clear")
+    });
 
-    container(line)
-        .height(40)
-        .padding([0, 8])
-        .align_y(Center)
-        .style(style::search_field)
-        .into()
+    let around = row![magnifier, Space::new().width(Fill)].push(clear).align_y(Center);
+
+    over(input, container(around).center_y(Fill).padding([0, 8])).into()
 }
 
 /// Looks through the open chat, next to it.
 pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message> {
-    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
-    let title = text("Search messages").size(16).font(style::MEDIUM);
-
-    let header = container(row![close, title].spacing(12).align_y(Center))
-        .height(HEADER_HEIGHT)
-        .padding([0, 12])
-        .align_y(Center);
+    let header = page::closed_by("Search messages", None);
 
     let field = field(
         CHAT_SEARCH,

@@ -19,6 +19,9 @@ macro_rules! outline {
 #[derive(Debug, Clone, Copy)]
 pub enum Icon {
     Add,
+    AddGroup,
+    AddGroupLine,
+    AddPerson,
     Archive,
     Back,
     Bell,
@@ -32,6 +35,7 @@ pub enum Icon {
     CloseRound,
     Copy,
     Delete,
+    Dialpad,
     Document,
     Dots,
     Down,
@@ -45,8 +49,10 @@ pub enum Icon {
     Microphone,
     Moon,
     Muted,
+    NewChat,
     Next,
     Pause,
+    Person,
     Photo,
     Pin,
     PinLine,
@@ -89,6 +95,42 @@ impl Icon {
                  M12 11.5v5M9.5 14.2l2.5 2.5 2.5-2.5'/>"
             ),
             Icon::Back => outline!("0 0 24 24", "<path d='M19 12H5.5M11.5 6l-6 6 6 6'/>"),
+            Icon::AddGroup => outline!(
+                "0 0 24 24",
+                "<g fill='#000' stroke-width='0.6'><circle cx='8' cy='8.6' r='3'/>
+                 <path d='M2.300 17.600v-1.300c0-2.200 2.900-3.300 5.700-3.300s5.700 1.100 5.700 3.300v1.300z'/></g>
+                 <path stroke-width='1.6' d='M12.800 5.900a3 3 0 0 1 0 5.400M15.300 13.700c1.300.6 2 1.500 2 2.800v1.100h-1M19 8v5.600M16.200 10.800h5.600'/>"
+            ),
+            Icon::AddGroupLine => outline!(
+                "0 0 24 24",
+                "<circle cx='8' cy='8.500' r='2.900'/><path d='M2.500 18v-1.300c0-2.200 2.700-3.300 5.500-3.300s5.500 1.100 5.500 3.300V18z
+                 M12.800 5.700a3 3 0 0 1 0 5.600M15.500 13.700c1.300.6 2 1.500 2 2.800V18M19 7.800v5.600M16.200 10.600h5.600'/>"
+            ),
+            Icon::AddPerson => outline!(
+                "0 0 24 24",
+                "<g fill='#000' stroke-width='0.6'><circle cx='10' cy='8.300' r='3.400'/>
+                 <path d='M3.200 18.500v-1.500c0-2.500 3.400-3.800 6.800-3.800s6.800 1.300 6.800 3.800v1.500z'/></g>
+                 <path stroke-width='1.7' d='M19 6.800v5.800M16.100 9.700h5.800'/>"
+            ),
+            Icon::Dialpad => outline!(
+                "0 0 24 24",
+                "<g fill='#000' stroke='none'><circle cx='6' cy='4' r='1.700'/><circle cx='12' cy='4' r='1.700'/>
+                 <circle cx='18' cy='4' r='1.700'/><circle cx='6' cy='9.500' r='1.700'/><circle cx='12' cy='9.500' r='1.700'/>
+                 <circle cx='18' cy='9.500' r='1.700'/><circle cx='6' cy='15' r='1.700'/><circle cx='12' cy='15' r='1.700'/>
+                 <circle cx='18' cy='15' r='1.700'/><circle cx='12' cy='20.500' r='1.700'/></g>"
+            ),
+            // the plus is a hole
+            Icon::NewChat => outline!(
+                "0 0 24 24",
+                "<path fill='#000' stroke='none' fill-rule='evenodd'
+                 d='M2 3.500h17.500a2.500 2.500 0 0 1 2.500 2.500v11.500a2.500 2.500 0 0 1-2.500 2.500H6.500A2.500 2.500 0 0 1 4 17.500V7z
+                 M12.100 7.700v3.100H9v1.800h3.100v3.100h1.800v-3.100H17v-1.800h-3.100V7.700z'/>"
+            ),
+            Icon::Person => outline!(
+                "0 0 24 24",
+                "<g fill='#000' stroke='none'><circle cx='12' cy='7.800' r='4'/>
+                 <path d='M4 19.500v-1.700c0-3 4-4.500 8-4.500s8 1.500 8 4.500v1.700z'/></g>"
+            ),
             Icon::Blocked => outline!(
                 "0 0 24 24",
                 "<circle cx='12' cy='12' r='8.5'/><path d='M6 6l12 12'/>"

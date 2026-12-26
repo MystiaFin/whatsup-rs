@@ -4,12 +4,12 @@ mod layers;
 mod quote;
 
 pub use buttons::{
-    accent_button, row_corner, bare_button, chat_row, chip, floating_button, photo_button, plain_button,
+    accent_button, key, new_chat_button, row_corner, bare_button, chat_row, chip, empty_picture, floating_button, photo_button, plain_button,
     rail_button, round_box, round_button,
 };
 pub use fields::{
-    composer, composer_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
-    search_input,
+    composer, composer_input, form_input, hidden_scrollbar, scrollbar, scrollbar_of, search_field,
+    search_box, search_input, switch,
 };
 pub use layers::{
     POPUP_RADIUS,
@@ -286,7 +286,7 @@ pub fn avatar(name: &str) -> impl Fn(&Theme) -> container::Style + use<> {
     }
 }
 
-pub fn group_icon(name: &str) -> impl Fn(&Theme, svg::Status) -> svg::Style + use<> {
+pub fn avatar_icon(name: &str) -> impl Fn(&Theme, svg::Status) -> svg::Style + use<> {
     let name = String::from(name);
 
     move |theme, _status| svg::Style {

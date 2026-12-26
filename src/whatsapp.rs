@@ -2,6 +2,7 @@ mod account;
 mod activity;
 mod avatar;
 mod chat_change;
+mod contacts;
 mod content;
 mod download;
 mod events;
@@ -21,12 +22,16 @@ mod write;
 pub use activity::{Activity, ActivityChange, Presence, tell_activity, watch_person};
 pub use avatar::{CachedAvatar, FetchedAvatar, fetch_avatar, load_avatar, load_large_avatar};
 pub use chat_change::ChatChange;
+pub use contacts::{
+    ContactToSave, GroupToCreate, create_group, find_number, find_username, read_number,
+    save_contact,
+};
 pub use content::{notice, preview, quote_text, read_stored_file, read_wave};
 pub use download::{MediaProblem, MediaRequest};
 pub use forward::{Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
-pub use media::PictureSource;
+pub use media::{PictureSource, prepare_avatar};
 pub use new_file::{Prepared, PreparedFile, prepare};
 pub use message::{MessageChange, PinDuration, ReportedFrom};
 pub use outbox::{SendResult, send_unsent};

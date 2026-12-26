@@ -118,6 +118,17 @@ impl Store {
         rows.collect()
     }
 
+    // one that i just created, nobody has written in it
+    pub fn add_empty_chat(&self, id: &str, name: &str, created_at: i64) -> Result<()> {
+        self.set_chat_name(id, name)?;
+        self.lock().execute(
+            "UPDATE chats SET emptied_at = MAX(emptied_at, ?2) WHERE id = ?1",
+            params![id, created_at],
+        )?;
+
+        Ok(())
+    }
+
     pub fn set_chat_name(&self, id: &str, name: &str) -> Result<()> {
         let connection = self.lock();
         let id = resolve_id(&connection, id)?;
