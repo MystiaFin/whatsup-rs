@@ -1,6 +1,7 @@
 use iced::widget::{Row, Space, button, container, row, text};
 use iced::{Center, Element, Fill};
 
+use super::hint::hinted_above;
 use super::icon::{Icon, icon};
 use super::photo::length_label;
 use super::style;
@@ -24,11 +25,13 @@ pub fn line(voice: &NewVoice) -> Element<'_, Message> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Recording(RecordingMessage::Cancel));
+    let cancel = hinted_above(cancel, "Cancel");
     let dot = container(Space::new().width(DOT).height(DOT)).style(style::recording_dot);
     let send = button(icon(Icon::Send, 20.0, |colors| colors.on_accent))
         .padding(8)
         .style(style::accent_button)
         .on_press_maybe(recording.map(|_| Message::Recording(RecordingMessage::Send)));
+    let send = hinted_above(send, "Send");
 
     row![
         Space::new().width(Fill),

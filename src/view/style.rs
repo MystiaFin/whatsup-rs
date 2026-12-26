@@ -13,7 +13,7 @@ pub use fields::{
 };
 pub use layers::{
     POPUP_RADIUS,
-    check_mark, danger_button, dimmed, emoji_button, menu_entry, menu_line, outlined_button, pill_button,
+    check_mark, danger_button, dimmed, emoji_button, hint, menu_entry, menu_line, outlined_button, pill_button,
     pinned_bar, popup, thumbnail, toast, toast_button,
 };
 pub use quote::{quote_bar, quote_box};
@@ -77,6 +77,8 @@ pub struct Colors {
     pub danger: Color,
     pub scrollbar: Color,
 
+    pub hint: Color,
+    pub hint_keys: Color,
     pub popup: Color,
     pub popup_line: Color,
     pub popup_hover: Color,
@@ -120,6 +122,8 @@ const DARK: Colors = Colors {
     danger: color!(0xf15c6d),
     scrollbar: color!(0x3b3c3c),
 
+    hint: color!(0x3b3c3c),
+    hint_keys: color!(0xa7a8a8),
     popup: color!(0x1d1f1f),
     popup_line: color!(0x343636),
     popup_hover: color!(0x2e2f2f),
@@ -172,6 +176,8 @@ const LIGHT: Colors = Colors {
     danger: color!(0xd6293e),
     scrollbar: color!(0xc4c1bc),
 
+    hint: color!(0x242626),
+    hint_keys: color!(0xa7a8a8),
     popup: color!(0xffffff),
     popup_line: color!(0xffffff),
     popup_hover: color!(0xf6f5f4),

@@ -29,6 +29,7 @@ mod panel;
 mod photos;
 mod pictures;
 mod search;
+mod shortcuts;
 mod selection;
 mod recording;
 mod session;
@@ -73,6 +74,7 @@ pub use pictures::prepare_now;
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
+pub use shortcuts::Shortcut;
 pub use selection::{Selection, SelectionMessage};
 pub use recording::{NewVoice, RecordingMessage};
 #[cfg(test)]
@@ -84,7 +86,7 @@ pub use toast::Toast;
 #[cfg(test)]
 pub use viewer::ReadyFilm;
 pub use viewer::{FilmMessage, MOST_THUMBNAILS, OpenFilm, THUMBNAIL_SIDE, Viewer, ViewerMessage, Zoom};
-pub use window_events::{is_chat_search, read_event};
+pub use window_events::read_event;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

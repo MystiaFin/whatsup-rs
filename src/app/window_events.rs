@@ -1,8 +1,8 @@
-use iced::keyboard::{self, Key, Modifiers, key};
+use iced::keyboard::{self, Key, key};
 use iced::{Event, Task, window};
 
 use super::appearance::{AppearanceMessage, ask_for_theme};
-use super::{App, Message, SearchMessage};
+use super::{App, Message, Shortcut};
 use crate::desktop::Arrival;
 use crate::whatsapp::Command;
 
@@ -92,12 +92,5 @@ fn read_shortcut(event: &keyboard::Event) -> Option<Message> {
         return Some(Message::Escape);
     }
 
-    is_chat_search(key, *physical_key, *modifiers).then_some(Message::Search(SearchMessage::ShowInChat))
-}
-
-/// Ctrl+Alt+Shift+F, the same as in WhatsApp Web.
-pub fn is_chat_search(key: &Key, physical_key: key::Physical, modifiers: Modifiers) -> bool {
-    let wanted = Modifiers::CTRL | Modifiers::ALT | Modifiers::SHIFT;
-
-    modifiers.contains(wanted) && key.to_latin(physical_key) == Some('f')
+    Shortcut::read(key, *physical_key, *modifiers).map(Shortcut::message)
 }

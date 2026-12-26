@@ -5,6 +5,7 @@ use super::avatar::avatar;
 use super::bubble::ticks;
 use super::click::{on_press, on_press_right, on_right_press};
 use super::ellipsis::ellipsis;
+use super::hint::{hinted, icon_button};
 use super::hover::on_row_hover;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
@@ -72,6 +73,7 @@ fn header(app: &App) -> Element<'_, Message> {
 
     let menu = container(icon(Icon::Dots, 24.0, |colors| colors.text)).padding(8);
     let menu = over(menu, on_press_right(open_menu_to(Menu::Chats, true)));
+    let menu = hinted(menu, "Menu");
 
     container(row![title, state, menu].align_y(Center))
         .height(HEADER_HEIGHT)
@@ -81,10 +83,7 @@ fn header(app: &App) -> Element<'_, Message> {
 }
 
 fn archive_header() -> Element<'static, Message> {
-    let back = button(icon(Icon::Back, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::ShowAllChats);
+    let back = icon_button(Icon::Back, "Back", Message::ShowAllChats);
     let title = text("Archived")
         .size(16)
         .font(style::MEDIUM)

@@ -5,6 +5,7 @@ use super::avatar::avatar;
 use super::chat_menu;
 use super::click::on_press;
 use super::ellipsis::ellipsis;
+use super::hint::{hinted, icon_button};
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::popup::{self, Entry};
@@ -24,10 +25,7 @@ const SEARCHED_FROM: usize = 10;
 
 pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     let is_group = info.id.ends_with("@g.us");
-    let close = button(icon(Icon::Close, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::HidePanel);
+    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
     let title = if is_group { "Group info" } else { "Contact info" };
     let title = text(title).size(16).font(style::MEDIUM);
 
@@ -189,6 +187,7 @@ fn with_edit_button(words: Element<'_, Message>, edit: InfoMessage) -> Element<'
         .padding(6)
         .style(style::round_button)
         .on_press(Message::Info(edit));
+    let edit = hinted(edit, "Edit");
 
     row![container(words), edit].spacing(6).align_y(Center).into()
 }
@@ -206,17 +205,19 @@ fn edit_line<'a>(edit: &'a InfoEdit, hint: &'static str) -> Element<'a, Message>
         .width(Fill)
         .style(style::search_field);
 
-    let small_button = |shape, message| {
-        button(icon(shape, 20.0, |colors| colors.secondary))
+    let small_button = |shape, label, message| {
+        let button = button(icon(shape, 20.0, |colors| colors.secondary))
             .padding(6)
             .style(style::round_button)
-            .on_press(Message::Info(message))
+            .on_press(Message::Info(message));
+
+        hinted(button, label)
     };
 
     row![
         field,
-        small_button(Icon::Tick, InfoMessage::Save),
-        small_button(Icon::Close, InfoMessage::StopEditing)
+        small_button(Icon::Tick, "Save", InfoMessage::Save),
+        small_button(Icon::Close, "Cancel", InfoMessage::StopEditing)
     ]
     .spacing(4)
     .align_y(Center)

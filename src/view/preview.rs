@@ -44,6 +44,8 @@ struct Preview {
     app: App,
     // how long ago the first frame was, none shows what moves at its end
     age: Option<Duration>,
+    // rests there long enough to see the name of a button
+    pointer: Option<Point>,
 }
 
 fn new_renderer() -> Renderer {
@@ -57,7 +59,7 @@ impl Preview {
         let (app, task) = App::new(store.clone());
         drop(task);
 
-        let mut preview = Self { folder, store, app, age: None };
+        let mut preview = Self { folder, store, app, age: None, pointer: None };
         preview.send(Message::Appearance(AppearanceMessage::Rescaled(SCALE)));
 
         preview
@@ -460,6 +462,25 @@ impl Preview {
                 }
             }
 
+            let cursor = match self.pointer {
+                Some(pointer) => mouse::Cursor::Available(pointer),
+                None => mouse::Cursor::Unavailable,
+            };
+
+            if self.pointer.is_some() {
+                element.as_widget_mut().update(
+                    &mut tree,
+                    &Event::Window(window::Event::RedrawRequested(Instant::now())),
+                    Layout::new(&node),
+                    cursor,
+                    &renderer,
+                    &mut clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &area,
+                );
+                std::thread::sleep(Duration::from_millis(450));
+            }
+
             renderer.reset(area);
             element.as_widget().draw(
                 &tree,
@@ -469,9 +490,29 @@ impl Preview {
                     text_color: style::colors(&theme).text,
                 },
                 Layout::new(&node),
-                mouse::Cursor::Unavailable,
+                cursor,
                 &area,
             );
+
+            let overlay = element.as_widget_mut().overlay(
+                &mut tree,
+                Layout::new(&node),
+                &renderer,
+                &area,
+                iced::Vector::ZERO,
+            );
+
+            if let Some(mut overlay) = overlay {
+                let overlay = overlay.as_overlay_mut();
+                let node = overlay.layout(&renderer, size);
+                let style = Style {
+                    text_color: style::colors(&theme).text,
+                };
+
+                renderer.with_layer(area, |renderer| {
+                    overlay.draw(renderer, &theme, &style, Layout::new(&node), cursor);
+                });
+            }
 
             let background = style::colors(&theme).surface;
             pixels = renderer.screenshot(physical, SCALE, background);

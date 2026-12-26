@@ -2,6 +2,7 @@ use iced::widget::{Column, Space, button, center_x, container, stack, text};
 use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
+use super::hint::hinted_beside;
 use super::icon::{Icon, icon};
 use super::style;
 use crate::app::{App, AppearanceMessage, Message};
@@ -15,6 +16,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Appearance(AppearanceMessage::Switch));
+    let words = if app.is_dark() { "Light theme" } else { "Dark theme" };
+    let switch_theme = hinted_beside(switch_theme, words);
 
     let own_picture = app
         .own_id
@@ -43,6 +46,7 @@ fn chats_button(app: &App) -> Element<'_, Message> {
         .padding(8)
         .style(style::rail_button)
         .on_press(Message::ShowAllChats);
+    let chats = hinted_beside(chats, "Chats");
 
     let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
 

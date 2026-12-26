@@ -5,6 +5,7 @@ use super::avatar::avatar;
 use super::click::on_press_right;
 use super::ellipsis::ellipsis;
 use super::emoji::EMOJI;
+use super::hint::hinted;
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::popup::{self, Entry};
@@ -63,6 +64,7 @@ pub fn view<'a>(app: &App, message: &store::Message, opens_left: bool) -> Elemen
 
 fn reaction_pill<'a>(message: &store::Message) -> Element<'a, Message> {
     let more = over(cell(Icon::Add), on_press_right(open_picker(message)));
+    let more = hinted(more, "More emojis");
 
     pill(emoji_row(message).push(more))
 }
@@ -75,6 +77,7 @@ fn open_picker(message: &store::Message) -> impl Fn(Point) -> Message + use<> {
 pub fn hover_bar<'a>(app: &App, message: &store::Message) -> Element<'a, Message> {
     let menu = Menu::Message(message.id.clone());
     let dots = over(cell(Icon::Dots), on_press_right(open_menu_to(menu, message.from_me)));
+    let dots = hinted(dots, "Menu");
 
     if !can_be_answered(message) || !app.can_write() {
         return pill(row![dots]);
@@ -84,11 +87,13 @@ pub fn hover_bar<'a>(app: &App, message: &store::Message) -> Element<'a, Message
         .style(style::fill(|colors| colors.list_line));
 
     let react = over(cell(Icon::SmileAdd), on_press_right(open_picker(message)));
+    let react = hinted(react, "More emojis");
 
     let reply = button(cell(Icon::Reply))
         .padding(0)
         .style(style::round_button)
         .on_press(act(message, MessageAction::Reply));
+    let reply = hinted(reply, "Reply");
 
     let bar = emoji_row(message)
         .push(react)

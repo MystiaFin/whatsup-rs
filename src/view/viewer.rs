@@ -6,7 +6,8 @@ use iced::{Center, Element, Fill, Size};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::icon::{Icon, icon};
+use super::hint::icon_button;
+use super::icon::Icon;
 use super::spinner::spinner;
 use super::{photo, style, time};
 use crate::app::{
@@ -65,31 +66,23 @@ fn top_bar<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message
     let act = |action| Message::Act(message.id.clone(), action);
 
     if can_be_answered(message) {
-        let (star, star_action) = if message.is_starred {
-            (Icon::Star, MessageAction::Unstar)
+        let (star, star_label, star_action) = if message.is_starred {
+            (Icon::Star, "Unstar", MessageAction::Unstar)
         } else {
-            (Icon::StarLine, MessageAction::Star)
+            (Icon::StarLine, "Star", MessageAction::Star)
         };
 
         line = line
-            .push(bar_button(Icon::Reply, act(MessageAction::Reply)))
-            .push(bar_button(star, act(star_action)))
-            .push(bar_button(Icon::Forward, act(MessageAction::Forward)));
+            .push(icon_button(Icon::Reply, "Reply", act(MessageAction::Reply)))
+            .push(icon_button(star, star_label, act(star_action)))
+            .push(icon_button(Icon::Forward, "Forward", act(MessageAction::Forward)));
     }
 
     let line = line
-        .push(bar_button(Icon::Save, act(MessageAction::SaveAs)))
-        .push(bar_button(Icon::Close, Message::Viewer(ViewerMessage::Close)));
+        .push(icon_button(Icon::Save, "Save as", act(MessageAction::SaveAs)))
+        .push(icon_button(Icon::Close, "Close", Message::Viewer(ViewerMessage::Close)));
 
     container(line).height(BAR_HEIGHT).align_y(Center).into()
-}
-
-fn bar_button<'a>(shape: Icon, message: Message) -> Element<'a, Message> {
-    button(icon(shape, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(message)
-        .into()
 }
 
 // keeps its place when there is nothing further
@@ -98,7 +91,9 @@ fn arrow<'a>(shape: Icon, is_active: bool, message: ViewerMessage) -> Element<'a
         return Space::new().width(40).into();
     }
 
-    bar_button(shape, Message::Viewer(message))
+    let label = if matches!(shape, Icon::Next) { "Next" } else { "Previous" };
+
+    icon_button(shape, label, Message::Viewer(message))
 }
 
 fn open_photo<'a>(app: &App, viewer: &'a Viewer) -> Element<'a, Message> {

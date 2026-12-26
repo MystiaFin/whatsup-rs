@@ -9,6 +9,7 @@ use iced::{Alignment, Center, Element, Fill, Padding, Point, padding};
 use super::avatar::avatar;
 use super::click::{on_press_above, on_press_right};
 use super::ellipsis::ellipsis;
+use super::hint::{hinted, hinted_above, hinted_with};
 use super::hover_bar::{Bar, hover_area};
 use super::icon::{Icon, icon};
 use super::list_item::list_item;
@@ -25,7 +26,7 @@ use crate::app::{
     Anchor, App, COMPOSER, ChatAction, ChatMessage, DraftMessage, InfoMessage, JUMP_TARGET,
     LIST_PADDING, Layer, MESSAGE_LIST, Menu, Message, MessageAction, OlderMessages, OpenChat,
     PicturesMessage, Purpose, RecordingMessage, SearchMessage, bubble_id, can_be_answered,
-    is_chat_search, open_menu_to,
+    Shortcut, open_menu_to,
 };
 use crate::store::{self, Kind};
 use crate::whatsapp::Group;
@@ -89,6 +90,7 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Search(SearchMessage::ShowInChat));
+    let search = hinted_with(search, "Search in chat", Shortcut::SearchInChat);
 
     let is_open = matches!(
         &app.layer,
@@ -98,6 +100,7 @@ fn header<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         .padding(8)
         .style(style::round_box(is_open));
     let menu = over(menu, on_press_right(open_menu_to(Menu::OpenChat(chat.id.clone()), true)));
+    let menu = hinted(menu, "Menu");
 
     let who = row![avatar(app, &chat.id, &chat.name, AVATAR_SIZE), names.spacing(1)]
         .spacing(14)
@@ -293,6 +296,7 @@ fn newest_button() -> Element<'static, Message> {
         .padding((NEWEST_SIZE - 24.0) / 2.0)
         .style(style::floating_button)
         .on_press(Message::Chat(ChatMessage::ShowNewest));
+    let button = hinted_above(button, "Scroll to the newest");
 
     container(lifted(button, NEWEST_SIZE / 2.0))
         .align_right(Fill)
@@ -327,9 +331,11 @@ fn composer(app: &App) -> Element<'_, Message> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Pictures(PicturesMessage::Choose));
+    let attach = hinted_above(attach, "Attach");
 
     let smile = container(icon(Icon::Smile, 24.0, |colors| colors.text)).padding(8);
     let smile = over(smile, on_press_above(open_emojis));
+    let smile = hinted_above(smile, "Emojis");
 
     let input = text_editor(&draft.content)
         .id(COMPOSER)
@@ -348,6 +354,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Recording(RecordingMessage::Start));
+    let microphone = hinted_above(microphone, "Voice message");
 
     let mut line = row![attach, smile, input].spacing(4).align_y(Alignment::End);
 
@@ -356,6 +363,7 @@ fn composer(app: &App) -> Element<'_, Message> {
             .padding(8)
             .style(style::accent_button)
             .on_press(Message::Draft(DraftMessage::Send));
+        let send = hinted_above(send, "Send");
 
         line = line.push(container(send).padding([2, 0]));
     }
@@ -440,6 +448,7 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
         .padding(8)
         .style(style::round_button)
         .on_press(Message::Draft(DraftMessage::Stop));
+    let stop = hinted_above(stop, "Cancel");
 
     let line = row![container(content).width(Fill), stop]
         .spacing(8)
@@ -466,7 +475,7 @@ pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message
     }
 
     // not a letter for the message
-    if is_chat_search(&press.key, press.physical_key, press.modifiers) {
+    if Shortcut::read(&press.key, press.physical_key, press.modifiers).is_some() {
         return None;
     }
 

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use iced::advanced::image::{self, Handle, Renderer as _};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::{Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
+use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::animation::Easing;
 use iced::{
     Color, Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, Vector, window,
@@ -252,6 +252,23 @@ impl<Message> Widget<Message, Theme, Renderer> for PopOut<'_, Message> {
             cursor,
             viewport,
             renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
         )
     }
 

@@ -2,6 +2,7 @@ use iced::widget::{Space, button, checkbox, container, row, text};
 use iced::{Center, Element, Fill};
 
 use super::click::on_press;
+use super::hint::hinted_above;
 use super::icon::{Icon, icon};
 use super::over::over;
 use super::style;
@@ -32,17 +33,17 @@ pub fn bar(app: &App) -> Element<'_, Message> {
     let is_empty = selected.is_empty();
     let can_be_sent = !is_empty && selected.iter().all(|message| can_be_answered(message));
 
-    let stop = bar_button(Icon::Close, SelectionMessage::Stop, true);
+    let stop = bar_button(Icon::Close, "Cancel", SelectionMessage::Stop, true);
     let count = text(format!("{} selected", selected.len())).size(16);
 
     let line = row![
         stop,
         count,
         Space::new().width(Fill),
-        bar_button(Icon::Copy, SelectionMessage::Copy, !is_empty),
-        bar_button(Icon::StarLine, SelectionMessage::Star, can_be_sent),
-        bar_button(Icon::Delete, SelectionMessage::Delete, !is_empty),
-        bar_button(Icon::Forward, SelectionMessage::Forward, can_be_sent),
+        bar_button(Icon::Copy, "Copy", SelectionMessage::Copy, !is_empty),
+        bar_button(Icon::StarLine, "Star", SelectionMessage::Star, can_be_sent),
+        bar_button(Icon::Delete, "Delete", SelectionMessage::Delete, !is_empty),
+        bar_button(Icon::Forward, "Forward", SelectionMessage::Forward, can_be_sent),
     ]
     .spacing(10)
     .align_y(Center);
@@ -55,16 +56,22 @@ pub fn bar(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-fn bar_button<'a>(shape: Icon, message: SelectionMessage, is_active: bool) -> Element<'a, Message> {
+fn bar_button<'a>(
+    shape: Icon,
+    label: &'a str,
+    message: SelectionMessage,
+    is_active: bool,
+) -> Element<'a, Message> {
     let color: style::Pick = if is_active {
         |colors| colors.text
     } else {
         |colors| colors.chip_line
     };
 
-    button(icon(shape, 22.0, color))
+    let button = button(icon(shape, 22.0, color))
         .padding(8)
         .style(style::round_button)
-        .on_press_maybe(is_active.then_some(Message::Select(message)))
-        .into()
+        .on_press_maybe(is_active.then_some(Message::Select(message)));
+
+    hinted_above(button, label)
 }

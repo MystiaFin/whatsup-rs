@@ -22,6 +22,13 @@ pub fn toast_button(theme: &Theme, _status: button::Status) -> button::Style {
     }
 }
 
+// dark in both themes
+pub fn hint(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).hint)
+        .border(border::rounded(5))
+}
+
 pub const POPUP_RADIUS: f32 = 14.0;
 
 // menus and dialogs. the line keeps them apart from what lies below in the dark theme

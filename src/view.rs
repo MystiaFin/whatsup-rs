@@ -11,6 +11,7 @@ mod emoji_picker;
 mod events;
 mod file;
 mod forward;
+mod hint;
 mod hover;
 mod hover_bar;
 mod icon;

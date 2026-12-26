@@ -3,6 +3,7 @@ use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
+use super::hint::{hinted, icon_button};
 use super::icon::{Icon, icon};
 use super::scroll_area::scroll_area;
 use super::sidebar::list_row;
@@ -41,6 +42,7 @@ pub fn field<'a>(
             .padding(8)
             .style(style::round_button)
             .on_press(on_input(String::new()));
+        let clear = hinted(clear, "Clear");
 
         line = line.push(clear);
     }
@@ -55,10 +57,7 @@ pub fn field<'a>(
 
 /// Looks through the open chat, next to it.
 pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message> {
-    let close = button(icon(Icon::Close, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::HidePanel);
+    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
     let title = text("Search messages").size(16).font(style::MEDIUM);
 
     let header = container(row![close, title].spacing(12).align_y(Center))

@@ -3,6 +3,7 @@ use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
+use super::hint::hinted_above;
 use super::icon::{Icon, icon};
 use super::{dialog, search, style};
 use crate::app::{App, FORWARD_SEARCH, ForwardDialog, ForwardMessage, MOST_CHATS, Message};
@@ -70,6 +71,7 @@ fn send_line(forward: &ForwardDialog) -> Element<'_, Message> {
         .padding(10)
         .style(style::accent_button)
         .on_press(Message::Forward(ForwardMessage::Send));
+    let send = hinted_above(send, "Send");
 
     row![note, send].spacing(10).align_y(Center).into()
 }

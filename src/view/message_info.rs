@@ -1,9 +1,10 @@
-use iced::widget::{Column, button, column, container, row, scrollable, text};
+use iced::widget::{Column, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::icon::{Icon, icon};
+use super::hint::icon_button;
+use super::icon::Icon;
 use super::{bubble, search, style, time};
 use crate::app::{App, Message};
 use crate::store::{Receiver, Status};
@@ -13,10 +14,7 @@ const AVATAR_SIZE: f32 = 40.0;
 
 // who got one of my messages, and when
 pub fn panel<'a>(app: &'a App, receivers: &'a [Receiver], is_group: bool) -> Element<'a, Message> {
-    let close = button(icon(Icon::Close, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::HidePanel);
+    let close = icon_button(Icon::Close, "Close", Message::HidePanel);
     let title = text("Message info").size(16).font(style::MEDIUM);
 
     let header = container(row![close, title].spacing(12).align_y(Center))

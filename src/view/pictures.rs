@@ -3,6 +3,7 @@ use iced::{Center, Element, Fill, Padding};
 
 use super::conversation::do_on_enter;
 use super::file::file_details;
+use super::hint::{hinted_above, icon_button};
 use super::icon::{Icon, icon};
 use super::photo::play_sign;
 use super::spinner::spinner;
@@ -22,7 +23,7 @@ pub fn page<'a>(chat: &'a OpenChat, page: &'a PicturePage) -> Element<'a, Messag
         .size(16)
         .font(style::MEDIUM)
         .wrapping(text::Wrapping::None);
-    let close = small_button(Icon::Close, PicturesMessage::Close);
+    let close = icon_button(Icon::Close, "Close", Message::Pictures(PicturesMessage::Close));
     let header = container(row![close, container(title).width(Fill).clip(true)].spacing(12).align_y(Center))
         .height(HEADER_HEIGHT)
         .padding([0, 12])
@@ -123,6 +124,7 @@ fn strip(page: &PicturePage) -> Element<'_, Message> {
         .height(SMALL_SIDE + 6.0)
         .style(style::outlined_button)
         .on_press(Message::Pictures(PicturesMessage::Choose));
+    let add = hinted_above(add, "Add file");
 
     let line = line.push(add).wrap();
 
@@ -133,6 +135,7 @@ fn strip(page: &PicturePage) -> Element<'_, Message> {
             page.is_ready()
                 .then_some(Message::Pictures(PicturesMessage::Send)),
         );
+    let send = hinted_above(send, "Send");
 
     container(row![container(line).center_x(Fill), send].spacing(16).align_y(Center))
         .padding(Padding::new(16.0).top(8))
@@ -163,16 +166,9 @@ fn small_picture(picture: &NewPicture, place: usize, is_shown: bool) -> Element<
         .padding(2)
         .style(style::photo_button)
         .on_press(Message::Pictures(PicturesMessage::Remove(place)));
+    let remove = hinted_above(remove, "Remove");
     let remove = container(remove).align_right(Fill).padding(4);
 
     // a stack, the cross has to lie above the picture
     stack![show, remove].into()
-}
-
-fn small_button<'a>(shape: Icon, message: PicturesMessage) -> Element<'a, Message> {
-    button(icon(shape, 24.0, |colors| colors.text))
-        .padding(8)
-        .style(style::round_button)
-        .on_press(Message::Pictures(message))
-        .into()
 }
