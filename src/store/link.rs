@@ -4,7 +4,8 @@ use rusqlite::{Connection, Result, params};
 
 use super::Store;
 use super::contacts::resolve_id;
-use super::messages::{DELETED, Kind};
+use super::messages::{DELETED, Kind, Status};
+use super::receipts::apply_early_receipts;
 use super::removal::{mark_deleted, remove_file};
 
 // one message that came twice, once for each id of the same person
@@ -37,6 +38,7 @@ impl Store {
         let unused_files = join_messages(&transaction, lid, phone)?;
         join_chats(&transaction, lid, phone)?;
         join_people(&transaction, lid, phone)?;
+        join_receipts(&transaction, lid, phone)?;
 
         transaction.commit()?;
 
@@ -130,6 +132,7 @@ fn join_twins(
              image = COALESCE(kept.image, dropped.image),
              image_path = COALESCE(kept.image_path, dropped.image_path),
              kind = CASE WHEN kept.image IS NULL THEN dropped.kind ELSE kept.kind END,
+             played = MAX(kept.played, dropped.played),
              starred = MAX(kept.starred, dropped.starred),
              hidden = MAX(kept.hidden, dropped.hidden),
              status = MAX(kept.status, dropped.status),
@@ -193,19 +196,14 @@ fn join_people(connection: &Connection, lid: &str, phone: &str) -> Result<()> {
     )?;
     connection.execute("DELETE FROM contacts WHERE id = ?1", [lid])?;
 
-    for table in ["reactions", "receipts"] {
-        for column in ["chat", "sender"] {
-            connection.execute(
-                &format!("UPDATE OR IGNORE {table} SET {column} = ?2 WHERE {column} = ?1"),
-                params![lid, phone],
-            )?;
-        }
-
+    for column in ["chat", "sender"] {
         connection.execute(
-            &format!("DELETE FROM {table} WHERE chat = ?1 OR sender = ?1"),
-            [lid],
+            &format!("UPDATE OR IGNORE reactions SET {column} = ?2 WHERE {column} = ?1"),
+            params![lid, phone],
         )?;
     }
+
+    connection.execute("DELETE FROM reactions WHERE chat = ?1 OR sender = ?1", [lid])?;
 
     // the picture is looked up again under the phone id
     connection.execute("DELETE FROM avatars WHERE id = ?1", [lid])?;
@@ -213,10 +211,62 @@ fn join_people(connection: &Connection, lid: &str, phone: &str) -> Result<()> {
     Ok(())
 }
 
+// the ticks of my messages can rise by this
+fn join_receipts(connection: &Connection, lid: &str, phone: &str) -> Result<()> {
+    let moved = find_unread_with_receipts(connection, lid, phone)?;
+
+    // when both have a time, the first one counts
+    connection.execute(
+        "INSERT INTO receipts (chat, message, sender, delivered_at, read_at, played_at)
+         SELECT CASE chat WHEN ?1 THEN ?2 ELSE chat END, message,
+                CASE sender WHEN ?1 THEN ?2 ELSE sender END,
+                delivered_at, read_at, played_at
+         FROM receipts WHERE chat = ?1 OR sender = ?1
+         ON CONFLICT (chat, message, sender) DO UPDATE SET
+             delivered_at = COALESCE(MIN(delivered_at, excluded.delivered_at),
+                                     delivered_at, excluded.delivered_at),
+             read_at = COALESCE(MIN(read_at, excluded.read_at), read_at, excluded.read_at),
+             played_at = COALESCE(MIN(played_at, excluded.played_at),
+                                  played_at, excluded.played_at)",
+        params![lid, phone],
+    )?;
+    connection.execute("DELETE FROM receipts WHERE chat = ?1 OR sender = ?1", [lid])?;
+
+    for (chat, message) in moved {
+        apply_early_receipts(connection, &chat, &message)?;
+    }
+
+    Ok(())
+}
+
+// the newest first, who read that one has seen the others
+fn find_unread_with_receipts(
+    connection: &Connection,
+    lid: &str,
+    phone: &str,
+) -> Result<Vec<(String, String)>> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT mine.chat, mine.id
+         FROM receipts
+         JOIN messages AS mine
+           ON mine.id = receipts.message
+          AND mine.chat = CASE receipts.chat WHEN ?1 THEN ?2 ELSE receipts.chat END
+         WHERE (receipts.chat = ?1 OR receipts.sender = ?1)
+           AND mine.from_me = 1 AND mine.status < ?3
+         ORDER BY mine.sent_at DESC",
+    )?;
+
+    let messages = statement.query_map(params![lid, phone, Status::Read.to_number()], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+
+    messages.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{NewMessage, Quote};
+    use crate::store::{NewMessage, Quote, Seen};
     use std::path::Path;
 
     const LID: &str = "9@lid";
@@ -306,5 +356,68 @@ mod tests {
         assert!(files[0].exists());
         assert!(!files[1].exists());
         std::fs::remove_file(&files[0]).expect("failed to clean up");
+    }
+
+    #[test]
+    fn receipts_of_both_ids_are_joined_and_raise_the_ticks() {
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+        let mine = NewMessage {
+            from_me: true,
+            sender: String::from("me"),
+            ..message(PHONE, "A")
+        };
+        store.add_message(&mine).expect("failed to add");
+
+        let delivered = |at| Seen { delivered_at: Some(at), ..Seen::default() };
+        let early = Seen { read_at: Some(7), ..delivered(5) };
+        store.add_receipt(PHONE, "A", PHONE, delivered(6)).expect("failed to add");
+        store.add_receipt(LID, "A", LID, early).expect("failed to add");
+
+        store.link_ids(LID, PHONE).expect("failed to link");
+
+        let receivers = store.receivers(PHONE, "A").expect("failed to read");
+        assert_eq!(receivers.len(), 1);
+        assert_eq!(receivers[0].seen, early);
+
+        let messages = store.messages(PHONE, 9, None).expect("failed to read");
+        assert_eq!(messages[0].status, Status::Read);
+    }
+
+    #[test]
+    fn a_member_with_two_ids_raises_the_ticks_of_a_group() {
+        const GROUP: &str = "7@g.us";
+
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+        let mine = NewMessage {
+            from_me: true,
+            sender: String::from("me"),
+            ..message(GROUP, "A")
+        };
+        store.add_message(&mine).expect("failed to add");
+        store.set_other_members(GROUP, 1).expect("failed to set");
+
+        let read = Seen { read_at: Some(7), ..Seen::default() };
+        store.add_receipt(GROUP, "A", LID, read).expect("failed to add");
+        store.link_ids(LID, PHONE).expect("failed to link");
+
+        let messages = store.messages(GROUP, 9, None).expect("failed to read");
+        assert_eq!(messages[0].status, Status::Read);
+    }
+
+    #[test]
+    fn a_voice_message_that_was_heard_stays_so() {
+        let store = Store::open(Path::new(":memory:")).expect("failed to open store");
+
+        for (chat, is_played) in [(PHONE, false), (LID, true)] {
+            let voice = NewMessage {
+                kind: Kind::Voice,
+                is_played,
+                ..message(chat, "A")
+            };
+            store.add_message(&voice).expect("failed to add");
+        }
+
+        store.link_ids(LID, PHONE).expect("failed to link");
+        assert!(store.messages(PHONE, 9, None).expect("failed to read")[0].is_played);
     }
 }
