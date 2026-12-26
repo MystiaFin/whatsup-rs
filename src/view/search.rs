@@ -1,4 +1,4 @@
-use iced::widget::{Space, Column, button, center, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, Column, button, center, column, container, row, text, text_input};
 use iced::{Center, Element, Fill, padding};
 
 use super::avatar::avatar;
@@ -6,7 +6,6 @@ use super::ellipsis::ellipsis;
 use super::hint::hinted;
 use super::icon::{Icon, icon};
 use super::over::over;
-use super::scroll_area::scroll_area;
 use super::sidebar::list_row;
 use super::{page, style, time};
 use crate::app::{App, CHAT_SEARCH, Message, OpenChat, Search, SearchMessage};
@@ -78,12 +77,7 @@ pub fn panel<'a>(chat: &'a OpenChat, search: &'a Search) -> Element<'a, Message>
             list = list.push(panel_row(hit, wanted, chat.is_group));
         }
 
-        let list = scrollable(list)
-            .direction(style::scrollbar_of(6.0))
-            .height(Fill)
-            .style(style::hidden_scrollbar);
-
-        scroll_area(list).into()
+        page::scrolled(list)
     };
 
     container(column![header, field, results])

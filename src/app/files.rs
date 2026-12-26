@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use iced::Task;
 
@@ -15,26 +15,17 @@ const HARMLESS: [&str; 34] = [
 impl App {
     // in the program that the system has for it. the id is that of a message in the open chat
     pub(super) fn open_file(&self, id: &str) -> Task<Message> {
-        let (Some(request), Some(message)) = (self.media_request(id, true), self.message(id))
-        else {
+        let Some(load) = self.load_named_file(id) else {
             return Task::none();
         };
 
-        let name = message.facts.name.clone();
-
         Task::future(async move {
-            let path = match request.load_file().await {
-                Ok(path) => path,
-                Err(problem) => {
-                    log::warn!("failed to load a file to open it: {problem:?}");
-
-                    return Message::Toast(String::from("Could not load the file"));
-                }
+            let (path, name) = match load.await {
+                Ok(file) => file,
+                Err(failure) => return failure,
             };
 
             if !is_harmless(&path) {
-                let name = name_to_save(&path, name.as_deref());
-
                 return Message::SaveCopy(path, name);
             }
 
@@ -52,26 +43,35 @@ impl App {
     }
 
     pub(super) fn save_as(&self, id: &str) -> Task<Message> {
-        let (Some(request), Some(message)) = (self.media_request(id, true), self.message(id))
-        else {
+        let Some(load) = self.load_named_file(id) else {
             return Task::none();
         };
 
-        let name = message.facts.name.clone();
-
         Task::future(async move {
-            match request.load_file().await {
-                Ok(path) => {
-                    let name = name_to_save(&path, name.as_deref());
-
-                    Message::SaveCopy(path, name)
-                }
-                Err(problem) => {
-                    log::warn!("failed to load a file to save it: {problem:?}");
-
-                    Message::Toast(String::from("Could not load the file"))
-                }
+            match load.await {
+                Ok((path, name)) => Message::SaveCopy(path, name),
+                Err(failure) => failure,
             }
+        })
+    }
+
+    // where the file is and what it is called, or what to tell when it cannot be loaded
+    fn load_named_file(
+        &self,
+        id: &str,
+    ) -> Option<impl Future<Output = Result<(PathBuf, String), Message>> + use<>> {
+        let request = self.media_request(id, true)?;
+        let name = self.message(id)?.facts.name.clone();
+
+        Some(async move {
+            let path = request.load_file().await.map_err(|problem| {
+                log::warn!("failed to load a file: {problem:?}");
+
+                Message::Toast(String::from("Could not load the file"))
+            })?;
+            let name = name_to_save(&path, name.as_deref());
+
+            Ok((path, name))
         })
     }
 }

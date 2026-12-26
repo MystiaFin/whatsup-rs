@@ -1,4 +1,4 @@
-use iced::widget::{Column, Row, Space, button, column, container, row, scrollable, text};
+use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Font, Padding};
 
 use super::avatar::avatar;
@@ -10,7 +10,6 @@ use super::hover::on_row_hover;
 use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::over::over;
-use super::scroll_area::scroll_area;
 use super::{chat_selection, new_chat, page, search, side, style, time};
 use crate::app::{
     App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
@@ -181,12 +180,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         list = list.push(search::hit_row(app, hit, wanted));
     }
 
-    let list = scrollable(list)
-        .direction(style::scrollbar_of(6.0))
-        .height(Fill)
-        .style(style::hidden_scrollbar);
-
-    scroll_area(list).into()
+    page::scrolled(list)
 }
 
 // leads to the archived chats, the number says how many of them are unread

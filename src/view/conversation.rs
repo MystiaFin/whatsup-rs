@@ -166,6 +166,37 @@ fn message_area<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     hover_area(list, bar, app.can_hover(), Message::Hover).into()
 }
 
+fn message_row<'a>(
+    app: &'a App,
+    chat: &'a OpenChat,
+    message: &'a store::Message,
+    is_first: bool,
+    gap: f32,
+) -> Element<'a, Message> {
+    let bubble = bubble::view(app, chat, message, is_first);
+    let selected_rows = chat.selection.as_ref().map(|selection| &selection.rows);
+    let is_selected = selected_rows.is_some_and(|rows| rows.contains(&message.row));
+    let is_found = app.found.as_ref() == Some(&message.id);
+
+    let bubble = if selected_rows.is_some() {
+        selectable(message, is_selected, bubble)
+    } else {
+        answers_on_double_click(message, bubble, app.can_write())
+    };
+
+    let mut row = container(bubble).padding(padding::top(gap));
+
+    if is_selected || is_found {
+        row = row.style(style::found);
+    }
+
+    if chat.jump_target.as_ref() == Some(&message.id) {
+        row = row.id(JUMP_TARGET);
+    }
+
+    row.into()
+}
+
 fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
     let mut items: Vec<(i64, Element<'a, Message>)> = Vec::new();
 
@@ -196,31 +227,9 @@ fn message_list<'a>(app: &'a App, chat: &'a OpenChat) -> Element<'a, Message> {
         } else {
             BUBBLE_GAP
         };
-        let bubble = bubble::view(app, chat, message, is_first);
-        let selected_rows = chat.selection.as_ref().map(|selection| &selection.rows);
-        let is_selected = selected_rows.is_some_and(|rows| rows.contains(&message.row));
+        let row = message_row(app, chat, message, is_first, gap);
 
-        let bubble = if selected_rows.is_some() {
-            selectable(message, is_selected, bubble)
-        } else {
-            answers_on_double_click(message, bubble, app.can_write())
-        };
-
-        let mut row = container(bubble).padding(padding::top(gap));
-
-        if is_selected {
-            row = row.style(style::found);
-        }
-
-        if app.found.as_deref() == Some(message.id.as_str()) {
-            row = row.style(style::found);
-        }
-
-        if chat.jump_target.as_deref() == Some(message.id.as_str()) {
-            row = row.id(JUMP_TARGET);
-        }
-
-        items.push((message.row, row.into()));
+        items.push((message.row, row));
         previous = Some(message);
     }
 

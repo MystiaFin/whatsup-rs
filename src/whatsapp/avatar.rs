@@ -157,18 +157,7 @@ async fn look_up(
         .filter(|saved| saved.path.as_ref().is_some_and(|path| path.exists()))
         .and_then(|saved| saved.picture_id.as_deref());
 
-    let jid: Jid = id.parse().map_err(|_| format!("{id} is not an address"))?;
-    let request = ProfilePictureRequest::new(target_of(&jid), ProfilePictureType::Preview)
-        .existing_id(known_id);
-
-    let answer = match client.pictures().lookup(request).await {
-        Ok(answer) => answer,
-        Err(error) => {
-            block_when_too_many(&error).await;
-
-            return Err(error.to_string());
-        }
-    };
+    let answer = ask(client, id, ProfilePictureType::Preview, known_id).await?;
 
     let now = chrono::Utc::now().timestamp();
     let save = |picture_id: Option<String>, path: Option<PathBuf>| {
@@ -229,17 +218,7 @@ pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option
 
     wait_while_blocked().await;
 
-    let jid: Jid = id.parse().map_err(|_| format!("{id} is not an address"))?;
-    let request = ProfilePictureRequest::new(target_of(&jid), ProfilePictureType::Full);
-
-    let answer = match client.pictures().lookup(request).await {
-        Ok(answer) => answer,
-        Err(error) => {
-            block_when_too_many(&error).await;
-
-            return Err(error.to_string());
-        }
-    };
+    let answer = ask(&client, &id, ProfilePictureType::Full, None).await?;
 
     let ProfilePictureLookup::Found(found) = answer else {
         return Ok(None);
@@ -251,6 +230,25 @@ pub async fn load_large_avatar(client: Arc<Client>, id: String) -> Result<Option
         .await
         .map_err(|error| error.to_string())?
         .map(Some)
+}
+
+async fn ask(
+    client: &Client,
+    id: &str,
+    size: ProfilePictureType,
+    known_id: Option<&str>,
+) -> Result<ProfilePictureLookup, String> {
+    let jid: Jid = id.parse().map_err(|_| format!("{id} is not an address"))?;
+    let request = ProfilePictureRequest::new(target_of(&jid), size).existing_id(known_id);
+
+    match client.pictures().lookup(request).await {
+        Ok(answer) => Ok(answer),
+        Err(error) => {
+            block_when_too_many(&error).await;
+
+            Err(error.to_string())
+        }
+    }
 }
 
 fn target_of(jid: &Jid) -> ProfilePictureTarget<'_> {

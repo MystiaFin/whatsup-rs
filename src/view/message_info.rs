@@ -1,9 +1,9 @@
-use iced::widget::{Column, column, container, row, scrollable, text};
+use iced::widget::{Column, column, container, row, text};
 use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::page;
+use super::page::{self, scrolled};
 use super::{bubble, search, style, time};
 use crate::app::{App, Message};
 use crate::store::{Receiver, Status};
@@ -85,11 +85,7 @@ fn group_lists<'a>(app: &'a App, receivers: &'a [Receiver]) -> Element<'a, Messa
         lists = lists.push(person_row(app, other, delivered_at));
     }
 
-    scrollable(lists)
-        .direction(style::scrollbar_of(6.0))
-        .height(Fill)
-        .style(style::hidden_scrollbar)
-        .into()
+    scrolled(lists)
 }
 
 fn section<'a>(label: &'a str) -> Element<'a, Message> {

@@ -122,36 +122,55 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
         )?;
     }
 
-    let media = message.media.as_ref();
-    let mut keys = media.and_then(|media| media.proto.as_ref());
-    let is_sticker = |kind| matches!(kind, Kind::Sticker | Kind::LottieSticker);
+    complete_file(connection, row, kind, message)?;
+    fill_gaps(connection, row, kind, message)
+}
 
-    // the versions before this one only wrote "[video]"
-    let is_label = matches!(kind, Kind::Text | Kind::Unsupported);
-    let was_label = is_label && message.kind.has_file() && message.kind != Kind::Photo;
+fn is_sticker(kind: Kind) -> bool {
+    matches!(kind, Kind::Sticker | Kind::LottieSticker)
+}
 
-    if was_label {
-        set_file(connection, row, message)?;
-    } else if is_sticker(kind) && is_sticker(message.kind) {
-        // only a label was stored once
-        if keys.is_some() {
-            connection.execute(
-                "UPDATE messages
-                 SET kind = ?2, media_width = ?3, media_height = ?4, text = ?5
-                 WHERE rowid = ?1 AND image IS NULL",
-                params![
-                    row,
-                    message.kind.to_number(),
-                    media.and_then(|media| media.width),
-                    media.and_then(|media| media.height),
-                    message.text,
-                ],
-            )?;
-        }
-    } else if kind != message.kind {
-        // they belong to a file of another kind
-        keys = None;
+// earlier versions only wrote what kind of file it was
+fn complete_file(connection: &Connection, row: i64, stored_kind: Kind, message: &NewMessage) -> Result<()> {
+    if was_label(stored_kind, message.kind) {
+        return set_file(connection, row, message);
     }
+
+    let Some(media) = &message.media else {
+        return Ok(());
+    };
+
+    if is_sticker(stored_kind) && is_sticker(message.kind) && media.proto.is_some() {
+        connection.execute(
+            "UPDATE messages
+             SET kind = ?2, media_width = ?3, media_height = ?4, text = ?5
+             WHERE rowid = ?1 AND image IS NULL",
+            params![row, message.kind.to_number(), media.width, media.height, message.text],
+        )?;
+    }
+
+    Ok(())
+}
+
+// "[video]" in place of the video. photos were always stored as photos
+fn was_label(stored_kind: Kind, kind: Kind) -> bool {
+    let is_label = matches!(stored_kind, Kind::Text | Kind::Unsupported);
+
+    is_label && kind.has_file() && kind != Kind::Photo
+}
+
+// what is stored already stays
+fn fill_gaps(connection: &Connection, row: i64, stored_kind: Kind, message: &NewMessage) -> Result<()> {
+    let is_same_file = stored_kind == message.kind
+        || was_label(stored_kind, message.kind)
+        || is_sticker(stored_kind) && is_sticker(message.kind);
+
+    // otherwise they belong to a file of another kind
+    let keys = message
+        .media
+        .as_ref()
+        .filter(|_| is_same_file)
+        .and_then(|media| media.proto.as_ref());
 
     let quote = message.quote.as_ref();
 
@@ -160,7 +179,8 @@ fn complete(connection: &Connection, chat: &str, sender: &str, message: &NewMess
          SET proto = COALESCE(proto, ?2), image = COALESCE(image, ?3),
              starred = MAX(starred, ?4), edited = MAX(edited, ?5),
              played = MAX(played, ?12),
-             expires_at = CASE WHEN ?11 THEN NULL ELSE COALESCE(expires_at, ?6) END, quote_id = COALESCE(quote_id, ?7),
+             expires_at = CASE WHEN ?11 THEN NULL ELSE COALESCE(expires_at, ?6) END,
+             quote_id = COALESCE(quote_id, ?7),
              quote_sender = COALESCE(quote_sender, ?8), quote_text = COALESCE(quote_text, ?9),
              status = CASE WHEN from_me = 1 THEN MAX(status, ?10) ELSE status END
          WHERE rowid = ?1",

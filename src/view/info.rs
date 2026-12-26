@@ -1,4 +1,4 @@
-use iced::widget::{Column, button, center_x, column, container, image, row, scrollable, text, text_input};
+use iced::widget::{Column, button, center_x, column, container, image, row, text, text_input};
 use iced::{Center, Element, Fill};
 
 use super::avatar::avatar;
@@ -50,12 +50,7 @@ pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
             .push(actions(app, info)),
     };
 
-    let content = scrollable(content)
-        .direction(style::scrollbar_of(6.0))
-        .height(Fill)
-        .style(style::hidden_scrollbar);
-
-    column![header, content].height(Fill).into()
+    column![header, page::scrolled(content)].height(Fill).into()
 }
 
 fn picture<'a>(app: &App, info: &Info) -> Element<'a, Message> {

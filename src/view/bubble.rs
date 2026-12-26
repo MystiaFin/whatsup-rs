@@ -145,12 +145,7 @@ fn framed<'a>(
     };
     let mut content = Column::new().max_width(widest);
 
-    // text is further from the edge than a photo
-    let (edge, inset) = if is_photo || is_file {
-        (Padding::new(PHOTO_PADDING), Padding::from([4, 5]))
-    } else {
-        (Padding::new(7.0).bottom(5).left(9), Padding::ZERO)
-    };
+    let (edge, inset) = room_around_text(is_photo || is_file);
 
     if is_photo {
         content = content.push(photo::view(message, photo_state));
@@ -189,28 +184,42 @@ fn framed<'a>(
         .padding(time_inset)
         .align_right(Fill)
         .align_bottom(Fill);
-    let content = container(content).padding(padding::bottom(room_below));
+    let content = container(content).padding(padding::bottom(room_below)).into();
+    let content = below_heading(chat, message, content, names_sender.then_some(inset));
 
-    let content: Element<'_, Message> = match &message.quote {
-        Some(shown_quote) => stretched(quote_button(chat, shown_quote), content).into(),
-        None => content.into(),
-    };
-
-    let content: Element<'_, Message> = if names_sender {
-        let name = container(sender_name(message)).padding(inset);
-
-        stretched(name, content).into()
-    } else {
-        content
-    };
-
-    let bubble = container(over(content, time));
-
-    let bubble = bubble
+    let bubble = container(over(content, time))
         .padding(edge)
         .style(style::bubble(message.from_me, has_tail));
 
     with_shadow(bubble)
+}
+
+// between the bubble and what is in it, and what the text needs in addition
+fn room_around_text(has_media: bool) -> (Padding, Padding) {
+    // text is further from the edge than a photo
+    if has_media {
+        (Padding::new(PHOTO_PADDING), Padding::from([4, 5]))
+    } else {
+        (Padding::new(7.0).bottom(5).left(9), Padding::ZERO)
+    }
+}
+
+// who wrote it, when there is room given for the name, and what it answers
+fn below_heading<'a>(
+    chat: &OpenChat,
+    message: &'a store::Message,
+    content: Element<'a, Message>,
+    name_room: Option<Padding>,
+) -> Element<'a, Message> {
+    let content = match &message.quote {
+        Some(shown_quote) => stretched(quote_button(chat, shown_quote), content).into(),
+        None => content,
+    };
+
+    match name_room {
+        Some(room) => stretched(container(sender_name(message)).padding(room), content).into(),
+        None => content,
+    }
 }
 
 fn sender_name(message: &store::Message) -> Element<'_, Message> {
