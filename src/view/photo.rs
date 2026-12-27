@@ -175,7 +175,7 @@ pub fn video_mark<'a>(label: String) -> Element<'a, Message> {
     let mut content = row![].spacing(4).align_y(Center);
 
     if label != "GIF" {
-        content = content.push(icon(Icon::Video, 16.0, style::photo_text));
+        content = content.push(icon(Icon::VideoFilled, 16.0, style::photo_text));
     }
 
     if !label.is_empty() {

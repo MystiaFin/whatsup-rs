@@ -16,7 +16,7 @@ impl App {
         }
 
         TypingPlace(match &self.layer {
-            Some(Layer::Dialog(Dialog::Forward(_) | Dialog::SendDocument(_))) => Some(FORWARD_SEARCH),
+            Some(Layer::Dialog(Dialog::Forward(_) | Dialog::SendDocument(_) | Dialog::NewCall(_))) => Some(FORWARD_SEARCH),
             Some(Layer::Menu { menu: Menu::React(_) | Menu::Emojis, .. }) => Some(EMOJI_SEARCH),
             Some(_) => None,
             None if self.viewer.is_some() => None,

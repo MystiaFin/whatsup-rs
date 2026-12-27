@@ -162,7 +162,7 @@ mod tests {
         let listed = people(&[&format!("{HIDDEN}@lid")]);
 
         for mentioned in [Some(&listed), None] {
-            assert_eq!(shown(&store, &text, mentioned), "(@+12025550143), hi @+12025550143!");
+            assert_eq!(shown(&store, &text, mentioned), "(@+1 202-555-0143), hi @+1 202-555-0143!");
         }
 
         store.set_push_name("12025550143@s.whatsapp.net", "eka").unwrap();
@@ -185,7 +185,7 @@ mod tests {
         let store = store();
         let text = "ask @12025550199";
 
-        assert_eq!(shown(&store, text, Some(&people(&["12025550199@s.whatsapp.net"]))), "ask @+12025550199");
+        assert_eq!(shown(&store, text, Some(&people(&["12025550199@s.whatsapp.net"]))), "ask @+1 202-555-0199");
         assert_eq!(shown(&store, text, None), text);
     }
 

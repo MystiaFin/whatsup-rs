@@ -79,6 +79,8 @@ pub fn entry(id: &str, action: ChatAction) -> Entry {
         ChatAction::Unmute => (Icon::Bell, "Unmute notifications"),
         ChatAction::MarkRead => (Icon::Read, "Mark as read"),
         ChatAction::MarkUnread => (Icon::Unread, "Mark as unread"),
+        ChatAction::AddFavorite => (Icon::Heart, "Add to Favorites"),
+        ChatAction::RemoveFavorite => (Icon::Heart, "Remove from Favorites"),
         ChatAction::ChooseTimer | ChatAction::SetTimer(_) => (Icon::Timer, "Disappearing messages"),
         ChatAction::Export => (Icon::Save, "Export chat"),
         ChatAction::Report => (Icon::Report, "Report"),

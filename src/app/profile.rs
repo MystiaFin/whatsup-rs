@@ -5,6 +5,7 @@ use iced::widget::operation;
 use iced::{Task, clipboard};
 
 use super::{App, Message, SidePage, file_window};
+use crate::phone::format_phone;
 use crate::store::OWN_NUMBER;
 use crate::whatsapp::{self, Update, Username};
 
@@ -60,6 +61,23 @@ pub enum ProfileMessage {
 }
 
 impl App {
+    // it stands beside my name in quotes
+    pub(super) fn load_own_username(&self) -> Task<Message> {
+        let Some(client) = self.online_client() else {
+            return Task::none();
+        };
+
+        Task::perform(whatsapp::load_username(client), |result| {
+            let username = result.unwrap_or_else(|error| {
+                log::warn!("failed to load my username: {error}");
+
+                None
+            });
+
+            Message::OwnUsername(username.map(|username| username.name))
+        })
+    }
+
     pub(super) fn update_profile(&mut self, message: ProfileMessage) -> Task<Message> {
         match message {
             ProfileMessage::Edit(field) => return self.start_profile_edit(field),
@@ -251,7 +269,7 @@ impl App {
         let number = self.store.setting(OWN_NUMBER).ok()??;
         let digits = number.split(['@', ':']).next()?.trim_start_matches('+');
 
-        Some(format!("+{digits}"))
+        Some(format_phone(digits))
     }
 }
 

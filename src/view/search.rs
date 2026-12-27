@@ -23,7 +23,7 @@ pub fn field<'a>(
     focus: Message,
     on_input: fn(String) -> Message,
 ) -> Element<'a, Message> {
-    let magnifier = button(icon(Icon::Search, 18.0, |colors| colors.secondary))
+    let magnifier = button(icon(Icon::Search, 21.0, |colors| colors.secondary))
         .padding(8)
         .style(style::round_button)
         .on_press(focus);
@@ -31,9 +31,9 @@ pub fn field<'a>(
     let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
-        .padding(padding::vertical(10).left(44).right(40))
+        .padding(padding::vertical(10).left(48).right(40))
         .line_height(text::LineHeight::Absolute(20.into()))
-        .size(15)
+        .size(14.5)
         .style(style::search_box);
 
     let clear = (!value.is_empty()).then(|| {

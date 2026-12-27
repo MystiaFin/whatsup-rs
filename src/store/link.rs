@@ -63,6 +63,8 @@ fn join_messages(connection: &Connection, lid: &str, phone: &str) -> Result<Vec<
         params![lid, phone],
     )?;
 
+    connection.execute("UPDATE calls SET chat = ?2 WHERE chat = ?1", params![lid, phone])?;
+
     connection.execute(
         "UPDATE OR REPLACE system_messages SET chat = ?2 WHERE chat = ?1",
         params![lid, phone],

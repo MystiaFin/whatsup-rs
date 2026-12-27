@@ -81,7 +81,7 @@ impl Store {
         connection
             .query_row(
                 "SELECT id, address, sender, from_me, sent_at FROM messages
-                 WHERE chat = ?1 AND status >= ?2
+                 WHERE chat = ?1 AND status >= ?2 AND kind <> 13
                  ORDER BY sent_at DESC, rowid DESC LIMIT 1",
                 rusqlite::params![chat, Status::Sent.to_number()],
                 |row| {

@@ -3,6 +3,7 @@ mod appearance;
 mod avatars;
 mod blocking;
 mod call;
+mod calls;
 mod chat;
 mod chat_menu;
 mod chat_selection;
@@ -30,9 +31,11 @@ mod message_menu;
 mod new_chat;
 mod new_group;
 mod notifications;
+mod numbers;
 mod outbox;
 mod place;
 mod profile;
+mod quotes;
 mod panel;
 mod photos;
 mod pictures;
@@ -49,6 +52,7 @@ mod stickers;
 mod toast;
 mod viewer;
 mod window_events;
+mod words;
 
 pub use activity::ActivityMessage;
 pub use appearance::AppearanceMessage;
@@ -59,7 +63,7 @@ pub use call::tests::show_waiting_call;
 pub use call::{Call, CallMessage, CallStage};
 pub use chat::{ChatMessage, OpenChat, ScrollPlace};
 pub use chat_menu::{
-    ChatAction, MUTE_TIMES, TIMERS, block_action, last_actions, row_actions,
+    ChatAction, MUTE_TIMES, TIMERS, block_action, favorite_action, last_actions, row_actions,
 };
 pub use chat_selection::ChatSelectionMessage;
 pub use contact_form::{ContactForm, ContactMessage, FIRST_NAME};
@@ -71,6 +75,9 @@ pub use emojis::{
 };
 pub use filter::Filter;
 pub use forward::{ForwardDialog, ForwardMessage, MOST_CHATS};
+pub use calls::{CallGroup, CALLS_SEARCH, CallsMessage, CallsPage, NewCallDialog, PersonFor};
+pub use numbers::NumberMessage;
+pub use words::{Block, BlockKind, Part, parse_words, plain_words};
 pub use start::StartMessage;
 pub use group::GroupAction;
 pub use history::OlderMessages;
@@ -82,7 +89,7 @@ pub use layers::{Anchor, Dialog, Layer, Menu, open_menu, open_menu_to};
 #[cfg(test)]
 pub use message_menu::tests::message as made_up_message;
 pub use lock::{LOCK_FIELD, LOCK_TIMES, Lock, LockForm, LockMessage, NEW_PASSWORD};
-pub use links::{site_of, split_links};
+pub use links::{Reach, site_of, split_links};
 pub use message_menu::{MessageAction, actions_for, can_be_answered};
 pub use new_chat::{NEW_CHAT_SEARCH, NUMBER_FIELD, NewChat, NewChatMessage, sections};
 pub use new_group::{GROUP_NAME, GROUP_SEARCH, GroupDetails, NewGroup, NewGroupMessage};
@@ -96,6 +103,7 @@ pub use pictures::prepare_now;
 pub use search::{CHAT_SEARCH, JUMP_TARGET, Search, SearchMessage};
 #[cfg(test)]
 pub use search::ScrollToMessage;
+pub use quotes::{QUOTE_PICTURE, QuoteMessage};
 pub use profile::{PROFILE_FIELD, Profile, ProfileField, ProfileMessage};
 pub use settings::{SETTINGS_SEARCH, Settings, SettingsMessage, SettingsPart, choose_theme};
 pub use shortcuts::{ALL_SHORTCUTS, Shortcut};
@@ -120,8 +128,9 @@ use std::time::Instant;
 
 use iced::advanced::widget::Id;
 use iced::keyboard::Modifiers;
+use iced::widget::image::Handle;
 use iced::widget::operation;
-use iced::{Size, Subscription, Task, stream, window};
+use iced::{Point, Size, Subscription, Task, stream, window};
 use tokio::sync::mpsc;
 use whatsapp_rust::Client;
 
@@ -156,6 +165,12 @@ pub struct App {
     pub connection: Connection,
     pub toast: Option<Toast>,
     pub call: Option<Call>,
+    // since the page with the calls was open
+    pub missed_calls: u32,
+    // someone closed the line about it
+    pub hides_notification_hint: bool,
+    // where a phone number in a bubble was clicked
+    pressed_at: Point,
     call_count: u64,
     pub layer: Option<Layer>,
     // what it shows while the layer with it is open
@@ -195,11 +210,15 @@ pub struct App {
     pub stickers: HashMap<String, Sticker>,
     // by message id, only for the open chat
     pub photos: HashMap<String, Photo>,
+    // by the id of the message that is answered, none when there is no picture of it
+    pub quote_pictures: HashMap<String, Option<Handle>>,
     // by chat or contact id
     pub avatars: HashMap<String, Avatar>,
     // asked for while offline
     waiting_avatars: HashSet<String>,
     pub own_id: Option<String>,
+    // without the @
+    pub own_username: Option<String>,
     // by contact id, none until whatsapp told
     blocked: Option<HashSet<String>>,
     activities: Activities,
@@ -257,6 +276,7 @@ pub enum Message {
     NewChat(NewChatMessage),
     Settings(SettingsMessage),
     Profile(ProfileMessage),
+    OwnUsername(Option<String>),
     Lock(LockMessage),
     NewGroup(NewGroupMessage),
     Contact(ContactMessage),
@@ -266,6 +286,8 @@ pub enum Message {
     MarkAllRead,
     // the chat with someone from a group
     OpenPerson(String),
+    // the id of someone whose number goes to other chats
+    ShareContact(String),
     AskLogOut,
     Info(InfoMessage),
     Blocking(BlockingMessage),
@@ -276,6 +298,7 @@ pub enum Message {
     Delete(DeletionMessage),
     Forward(ForwardMessage),
     Start(StartMessage),
+    Calls(CallsMessage),
     Draft(DraftMessage),
     Emoji(EmojiMessage),
     Pictures(PicturesMessage),
@@ -286,6 +309,7 @@ pub enum Message {
     Sound(SoundMessage),
     Recording(RecordingMessage),
     Photo(String, PhotoMessage),
+    Quote(QuoteMessage),
     Viewer(ViewerMessage),
     // the id of a chat or contact
     Avatar(String, AvatarMessage),
@@ -299,6 +323,10 @@ pub enum Message {
     OpenMenu(Menu, Anchor),
     CloseLayer,
     OpenLink(String),
+    OpenMail(String),
+    Number(NumberMessage),
+    // the id of a message that is too long to be shown at once
+    ReadMore(String),
     HidePanel,
     Escape,
     Focus(&'static str),
@@ -337,6 +365,9 @@ impl App {
             connection: Connection::Connecting,
             toast: None,
             call: None,
+            missed_calls: 0,
+            hides_notification_hint: false,
+            pressed_at: Point::ORIGIN,
             call_count: 0,
             layer: None,
             emoji_picker: EmojiPicker::default(),
@@ -360,9 +391,11 @@ impl App {
             sound_speed: 1.0,
             stickers: HashMap::new(),
             photos: HashMap::new(),
+            quote_pictures: HashMap::new(),
             avatars: HashMap::new(),
             waiting_avatars: HashSet::new(),
             own_id: None,
+            own_username: None,
             blocked: None,
             activities: Activities::default(),
             outbox: Outbox::default(),
@@ -457,7 +490,7 @@ impl App {
 
             Message::Search(message) => return self.update_search(message),
             Message::Filter(filter) => self.choose_filter(filter),
-            Message::ShowAllChats => self.show_all_chats(),
+            Message::ShowAllChats => return self.show_all_chats(),
             Message::Chat(message) => return self.update_chat(message),
             Message::Call(message) => return self.update_call(message),
             Message::HistoryUnanswered(id) => self.give_up_history_request(&id),
@@ -468,10 +501,12 @@ impl App {
 
             Message::ActOnChat(id, action) => return self.act_on_chat(id, action),
             Message::ActOnGroup(action) => return self.act_on_group(action),
+            Message::ShareContact(id) => self.share_contact(&id),
             Message::OpenPerson(id) => return self.open_person(id),
             Message::Activity(message) => self.update_activities(message),
             Message::NewChat(message) => return self.update_new_chat(message),
             Message::Settings(message) => return self.update_settings(message),
+            Message::OwnUsername(name) => self.own_username = name,
             Message::Profile(message) => return self.update_profile(message),
             Message::Lock(message) => return self.update_lock(message),
             Message::NewGroup(message) => return self.update_new_group(message),
@@ -490,6 +525,7 @@ impl App {
             Message::Delete(message) => return self.update_deletion(message),
             Message::Forward(message) => return self.update_forward(message),
             Message::Start(message) => return self.update_start(message),
+            Message::Calls(message) => return self.update_calls(message),
             Message::Draft(message) => return self.update_draft(message),
             Message::Emoji(message) => return self.update_emojis(message),
             Message::Pictures(message) => return self.update_pictures(message),
@@ -498,6 +534,7 @@ impl App {
             Message::Sticker(id, message) => return self.update_sticker(id, message),
             Message::Recording(message) => return self.update_recording(message),
             Message::Sound(message) => return self.update_sound(message),
+            Message::Quote(message) => return self.update_quote(message),
             Message::Photo(id, message) => return self.update_photo(id, message),
             Message::Viewer(message) => return self.update_viewer(message),
             Message::Avatar(id, message) => return self.update_avatar(id, message),
@@ -507,6 +544,13 @@ impl App {
             Message::Hover(bubble) => self.hover(bubble),
             Message::OpenMenu(menu, at) => self.open_menu(menu, at),
             Message::CloseLayer => self.layer = None,
+            Message::OpenMail(address) => return links::open_mail(&address),
+            Message::Number(message) => return self.update_number(message),
+            Message::ReadMore(id) => {
+                if let Some(chat) = &mut self.open_chat {
+                    *chat.unfolded.entry(id).or_default() += 1;
+                }
+            }
             Message::OpenLink(address) => return links::open_link(address),
             Message::HidePanel => self.panel = None,
             Message::Escape => return self.step_back(),
@@ -541,6 +585,7 @@ impl App {
         self.chats = self.store.chats()?;
         self.close_read_notifications();
 
+        self.reload_calls()?;
         self.reload_side_page()?;
         self.reload_panel()?;
         self.reload_viewer()?;

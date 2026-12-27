@@ -41,6 +41,8 @@ pub enum ChatAction {
     Unmute,
     MarkRead,
     MarkUnread,
+    AddFavorite,
+    RemoveFavorite,
     ChooseTimer,
     // seconds, 0 for ever
     SetTimer(u32),
@@ -87,6 +89,7 @@ pub fn row_actions(chat: &Chat, is_blocked: Option<bool>, now: i64) -> Vec<ChatA
     } else {
         ChatAction::MarkUnread
     });
+    actions.push(favorite_action(chat));
     actions.extend(last_actions(chat, is_blocked));
 
     actions
@@ -113,6 +116,14 @@ pub fn mute_action(chat: &Chat, now: i64) -> ChatAction {
         ChatAction::Unmute
     } else {
         ChatAction::ChooseMuteTime
+    }
+}
+
+pub fn favorite_action(chat: &Chat) -> ChatAction {
+    if chat.is_favorite {
+        ChatAction::RemoveFavorite
+    } else {
+        ChatAction::AddFavorite
     }
 }
 
@@ -146,7 +157,7 @@ impl App {
             actions.push(ChatAction::ChooseTimer);
         }
 
-        actions.extend([ChatAction::Export, ChatAction::Close]);
+        actions.extend([favorite_action(chat), ChatAction::Export, ChatAction::Close]);
 
         if self.newest_from_others().is_some() {
             actions.push(ChatAction::Report);
@@ -260,6 +271,16 @@ impl App {
                 id,
                 ChatChange::mark_unread,
                 "Could not mark the chat as unread",
+            ),
+            ChatAction::AddFavorite => self.change_chat(
+                id,
+                |change| change.set_favorite(true),
+                "Could not add to Favorites",
+            ),
+            ChatAction::RemoveFavorite => self.change_chat(
+                id,
+                |change| change.set_favorite(false),
+                "Could not remove from Favorites",
             ),
             ChatAction::ChooseTimer => {
                 self.choose_timer(id);

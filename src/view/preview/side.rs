@@ -1,4 +1,6 @@
 use super::*;
+use crate::app::{CallsMessage, NumberMessage, PersonFor, SettingsMessage};
+use crate::store::{CallOutcome, NewCall};
 
 // what opens in the place of the list or changes its rows
 pub fn steps() -> Vec<Message> {
@@ -21,6 +23,9 @@ pub fn steps() -> Vec<Message> {
         Message::NewGroup(NewGroupMessage::Open),
         Message::NewGroup(NewGroupMessage::Toggle(made_up_contact())),
         Message::NewGroup(NewGroupMessage::ShowDetails),
+        Message::Calls(CallsMessage::Open),
+        Message::Calls(CallsMessage::Choose(PersonFor::Call)),
+        Message::CloseLayer,
         Message::ShowAllChats,
     ]
 }
@@ -32,6 +37,73 @@ impl Preview {
         self.save_hint(name);
         self.save_list_head(name);
         self.save_new_chat(name);
+        self.save_calls(name);
+        self.save_words(name);
+    }
+
+    fn save_words(&mut self, name: &str) {
+        self.open("5@s.whatsapp.net");
+        self.save(&format!("{name}-words"), Size::new(1200.0, 1500.0));
+
+        let messages = [
+            Message::ReadMore("w7".into()),
+            Message::Number(NumberMessage::PressedAt(Point::new(760.0, 300.0))),
+            Message::Number(NumberMessage::Open("+12025550143".into())),
+        ];
+        messages.into_iter().for_each(|message| self.send(message));
+        self.save(&format!("{name}-words-menu"), WIDE);
+        self.send(Message::CloseLayer);
+    }
+
+    fn save_calls(&mut self, name: &str) {
+        const FRIEND: &str = "10@s.whatsapp.net";
+        let now = chrono::Utc::now().timestamp();
+
+        for (number, chat, from_me, outcome, seconds) in [
+            (0, "1@s.whatsapp.net", true, CallOutcome::Answered, Some(200)),
+            (1, FRIEND, false, CallOutcome::Missed, None),
+            (2, FRIEND, false, CallOutcome::Missed, None),
+            (3, FRIEND, true, CallOutcome::Missed, None),
+            (4, FRIEND, false, CallOutcome::Declined, None),
+            (5, FRIEND, false, CallOutcome::Answered, Some(3700)),
+        ] {
+            let call = NewCall {
+                id: format!("call-{number}"),
+                chat: Some(chat.into()),
+                from_me: Some(from_me),
+                is_video: number == 5,
+                started_at: now - number * 60,
+                seconds,
+                outcome,
+                is_elsewhere: number == 5,
+            };
+
+            self.store.add_live_call(&call).unwrap();
+        }
+
+        self.store.set_favorites(&[String::from("1@s.whatsapp.net")]).unwrap();
+        self.open(FRIEND);
+        self.send(Message::ShowAllChats);
+        self.save(&format!("{name}-calls-chat"), WIDE);
+        self.send(Message::Calls(CallsMessage::Open));
+        self.save(&format!("{name}-calls-page"), WIDE);
+        self.send(Message::Settings(SettingsMessage::Notify(false)));
+        self.send(Message::Calls(CallsMessage::OpenCall("call-1".into())));
+        // as wide as the picture of the web page it is compared with
+        self.save(&format!("{name}-calls-info"), Size::new(1268.0, 800.0));
+        self.send(Message::Settings(SettingsMessage::Notify(true)));
+        self.send(Message::OpenMenu(Menu::Calls, Point::new(430.0, 50.0).into()));
+        self.save(&format!("{name}-calls-menu"), WIDE);
+        self.send(Message::Calls(CallsMessage::Select));
+        self.send(Message::Calls(CallsMessage::Toggle("call-1".into())));
+        self.save(&format!("{name}-calls-select"), WIDE);
+        self.send(Message::Calls(CallsMessage::AskClear));
+        self.save(&format!("{name}-calls-clear"), WIDE);
+        self.send(Message::CloseLayer);
+        self.send(Message::Calls(CallsMessage::Choose(PersonFor::Call)));
+        self.save(&format!("{name}-calls-new"), WIDE);
+        self.send(Message::CloseLayer);
+        self.send(Message::ShowAllChats);
     }
 
     fn save_list_head(&mut self, name: &str) {

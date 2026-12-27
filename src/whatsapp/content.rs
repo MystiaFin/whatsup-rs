@@ -6,11 +6,12 @@ mod stored;
 
 pub use card::{has_large_picture, read_card, read_stored_card};
 pub use preview::{notice, preview, quote_text};
-pub use stored::{find_mentions, mentions_any, read_mentioned, read_stored_file, read_timer, to_store};
+pub use stored::{find_mentions, mentions_any, quoted_thumbnail, read_forwarded, read_mentioned, read_quoted, read_stored_file, read_timer, to_store};
 
 use whatsapp_rust::prelude::{MessageExt, MessageField, ProtoMessage, wa};
 
-use crate::store::{Kind, Media};
+use super::call_log::read_length;
+use crate::store::{CallOutcome, FileFacts, Kind, Media};
 
 use self::card::find_card;
 use self::describe::describe;
@@ -142,6 +143,10 @@ pub fn read(message: &wa::Message) -> Content {
         return Content::Show(file);
     }
 
+    if let Some(call) = base.call_log_messsage.as_option() {
+        return Content::Show(read_call_line(call));
+    }
+
     if let Some(text) = describe(base) {
         return show_text(&text);
     }
@@ -151,6 +156,35 @@ pub fn read(message: &wa::Message) -> Content {
     }
 
     show_kind(Kind::Unsupported)
+}
+
+fn read_call_line(call: &wa::message::CallLogMessage) -> Shown {
+    use wa::message::call_log_message::CallOutcome as Outcome;
+
+    let outcome = match call.call_outcome {
+        Some(Outcome::CONNECTED | Outcome::ACCEPTED_ELSEWHERE | Outcome::ONGOING) => CallOutcome::Answered,
+        Some(Outcome::REJECTED) => CallOutcome::Declined,
+        _ => CallOutcome::Missed,
+    };
+    let facts = FileFacts {
+        seconds: read_length(call.duration_secs),
+        ..FileFacts::default()
+    };
+
+    Shown {
+        text: String::from(outcome.describe(call.is_video == Some(true))),
+        kind: Kind::Call,
+        media: Some(Media { facts, ..Media::default() }),
+    }
+}
+
+// the words and the length, none for any other message
+pub fn read_stored_call(proto: &[u8]) -> Option<(String, Option<u32>)> {
+    let message = wa::Message::decode_from_slice(proto).ok()?;
+    let call = message.get_base_message().call_log_messsage.as_option()?;
+    let Shown { text, media, .. } = read_call_line(call);
+
+    Some((text, media.and_then(|media| media.facts.seconds)))
 }
 
 fn show_text(text: &str) -> Content {

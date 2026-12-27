@@ -8,7 +8,7 @@ use super::super::over::over;
 use super::super::style::{self, Pick};
 use super::super::time;
 use crate::app::{Menu, Message, open_menu};
-use crate::store::{self, Status};
+use crate::store::{self, Kind, Status};
 
 const MARK_SIZE: f32 = 12.0;
 
@@ -30,7 +30,8 @@ pub fn footer(message: &store::Message, pick: Pick) -> Element<'_, Message> {
 
     line = line.push(label);
 
-    if message.from_me {
+    // nobody reads a call
+    if message.from_me && message.kind != Kind::Call {
         line = line.push(mark(message, pick));
     }
 

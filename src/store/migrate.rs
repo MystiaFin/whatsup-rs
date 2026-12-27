@@ -1,9 +1,12 @@
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 use whatsapp_rust::prelude::{ProtoMessage, wa};
+use whatsapp_rust::prelude::wa::call_log_record::CallResult;
 
+use super::calls::{CallOutcome, write_call};
+use super::contacts::resolve_id;
 use super::messages::add::set_file;
 use super::removal::forget_view_once;
-use crate::whatsapp::{read_stored_card, read_stored_file, read_wave};
+use crate::whatsapp::{read_forwarded, read_stored_call, read_stored_card, read_stored_file, read_wave, read_with};
 
 // Only adds things, so an older build can still open the file.
 const VERSION_1: &str = "
@@ -174,7 +177,39 @@ CREATE TABLE group_members (
 CREATE INDEX groups_of_a_person ON group_members (person);
 ";
 
-const NEWEST: i64 = 9;
+// who it was with and how it went, the record alone cannot be searched
+const VERSION_10: &str = "
+ALTER TABLE calls ADD COLUMN chat TEXT;
+-- null when nobody can tell
+ALTER TABLE calls ADD COLUMN from_me INTEGER;
+ALTER TABLE calls ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0;
+-- 0 answered, 1 missed, 2 declined
+ALTER TABLE calls ADD COLUMN outcome INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE calls ADD COLUMN seconds INTEGER;
+ALTER TABLE calls ADD COLUMN is_seen INTEGER NOT NULL DEFAULT 1;
+
+CREATE INDEX calls_by_time ON calls (started_at);
+";
+
+const VERSION_11: &str = "
+-- how far a message went from chat to chat
+ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0;
+
+-- another device of mine took it
+ALTER TABLE calls ADD COLUMN is_elsewhere INTEGER NOT NULL DEFAULT 0;
+-- deleted here. the row stays, or the phone would bring the call back
+ALTER TABLE calls ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0;
+";
+
+const VERSION_12: &str = "
+-- the ids as the phone wrote them, the list goes back in one piece
+CREATE TABLE favorites (
+    id    TEXT NOT NULL PRIMARY KEY,
+    place INTEGER NOT NULL
+);
+";
+
+const NEWEST: i64 = 12;
 
 // Brings a file from an earlier build up to date, all of it or nothing.
 pub fn run(connection: &mut Connection) -> Result<()> {
@@ -228,7 +263,30 @@ pub fn run(connection: &mut Connection) -> Result<()> {
         add_waves(&transaction)?;
     }
 
-    add_cards(&transaction)?;
+    if version < 9 {
+        add_cards(&transaction)?;
+    }
+
+    if version < 10 {
+        transaction.execute_batch(VERSION_10)?;
+    }
+
+    if version < 11 {
+        transaction.execute_batch(VERSION_11)?;
+    }
+
+    transaction.execute_batch(VERSION_12)?;
+
+    // writes the columns of both versions
+    if version < 10 {
+        read_old_calls(&transaction)?;
+        change_call_labels(&transaction)?;
+    }
+
+    if version < 11 {
+        find_forwarded(&transaction)?;
+        find_answered_elsewhere(&transaction)?;
+    }
 
     transaction.pragma_update(None, "user_version", NEWEST)?;
 
@@ -280,6 +338,104 @@ fn replace_labels(connection: &Connection) -> Result<()> {
 
     for (row, file) in found {
         set_file(connection, row, &file)?;
+    }
+
+    Ok(())
+}
+
+fn find_forwarded(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare("SELECT rowid, proto FROM messages WHERE proto IS NOT NULL")?;
+    let mut rows = statement.query([])?;
+    let mut found: Vec<(i64, u32)> = Vec::new();
+
+    while let Some(row) = rows.next()? {
+        let proto: Vec<u8> = row.get(1)?;
+        let score = read_forwarded(&proto);
+
+        if score > 0 {
+            found.push((row.get(0)?, score));
+        }
+    }
+
+    for (row, score) in found {
+        connection.execute("UPDATE messages SET forwarded = ?2 WHERE rowid = ?1", params![row, score])?;
+    }
+
+    Ok(())
+}
+
+fn find_answered_elsewhere(connection: &Connection) -> Result<()> {
+    let calls: Vec<(String, Vec<u8>)> = connection
+        .prepare("SELECT id, proto FROM calls")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_>>()?;
+
+    for (id, proto) in calls {
+        let result = wa::CallLogRecord::decode_from_slice(&proto).ok().and_then(|record| record.call_result);
+
+        if result == Some(CallResult::ACCEPTEDELSEWHERE) {
+            connection.execute("UPDATE calls SET is_elsewhere = 1 WHERE id = ?1", [id])?;
+        }
+    }
+
+    Ok(())
+}
+
+// earlier versions kept the records and never read them
+fn read_old_calls(connection: &Connection) -> Result<()> {
+    let own: Option<String> = connection
+        .query_row("SELECT value FROM settings WHERE name = 'own_number'", [], |row| row.get(0))
+        .optional()?;
+    let own = own.map(|number| format!("{number}@s.whatsapp.net"));
+
+    let protos: Vec<Vec<u8>> = connection
+        .prepare("SELECT proto FROM calls")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_>>()?;
+
+    for proto in protos {
+        let Ok(record) = wa::CallLogRecord::decode_from_slice(&proto) else {
+            continue;
+        };
+        let resolve = |id: &str| resolve_id(connection, id).unwrap_or_else(|_| id.into());
+
+        if let Some(call) = read_with(&record, None, own.as_deref(), &resolve) {
+            write_call(connection, &call, &proto, false)?;
+        }
+    }
+
+    Ok(())
+}
+
+// a call was a text like "[missed voice call]"
+fn change_call_labels(connection: &Connection) -> Result<()> {
+    let mut statement = connection.prepare(
+        "SELECT rowid, text, proto FROM messages
+         WHERE kind = 0
+           AND text IN ('[voice call]', '[video call]', '[missed voice call]', '[missed video call]')",
+    )?;
+    let labels: Vec<(i64, String, Option<Vec<u8>>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_>>()?;
+
+    for (row, label, proto) in labels {
+        let is_missed = label.starts_with("[missed");
+        let outcome = if is_missed { CallOutcome::Missed } else { CallOutcome::Answered };
+        let words = String::from(outcome.describe(label.contains("video")));
+
+        // anybody can write this text, the whole message shows whether it was a call
+        let (words, seconds) = match proto {
+            None => (words, None),
+            Some(proto) => match read_stored_call(&proto) {
+                Some(call) => call,
+                None => continue,
+            },
+        };
+
+        connection.execute(
+            "UPDATE messages SET kind = 13, text = ?2, seconds = ?3 WHERE rowid = ?1",
+            rusqlite::params![row, words, seconds],
+        )?;
     }
 
     Ok(())
@@ -593,6 +749,119 @@ mod tests {
             .unwrap();
 
         assert_eq!(crate::whatsapp::read_card(&card).unwrap().title, "Example");
+    }
+
+    #[test]
+    fn version_9_learns_about_its_calls() {
+        use wa::message::call_log_message::CallOutcome as Outcome;
+
+        let mut connection = old_database();
+        let versions = [
+            VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8,
+        ];
+
+        for version in versions {
+            connection.execute_batch(version).unwrap();
+        }
+
+        let mut record = wa::CallLogRecord::default();
+        record.call_id = Some("call".into());
+        record.call_creator_jid = Some("1@s.whatsapp.net".into());
+        record.call_result = Some(wa::call_log_record::CallResult::CONNECTED);
+
+        let mut call = wa::message::CallLogMessage::default();
+        call.call_outcome = Some(Outcome::CONNECTED);
+        call.duration_secs = Some(70);
+
+        let mut message = wa::Message::default();
+        message.call_log_messsage = whatsapp_rust::prelude::MessageField::some(call);
+
+        connection.pragma_update(None, "user_version", 9).unwrap();
+        connection
+            .execute("INSERT INTO settings (name, value) VALUES ('own_number', '9')", [])
+            .unwrap();
+        connection
+            .execute("INSERT INTO calls (id, started_at, proto) VALUES ('call', 7, ?1)", [record.encode_to_vec()])
+            .unwrap();
+        connection
+            .execute("DELETE FROM messages", [])
+            .unwrap();
+
+        let words = <wa::Message as whatsapp_rust::prelude::MessageBuilderExt>::text("[voice call]").encode_to_vec();
+
+        for (id, text, proto) in [
+            ("A", "[voice call]", Some(message.encode_to_vec())),
+            ("B", "[missed video call]", None),
+            ("C", "[voice call]", Some(words)),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO messages (chat, id, address, sender, from_me, text, sent_at, status, kind, proto)
+                     VALUES ('1', ?1, '1', '1', 0, ?2, 1, 2, 0, ?3)",
+                    rusqlite::params![id, text, proto],
+                )
+                .unwrap();
+        }
+
+        run(&mut connection).unwrap();
+
+        let call: (String, bool, i64) = connection
+            .query_row("SELECT chat, from_me, outcome FROM calls", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(call, ("1@s.whatsapp.net".into(), false, 0));
+
+        let lines: Vec<(i64, String, Option<u32>)> = connection
+            .prepare("SELECT kind, text, seconds FROM messages ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap();
+        assert_eq!(lines[0], (13, "Voice call".into(), Some(70)));
+        assert_eq!(lines[1], (13, "Missed video call".into(), None));
+        assert_eq!(lines[2], (0, "[voice call]".into(), None));
+    }
+
+    #[test]
+    fn version_10_learns_what_was_forwarded() {
+        let mut connection = old_database();
+        let versions = [
+            VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8, VERSION_10,
+        ];
+
+        for version in versions {
+            connection.execute_batch(version).unwrap();
+        }
+
+        let words = <wa::Message as whatsapp_rust::prelude::MessageBuilderExt>::text("halo");
+        let copy = whatsapp_rust::prelude::MessageExt::prepare_for_forward(&words);
+
+        let mut record = wa::CallLogRecord::default();
+        record.call_result = Some(CallResult::ACCEPTEDELSEWHERE);
+        connection
+            .execute("INSERT INTO calls (id, started_at, proto) VALUES ('C', 1, ?1)", [record.encode_to_vec()])
+            .unwrap();
+
+        connection.pragma_update(None, "user_version", 10).unwrap();
+
+        for (id, message) in [("A", &copy), ("B", &words)] {
+            connection
+                .execute("UPDATE messages SET proto = ?2 WHERE id = ?1", rusqlite::params![id, message.encode_to_vec()])
+                .unwrap();
+        }
+
+        run(&mut connection).unwrap();
+
+        let score = |id: &str| -> u32 {
+            connection.query_row("SELECT forwarded FROM messages WHERE id = ?1", [id], |row| row.get(0)).unwrap()
+        };
+        assert_eq!((score("A"), score("B")), (1, 0));
+
+        let is_elsewhere: bool =
+            connection.query_row("SELECT is_elsewhere FROM calls WHERE id = 'C'", [], |row| row.get(0)).unwrap();
+        assert!(is_elsewhere);
     }
 
     #[test]

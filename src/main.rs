@@ -8,6 +8,7 @@ mod memory;
 mod notification;
 mod password;
 mod paths;
+mod phone;
 mod picture;
 mod store;
 mod view;

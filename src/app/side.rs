@@ -1,4 +1,4 @@
-use super::{App, ContactForm, NewChat, NewGroup, Settings};
+use super::{CallsPage, App, ContactForm, NewChat, NewGroup, Settings};
 
 // stands in the place of the list of chats
 pub enum SidePage {
@@ -6,6 +6,7 @@ pub enum SidePage {
     Contact(ContactForm),
     NewGroup(NewGroup),
     Settings(Settings),
+    Calls(CallsPage),
 }
 
 impl App {
@@ -13,6 +14,7 @@ impl App {
     pub(super) fn leave_side_page(&mut self) -> bool {
         match self.side.take() {
             None => false,
+            Some(SidePage::Calls(_)) => true,
             Some(SidePage::NewChat(mut page)) => {
                 if page.number.take().is_some() {
                     self.side = Some(SidePage::NewChat(page));
@@ -53,7 +55,7 @@ impl App {
         match &mut self.side {
             Some(SidePage::NewChat(page)) => page.contacts = self.store.contacts()?,
             Some(SidePage::NewGroup(page)) => page.contacts = self.store.contacts()?,
-            Some(SidePage::Contact(_) | SidePage::Settings(_)) | None => {}
+            Some(SidePage::Contact(_) | SidePage::Settings(_) | SidePage::Calls(_)) | None => {}
         }
 
         Ok(())

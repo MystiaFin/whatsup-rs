@@ -54,6 +54,10 @@ impl LiveCall {
         }
     }
 
+    pub fn id(&self) -> String {
+        String::from(self.handle.call_id())
+    }
+
     pub async fn hang_up(self) {
         self.handle.terminate().await;
     }

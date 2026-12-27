@@ -50,9 +50,9 @@ impl App {
         match message {
             SearchMessage::All(text) => return self.search_all(text),
             SearchMessage::ShowAll => {
-                self.show_all_chats();
+                let show = self.show_all_chats();
 
-                return operation::focus(SEARCH);
+                return show.chain(operation::focus(SEARCH));
             }
             SearchMessage::ShowInChat => return self.show_chat_search(),
             SearchMessage::InChat(text) => return self.search_chat(text),

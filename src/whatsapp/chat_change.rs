@@ -1,7 +1,10 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use whatsapp_rust::prelude::{Client, Jid};
+use tokio::sync::Mutex;
+use whatsapp_rust::prelude::wa::sync_action_value::favorites_action::Favorite;
+use whatsapp_rust::prelude::{Client, Jid, MessageField, wa};
+use whatsapp_rust::wacore::appstate::schemas::FAVORITES;
 use whatsapp_rust::wacore_binary::JidExt;
 use whatsapp_rust::{ClearChatOptions, StarredMessages, SyncActionMessageRange, message_range};
 
@@ -61,6 +64,38 @@ impl ChatChange {
         };
 
         self.store.set_pinned(&self.chat, pinned_at)?;
+
+        Ok(())
+    }
+
+    // whatsapp only takes the whole list
+    pub async fn set_favorite(self, is_favorite: bool) -> Result<(), Problem> {
+        // two changes at once would each forget the other
+        static CHANGE: Mutex<()> = Mutex::const_new(());
+        let _changing = CHANGE.lock().await;
+
+        if !self.store.knows_favorites()? {
+            return Err("your favorites are still loading, try again in a moment".into());
+        }
+
+        let address = self.address()?.to_string();
+        let ids = self.store.favorites_with(&self.chat, &address, is_favorite)?;
+        let favorites = ids.iter().map(|id| {
+            let mut favorite = Favorite::default();
+            favorite.id = Some(id.clone());
+
+            favorite
+        });
+
+        let mut action = wa::sync_action_value::FavoritesAction::default();
+        action.favorites = favorites.collect();
+
+        let mut value = wa::SyncActionValue::default();
+        value.favorites_action = MessageField::some(action);
+        value.timestamp = Some(chrono::Utc::now().timestamp_millis());
+
+        self.client.send_app_state_action(&FAVORITES, &[], &value).await?;
+        self.store.set_favorites(&ids)?;
 
         Ok(())
     }

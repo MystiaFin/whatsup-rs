@@ -175,7 +175,10 @@ fn describes_a_missed_call() {
 
     let message = build(|message| message.call_log_messsage = MessageField::some(call));
 
-    assert_eq!(read(&message), show_text("[missed voice call]"));
+    let Content::Show(shown) = read(&message) else {
+        panic!("it is shown");
+    };
+    assert_eq!((shown.text.as_str(), shown.kind), ("Missed voice call", Kind::Call));
 }
 
 #[test]

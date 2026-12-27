@@ -4,6 +4,7 @@ use iced::{Subscription, Task};
 
 use super::{App, Message};
 use crate::media::call_sound::{self, Held};
+use crate::store::{CallOutcome, NewCall};
 use crate::whatsapp::{self, CallOffer, CallProgress, LiveCall};
 
 const LOOK_EVERY: Duration = Duration::from_millis(250);
@@ -14,6 +15,9 @@ const LONGEST_RING: Duration = Duration::from_secs(60);
 pub struct Call {
     // tells it from earlier ones, whose answers can still arrive
     number: u64,
+    from_me: bool,
+    // unix seconds
+    started_at: i64,
     pub chat: String,
     pub name: String,
     pub stage: CallStage,
@@ -100,6 +104,37 @@ impl App {
         }
     }
 
+    // how it went, for the chat and the page with the calls
+    fn write_down(&mut self, call: &Call, id: String) {
+        let (outcome, seconds) = match &call.stage {
+            CallStage::Talking(since) => {
+                let seconds = u32::try_from(since.elapsed().as_secs()).unwrap_or(u32::MAX);
+
+                (CallOutcome::Answered, Some(seconds))
+            }
+            CallStage::Offered(_) => (CallOutcome::Declined, None),
+            // i answered, but no sound ever came
+            CallStage::Waiting(_) if !call.from_me => (CallOutcome::Answered, None),
+            CallStage::Waiting(_) => (CallOutcome::Missed, None),
+        };
+        let written = self.store.add_live_call(&NewCall {
+            id,
+            chat: Some(call.chat.clone()),
+            from_me: Some(call.from_me),
+            is_video: false,
+            started_at: call.started_at,
+            seconds,
+            outcome,
+            is_elsewhere: false,
+        });
+
+        if let Err(error) = written {
+            log::warn!("failed to write down a call: {error}");
+        }
+
+        self.reload();
+    }
+
     fn start_call(&mut self, chat: String) -> Task<Message> {
         if self.call.is_some() || !self.can_call(&chat) {
             return Task::none();
@@ -117,6 +152,7 @@ impl App {
             return Task::none();
         };
 
+        self.layer = None;
         self.pause_sound();
         let number = self.show_call(chat.clone(), CallStage::Waiting(CallProgress::Calling));
 
@@ -155,8 +191,14 @@ impl App {
             return Task::none();
         };
 
-        if let Some(live) = call.live {
+        if let Some(live) = call.live.clone() {
+            self.write_down(&call, live.id());
+
             return Task::future(live.hang_up()).discard();
+        }
+
+        if let CallStage::Offered(offer) = &call.stage {
+            self.write_down(&call, offer.id.clone());
         }
 
         match (call.stage, self.online_client()) {
@@ -230,7 +272,12 @@ impl App {
 
         match live.progress() {
             CallProgress::Over => {
-                self.call = None;
+                let id = live.id();
+
+                if let Some(call) = self.call.take() {
+                    self.write_down(&call, id);
+                }
+
                 self.show_toast("Call ended");
             }
             CallProgress::Talking if !is_talking => {
@@ -251,6 +298,8 @@ impl App {
 
         self.call = Some(Call {
             number: self.call_count,
+            from_me: matches!(stage, CallStage::Waiting(_)),
+            started_at: chrono::Utc::now().timestamp(),
             name: self.store.display_name(&chat).unwrap_or_else(|_| chat.clone()),
             chat,
             stage,
@@ -321,5 +370,20 @@ pub mod tests {
         call.began_at -= LONGEST_RING;
         send(&mut app, CallMessage::Step);
         assert!(app.call.is_none());
+    }
+
+    #[test]
+    fn a_call_is_written_down_with_its_length() {
+        let mut app = app_with_open_chat();
+        show_waiting_call(&mut app, FRIEND);
+
+        let mut call = app.call.take().expect("it rings");
+        app.write_down(&call, "A".into());
+        call.stage = CallStage::Talking(Instant::now() - Duration::from_secs(70));
+        app.write_down(&call, "A".into());
+
+        let line = app.message("A").expect("it is in the chat");
+        assert_eq!((line.from_me, line.facts.seconds), (true, Some(70)));
+        assert_eq!(app.store.calls().unwrap().len(), 1);
     }
 }

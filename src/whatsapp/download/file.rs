@@ -66,7 +66,7 @@ impl MediaFile {
                 .map(|document| MediaFile::Document(Box::new(document))),
             Kind::Text => ExtendedTextMessage::decode_from_slice(proto)
                 .map(|link| MediaFile::Link(Box::new(LinkPicture(link)))),
-            Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => {
+            Kind::Unsupported | Kind::ViewOnce | Kind::Waiting | Kind::Call => {
                 return Err(String::from("there is nothing to download"));
             }
         };

@@ -73,6 +73,7 @@ impl App {
                     self.mark_open_chat_read(),
                     self.load_open_group(),
                     self.load_blocked(),
+                    self.load_own_username(),
                     self.fetch_waiting_avatars(),
                     self.wait_for_quiet(),
                 ]);
@@ -106,7 +107,10 @@ impl App {
             Update::Presence(person, presence) => self.notice_presence(&person, presence),
             Update::NewMessage(incoming) => return self.receive(incoming),
             Update::CallOffered(offer) => return self.receive_call(offer),
-            Update::CallWithdrawn(id) => self.withdraw_call(&id),
+            Update::CallWithdrawn(id) => {
+                self.withdraw_call(&id);
+                self.reload();
+            }
             Update::Closed => return self.exit(),
         }
 
@@ -142,6 +146,8 @@ impl App {
         self.drafts.clear();
         self.stickers.clear();
         self.photos.clear();
+        self.quote_pictures.clear();
+        self.own_username = None;
         self.avatars.clear();
         self.waiting_avatars.clear();
         self.lock = Lock::load(&self.store);

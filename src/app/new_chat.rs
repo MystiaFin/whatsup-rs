@@ -27,6 +27,8 @@ pub enum NewChatMessage {
     TypeNumber(String),
     // a number or a name with an @
     LookUp(String),
+    // the same without the page being open
+    ChatWith(String),
     // what was looked up, and the id of the chat with them
     Found(String, Result<Option<String>, String>),
     Start(String),
@@ -44,6 +46,15 @@ impl App {
                 self.side = None;
 
                 return self.open(id);
+            }
+            NewChatMessage::ChatWith(wanted) => {
+                self.show_new_chat();
+
+                if let Some(SidePage::NewChat(page)) = &mut self.side {
+                    page.search = wanted.clone();
+                }
+
+                return self.look_up(wanted);
             }
             NewChatMessage::LookUp(wanted) => return self.look_up(wanted),
             NewChatMessage::Found(wanted, result) => return self.finish_look_up(&wanted, result),

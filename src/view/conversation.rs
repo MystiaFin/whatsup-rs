@@ -1,5 +1,5 @@
 use iced::keyboard::{Key, key};
-use iced::widget::text_editor::{Binding, KeyPress, Status as EditorStatus};
+use iced::widget::text_editor::{Binding, Content, KeyPress, Motion, Status as EditorStatus};
 use iced::widget::{
     Space, button, column, container, keyed_column, mouse_area, row, scrollable, stack,
     text, text_editor,
@@ -16,7 +16,7 @@ use super::list_item::list_item;
 use super::over::over;
 use super::wallpaper::wallpaper;
 use super::pop_out::pop_out;
-use super::quote::quote;
+use super::quote::{Quoted, quote};
 use super::scroll_area::scroll_area;
 use super::selection::{self, selectable};
 use super::soft_shadow::lifted;
@@ -332,7 +332,7 @@ fn message_input(draft: &Draft) -> Element<'_, Message> {
         .id(COMPOSER)
         .placeholder("Type a message")
         .on_action(|action| Message::Draft(DraftMessage::Change(action)))
-        .key_binding(|press| do_on_enter(press, Message::Draft(DraftMessage::Send)))
+        .key_binding(|press| read_key(press, &draft.content, Message::Draft(DraftMessage::Send)))
         .padding([10, 4])
         .size(15)
         .min_height(20)
@@ -384,7 +384,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         Some(voice) => recording::line(voice),
         None => line.into(),
     };
-    let content = column![purpose_box(&draft.purpose), line];
+    let content = column![purpose_box(app, &draft.purpose), line];
 
     let pill = container(content)
         .padding(Padding::new(6.0).left(8).right(10))
@@ -435,11 +435,22 @@ fn left_notice() -> Element<'static, Message> {
 }
 
 // what the text is for, above the field
-fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
+fn purpose_box<'a>(app: &'a App, purpose: &'a Purpose) -> Option<Element<'a, Message>> {
     let content: Element<'_, Message> = match purpose {
         Purpose::NewMessage => return None,
         Purpose::Answer(answer) => {
-            quote(&answer.sender_name, answer.from_me, &answer.text)
+            let quoted = Quoted {
+                chat: &answer.place.chat,
+                id: &answer.place.id,
+                carrier: None,
+                sender_name: &answer.sender_name,
+                from_me: answer.from_me,
+                words: &answer.text,
+                kind: answer.kind,
+                seconds: answer.seconds,
+            };
+
+            quote(app, quoted)
                 .width(Fill)
                 .into()
         }
@@ -466,7 +477,7 @@ fn purpose_box(purpose: &Purpose) -> Option<Element<'_, Message>> {
 }
 
 // Enter sends, shift+enter starts a new line.
-pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message>> {
+pub fn read_key(press: KeyPress, content: &Content, on_enter: Message) -> Option<Binding<Message>> {
     let is_focused = matches!(press.status, EditorStatus::Focused { .. });
     let is_enter = press.key == Key::Named(key::Named::Enter);
 
@@ -487,5 +498,59 @@ pub fn do_on_enter(press: KeyPress, on_enter: Message) -> Option<Binding<Message
         return None;
     }
 
-    Binding::from_key_press(press)
+    let is_by_word = press.modifiers.jump() && content.selection().is_none();
+    let binding = Binding::from_key_press(press)?;
+
+    Some(if is_by_word { widen_to_word(binding) } else { binding })
+}
+
+// the field itself only deletes single letters
+fn widen_to_word(binding: Binding<Message>) -> Binding<Message> {
+    let motion = match binding {
+        Binding::Backspace => Motion::WordLeft,
+        Binding::Delete => Motion::WordRight,
+        other => return other,
+    };
+
+    Binding::Sequence(vec![Binding::Select(motion), binding])
+}
+
+#[cfg(test)]
+mod key_tests {
+    use iced::keyboard::Modifiers;
+    use iced::keyboard::key::{Code, Physical};
+
+    use super::*;
+
+    fn press_backspace(modifiers: Modifiers, content: &Content) -> Option<Binding<Message>> {
+        let press = KeyPress {
+            key: Key::Named(key::Named::Backspace),
+            modified_key: Key::Named(key::Named::Backspace),
+            physical_key: Physical::Code(Code::Backspace),
+            modifiers,
+            text: None,
+            status: EditorStatus::Focused { is_hovered: false },
+        };
+
+        read_key(press, content, Message::Paste)
+    }
+
+    #[test]
+    fn control_and_backspace_delete_a_word() {
+        let mut content = Content::with_text("two words");
+
+        let one_letter = press_backspace(Modifiers::empty(), &content);
+        assert!(matches!(one_letter, Some(Binding::Backspace)));
+
+        let word = press_backspace(Modifiers::CTRL, &content);
+        let Some(Binding::Sequence(steps)) = word else {
+            panic!("it is more than a letter");
+        };
+        assert!(matches!(steps[..], [Binding::Select(Motion::WordLeft), Binding::Backspace]));
+
+        // only what is selected goes
+        content.perform(text_editor::Action::SelectAll);
+        let selected = press_backspace(Modifiers::CTRL, &content);
+        assert!(matches!(selected, Some(Binding::Backspace)));
+    }
 }

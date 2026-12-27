@@ -7,6 +7,7 @@ use super::hint::hinted_above;
 use super::icon::{Icon, icon};
 use super::{dialog, search, style};
 use crate::app::{App, FORWARD_SEARCH, ForwardDialog, ForwardMessage, MOST_CHATS, Message};
+use crate::phone::is_in_name;
 use crate::store::Chat;
 
 const LIST_HEIGHT: f32 = 340.0;
@@ -14,6 +15,7 @@ const AVATAR_SIZE: f32 = 40.0;
 
 pub fn view<'a>(app: &'a App, forward: &'a ForwardDialog) -> Element<'a, Message> {
     let title = match forward.ids.len() {
+        _ if forward.contact.is_some() => String::from("Send contact to"),
         1 => String::from("Forward message to"),
         count => format!("Forward {count} messages to"),
     };
@@ -52,7 +54,7 @@ pub fn chat_list<'a>(
     let mut chats = Column::new();
 
     for chat in &app.chats {
-        if chat.name.to_lowercase().contains(&wanted) {
+        if is_in_name(&chat.name, &wanted) {
             chats = chats.push(row(chat));
         }
     }

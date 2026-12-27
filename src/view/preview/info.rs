@@ -1,6 +1,7 @@
 use super::*;
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
+use crate::whatsapp::Business;
 use crate::store::{Collection, FileFacts, Media, NewMessage};
 
 const ANA: &str = "1@s.whatsapp.net";
@@ -15,6 +16,7 @@ pub fn steps() -> Vec<Message> {
         InfoMessage::ShowShared(Collection::Media),
         InfoMessage::ShowShared(Collection::Links),
         InfoMessage::ShowShared(Collection::Documents),
+        InfoMessage::ShowEverywhere,
         InfoMessage::LeavePage,
         InfoMessage::ShowStarred,
         InfoMessage::ShowEncryption,
@@ -47,9 +49,9 @@ impl Preview {
         self.send(Message::Blocking(crate::app::BlockingMessage::Loaded(Ok(Default::default()))));
 
         let file = std::fs::read(self.folder.join("made-up-photo.png")).unwrap();
-        let tile = picture::decode_tile(&file, 98, 88, 7.5).unwrap();
+        let tile = picture::decode_tile(&file, 139, 139, 7.5).unwrap();
 
-        for number in 0..4 {
+        for number in 0..5 {
             let loaded = InfoMessage::TileLoaded(format!("shared-{number}"), Some(tile.clone()));
             self.send(Message::Info(loaded));
         }
@@ -76,6 +78,7 @@ impl Preview {
             ("media", InfoMessage::ShowShared(Collection::Media)),
             ("links", InfoMessage::ShowShared(Collection::Links)),
             ("docs", InfoMessage::ShowShared(Collection::Documents)),
+            ("everywhere", InfoMessage::ShowEverywhere),
             ("starred", InfoMessage::ShowStarred),
             ("no-code", InfoMessage::ShowEncryption),
             ("code", InfoMessage::CodeLoaded(ANA.into(), Ok("0123456789".repeat(6)))),
@@ -84,6 +87,30 @@ impl Preview {
             self.save(&format!("{name}-info-{shot}"), WIDE);
         }
 
+        // someone new, who sells something
+        const SHOP: &str = "12025550143@s.whatsapp.net";
+        let business = Business {
+            category: Some("Sports shop".into()),
+            description: Some("Shoes and ropes for the wall".into()),
+            address: Some("Example Street 1".into()),
+            hours: vec![("Monday".into(), "9:00 AM - 5:00 PM".into()), ("Sunday".into(), "Open 24 hours".into())],
+            email: Some("shop@example.com".into()),
+            websites: vec!["https://example.com".into()],
+        };
+        self.open(SHOP);
+
+        for message in [
+            InfoMessage::Open(SHOP.into()),
+            InfoMessage::BusinessLoaded(SHOP.into(), Ok(Some(business))),
+            InfoMessage::AboutLoaded(SHOP.into(), Ok(Some("Open again".into()))),
+        ] {
+            self.send(Message::Info(message));
+        }
+
+        self.save(&format!("{name}-info-business"), TALL);
+        self.send(Message::ShareContact(SHOP.into()));
+        self.save(&format!("{name}-share-contact"), WIDE);
+        self.send(Message::CloseLayer);
         self.send(Message::HidePanel);
     }
 
@@ -128,7 +155,12 @@ impl Preview {
                 proto: Some(vec![1]),
                 width: Some(1200),
                 height: Some(800),
-                facts: FileFacts { name, size: Some(80_000), ..FileFacts::default() },
+                facts: FileFacts {
+                    name,
+                    size: Some(80_000),
+                    seconds: (kind == Kind::Video).then_some(14),
+                    ..FileFacts::default()
+                },
             };
             let message = NewMessage {
                 chat: ANA.into(),

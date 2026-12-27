@@ -1,7 +1,7 @@
 use iced::Task;
 
 use super::{App, Dialog, Layer, Message};
-use crate::whatsapp::{self, Forward};
+use crate::whatsapp::{self, ContactCard, Forward};
 
 // the same limit as whatsapp
 pub const MOST_CHATS: usize = 5;
@@ -9,6 +9,8 @@ pub const MOST_CHATS: usize = 5;
 #[derive(Debug, Clone, Default)]
 pub struct ForwardDialog {
     pub ids: Vec<String>,
+    // someone whose number is sent instead of messages
+    pub contact: Option<ContactCard>,
     pub search: String,
     pub to_chats: Vec<String>,
     pub note: String,
@@ -42,6 +44,21 @@ impl App {
     pub(super) fn start_forward(&mut self, ids: Vec<String>) {
         self.layer = Some(Layer::Dialog(Dialog::Forward(ForwardDialog {
             ids,
+            ..ForwardDialog::default()
+        })));
+    }
+
+    pub(super) fn share_contact(&mut self, id: &str) {
+        let (Some(name), Some(number)) = (self.name_of(id), id.strip_suffix("@s.whatsapp.net")) else {
+            return;
+        };
+        let contact = ContactCard {
+            name: String::from(name.trim_start_matches('~')),
+            number: String::from(number),
+        };
+
+        self.layer = Some(Layer::Dialog(Dialog::Forward(ForwardDialog {
+            contact: Some(contact),
             ..ForwardDialog::default()
         })));
     }
@@ -82,17 +99,18 @@ impl App {
     }
 
     fn send_forward(&mut self, dialog: ForwardDialog) -> Task<Message> {
-        let Some(chat) = &self.open_chat else {
-            return Task::none();
-        };
+        // a contact comes from nowhere
+        let from_chat = self.open_chat.as_ref().map(|chat| chat.id.clone()).unwrap_or_default();
 
         if dialog.to_chats.is_empty() {
             return Task::none();
         }
 
+        let is_contact = dialog.contact.is_some();
         let forward = Forward {
-            from_chat: chat.id.clone(),
+            from_chat,
             ids: dialog.ids,
+            contact: dialog.contact,
             to_chats: dialog.to_chats,
             note: String::from(dialog.note.trim()),
         };
@@ -100,7 +118,7 @@ impl App {
 
         self.layer = None;
         self.stop_selecting();
-        self.show_toast("Forwarding");
+        self.show_toast(if is_contact { "Sending contact" } else { "Forwarding" });
 
         Task::perform(write, |result| Message::Forward(ForwardMessage::Written(result)))
     }

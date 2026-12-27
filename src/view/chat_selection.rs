@@ -48,15 +48,10 @@ pub fn header<'a>(app: &App, height: f32) -> Element<'a, Message> {
 }
 
 // takes every click on the row, so no chat opens by accident
-pub fn selectable<'a>(id: &str, is_selected: bool, line: Element<'a, Message>) -> Element<'a, Message> {
+pub fn selectable<'a>(is_selected: bool, line: Element<'a, Message>, toggle: Message) -> Element<'a, Message> {
     let mark = checkbox(is_selected).size(18).style(style::check_mark);
     let mark = container(mark).padding(Padding::ZERO.left(12));
     let line = row![mark, line].align_y(Center);
 
-    let id = String::from(id);
-    let toggle = on_press(move |_place| {
-        Message::SelectChats(ChatSelectionMessage::Toggle(id.clone()))
-    });
-
-    over(line, toggle).into()
+    over(line, on_press(move |_place| toggle.clone())).into()
 }

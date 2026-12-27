@@ -4,6 +4,7 @@ use iced::Task;
 use iced::widget::{operation, text_editor};
 
 use super::{App, COMPOSER, Message, PicturePage};
+use crate::store::Kind;
 use crate::whatsapp::{self, MessagePlace, TextToSend};
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,8 @@ pub struct Answer {
     pub sender_name: String,
     pub from_me: bool,
     pub text: String,
+    pub kind: Kind,
+    pub seconds: Option<u32>,
 }
 
 impl Draft {

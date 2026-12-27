@@ -24,7 +24,7 @@ use image::RgbaImage;
 use self::made_up::{Line, add, made_up_store, round_sticker};
 use super::style;
 use super::wallpaper::Pattern;
-use crate::app::{
+use crate::app::{NumberMessage, 
     ProfileField, ProfileMessage, SettingsMessage, SettingsPart,
     Anchor, App, AppearanceMessage, Avatar, ChatAction, ChatMessage, ChatSelectionMessage, Connection, ContactMessage, Dialog, NewChatMessage, NewGroupMessage,
     DraftMessage, EmojiMessage, FilmMessage, Filter, ForwardDialog, InfoMessage, Layer, Menu,
@@ -156,6 +156,13 @@ impl Preview {
         for id in ["9@s.whatsapp.net", "1@s.whatsapp.net"] {
             let ready = Avatar::Ready(picture.clone());
             self.app.avatars.insert(id.into(), ready);
+        }
+
+        self.app.own_username = Some("example".into());
+
+        for id in ["photo", "captioned"] {
+            let quoted = picture::decode_quoted(&photo, crate::app::QUOTE_PICTURE, 6.0, SCALE).unwrap();
+            self.app.quote_pictures.insert(id.into(), Some(quoted));
         }
 
         let frame = picture::decode_first(round_sticker()).unwrap();
@@ -369,7 +376,7 @@ impl Preview {
         to_chats.push("1@s.whatsapp.net".into());
         self.save(&format!("{name}-forward-chosen"), WIDE);
 
-        self.act("g07", MessageAction::Reply);
+        self.act("photo", MessageAction::Reply);
         self.save(&format!("{name}-reply"), WIDE);
         self.act("g11", MessageAction::Edit);
         self.save(&format!("{name}-edit"), WIDE);
@@ -474,19 +481,20 @@ impl Preview {
                 }
             }
 
-            if let Some(age) = self.age {
-                for now in [start, start + age] {
-                    element.as_widget_mut().update(
-                        &mut tree,
-                        &Event::Window(window::Event::RedrawRequested(now)),
-                        Layout::new(&node),
-                        mouse::Cursor::Unavailable,
-                        &renderer,
-                        &mut clipboard::Null,
-                        &mut Shell::new(&mut Vec::new()),
-                        &area,
-                    );
-                }
+            // buttons look switched off until the first event, and everything that moves gets there
+            let age = self.age.unwrap_or(Duration::from_secs(2));
+
+            for now in [start, start + age] {
+                element.as_widget_mut().update(
+                    &mut tree,
+                    &Event::Window(window::Event::RedrawRequested(now)),
+                    Layout::new(&node),
+                    mouse::Cursor::Unavailable,
+                    &renderer,
+                    &mut clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &area,
+                );
             }
 
             let cursor = match self.pointer {
@@ -647,6 +655,45 @@ fn a_menu_opens_at_the_pointer_in_a_scrolled_chat() {
 }
 
 #[test]
+fn a_click_on_a_number_says_where_it_was() {
+    let folder = std::env::temp_dir().join(format!("whatsup-rs-number-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut preview = Preview::new(folder);
+    preview.open("5@s.whatsapp.net");
+
+    let mut chat = Pointed {
+        preview,
+        tree: Tree::empty(),
+        renderer: new_renderer(),
+        now: Instant::now(),
+        pointer: Point::ORIGIN,
+    };
+    // in the middle of the number, right of the mail address
+    let x = 940.0;
+    let mut clicked = Vec::new();
+
+    for y in (100..740).step_by(8) {
+        chat.point_at(Point::new(x, y as f32));
+        clicked.extend(chat.feed(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))));
+        clicked.extend(chat.feed(Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))));
+
+        let opened = clicked.iter().any(|message| matches!(message, Message::Number(NumberMessage::Open(_))));
+
+        if opened {
+            let place = clicked.iter().rev().find_map(|message| match message {
+                Message::Number(NumberMessage::PressedAt(place)) => Some(*place),
+                _ => None,
+            });
+            assert_eq!(place, Some(Point::new(x, y as f32)));
+
+            return;
+        }
+    }
+
+    panic!("the number was not found: {clicked:?}");
+}
+
+#[test]
 fn the_bar_belongs_to_the_bubble_under_the_pointer() {
     let folder = std::env::temp_dir().join(format!("whatsup-rs-hover-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -665,7 +712,7 @@ fn the_bar_belongs_to_the_bubble_under_the_pointer() {
     let x = 1430.0;
     let mut met: Vec<(String, f32)> = Vec::new();
 
-    for y in (340..740).step_by(4) {
+    for y in (320..740).step_by(4) {
         chat.point_at(Point::new(x, 100.0));
         chat.point_at(Point::new(x, y as f32));
 
@@ -729,7 +776,7 @@ fn the_bar_leaves_sounds_and_videos_alone() {
     };
 
     // the play button and the wave of the voice message, and the middle of the video
-    for (wanted, x) in [("voice", 660.0), ("voice", 780.0), ("video", 700.0)] {
+    for (wanted, x) in [("voice", 780.0), ("voice", 900.0), ("video", 820.0)] {
         // the video is further up
         if wanted == "video" {
             chat.point_at(Point::new(x, 400.0));

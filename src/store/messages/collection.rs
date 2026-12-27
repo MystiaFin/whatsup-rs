@@ -29,13 +29,14 @@ impl Collection {
 }
 
 impl Store {
-    // the newest first
-    pub fn collect(&self, chat: &str, collection: Collection, limit: u32) -> Result<Vec<Message>> {
+    // the newest first, none for those of all chats
+    pub fn collect(&self, chat: Option<&str>, collection: Collection, limit: u32) -> Result<Vec<Message>> {
         let connection = self.lock();
         let condition = collection.condition();
+        let place = if chat.is_some() { "m.chat = ?1" } else { "?1 IS NULL" };
         let mut statement = connection.prepare_cached(&format!(
             "{QUESTION}
-             WHERE m.chat = ?1 AND m.hidden = 0 AND {condition}
+             WHERE {place} AND m.hidden = 0 AND {condition}
              ORDER BY m.sent_at DESC, m.rowid DESC
              LIMIT ?2"
         ))?;
@@ -103,10 +104,11 @@ mod tests {
             (Collection::Documents, vec!["e"]),
             (Collection::Starred, vec!["a"]),
         ] {
-            let found = store.collect(FRIEND, collection, 9).unwrap();
+            let found = store.collect(Some(FRIEND), collection, 9).unwrap();
             let ids: Vec<_> = found.iter().map(|message| message.id.as_str()).collect();
 
             assert_eq!(ids, expected);
+            assert_eq!(store.collect(None, collection, 9).unwrap().len(), expected.len());
             assert_eq!(store.count(FRIEND, collection).unwrap() as usize, expected.len());
         }
     }

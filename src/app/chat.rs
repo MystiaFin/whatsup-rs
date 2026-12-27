@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use iced::Task;
 use iced::widget::{operation, scrollable};
 
-use super::{place, App, MESSAGE_LIST, Message, OlderMessages, Selection};
+use super::{SidePage, place, App, MESSAGE_LIST, Message, OlderMessages, Selection};
 use crate::store::{self, PinnedMessage};
 use crate::whatsapp::{self, Group};
 
@@ -52,6 +54,8 @@ pub struct OpenChat {
     pub jump_target: Option<String>,
     // the message under the pointer
     pub hovered: Option<String>,
+    // how often "Read more" was clicked, by message
+    pub unfolded: HashMap<String, usize>,
 }
 
 impl OpenChat {
@@ -230,12 +234,16 @@ impl App {
             selection: None,
             group: None,
             jump_target: None,
+            unfolded: HashMap::new(),
             hovered: None,
         });
+        // the calls take the place of the chat too
+        self.side.take_if(|side| matches!(side, SidePage::Calls(_)));
         self.layer = None;
         self.viewer = None;
         self.stickers.clear();
         self.photos.clear();
+        self.quote_pictures.clear();
         self.panel = None;
         self.found = None;
         self.drafts.entry(id.to_string()).or_default();
@@ -248,6 +256,7 @@ impl App {
         self.panel = None;
         self.stickers.clear();
         self.photos.clear();
+        self.quote_pictures.clear();
     }
 
     pub(super) fn mark_open_chat_read(&self) -> Task<Message> {

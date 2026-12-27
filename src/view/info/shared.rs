@@ -1,21 +1,28 @@
 use iced::widget::{Column, Row, Space, button, column, container, image, row, sensor, text};
-use iced::{Center, Element, Fill, Padding};
+use iced::{Bottom, Center, Element, Fill, Padding};
 
 use super::super::ellipsis::ellipsis;
 use super::super::file::file_details;
 use super::super::icon::{Icon, icon};
+use super::super::over::over;
+use super::super::photo::length_label;
 use super::super::{page, style, time};
 use super::sections::{EDGE, SIDE};
 use crate::app::{Info, InfoMessage, Message, SharedPage, TILE, site_of, split_links, title};
-use crate::store::{self, Collection};
+use crate::store::{self, Collection, Kind};
+use crate::whatsapp::MessagePlace;
 
 const TABS: [(&str, Collection); 3] = [
     ("Media", Collection::Media),
-    ("Links", Collection::Links),
     ("Docs", Collection::Documents),
+    ("Links", Collection::Links),
 ];
 const LINE_HEIGHT: f32 = 68.0;
 const SIGN: f32 = 44.0;
+// of the height of the tile
+const FADE_PART: f32 = 0.55;
+// between two tiles
+pub const GAP: f32 = 6.0;
 
 pub fn view<'a>(info: &'a Info, page: &'a SharedPage) -> Element<'a, Message> {
     let back = Message::Info(InfoMessage::LeavePage);
@@ -42,12 +49,27 @@ pub fn view<'a>(info: &'a Info, page: &'a SharedPage) -> Element<'a, Message> {
     let content = container(column![content].push(end))
         .padding(Padding::from([0.0, SIDE]).top(8).bottom(16));
 
+    column![page::led_back_by("", back), tabs(page.tab), page::scrolled(content)]
+        .push((!page.is_everywhere).then(everywhere_button))
+        .height(Fill)
+    .into()
+}
+
+// it stays below the page
+fn everywhere_button<'a>() -> Element<'a, Message> {
+    let words = text("View media from all chats").size(14).font(style::MEDIUM);
+    let line = row![icon(Icon::Photos, 20.0, |colors| colors.accent), words]
+        .spacing(10)
+        .align_y(Center);
+    let button = button(line)
+        .padding([8, 14])
+        .style(style::plain_button)
+        .on_press(Message::Info(InfoMessage::ShowEverywhere));
+
     column![
-        page::led_back_by("Media, links and docs", back),
-        tabs(page.tab),
-        page::scrolled(content)
+        container(Space::new().width(Fill).height(1)).style(style::fill(|colors| colors.list_line)),
+        container(button).center_x(Fill).padding([8, 0])
     ]
-    .height(Fill)
     .into()
 }
 
@@ -82,7 +104,7 @@ fn months<'a>(info: &'a Info, page: &'a SharedPage) -> Element<'a, Message> {
 
     for message in &page.messages {
         let month = time::month_label(time::day_of(message.sent_at), today);
-        let tile = tile(info, &message.id);
+        let tile = tile(info, message, TILE.width);
 
         match months.last_mut() {
             Some((last, tiles)) if *last == month => tiles.push(tile),
@@ -93,7 +115,7 @@ fn months<'a>(info: &'a Info, page: &'a SharedPage) -> Element<'a, Message> {
     let mut parts = Column::new();
 
     for (month, tiles) in months {
-        let tiles = Row::with_children(tiles).spacing(7).wrap().vertical_spacing(7);
+        let tiles = Row::with_children(tiles).spacing(GAP).wrap().vertical_spacing(GAP);
 
         parts = parts
             .push(super::sections::heading(month))
@@ -104,22 +126,54 @@ fn months<'a>(info: &'a Info, page: &'a SharedPage) -> Element<'a, Message> {
 }
 
 // a photo or the first picture of a video
-pub fn tile<'a>(info: &'a Info, id: &'a str) -> Element<'a, Message> {
-    let picture: Element<'a, Message> = match info.tiles.get(id) {
-        Some(Some(tile)) => image(tile).width(TILE.width).height(TILE.height).into(),
-        _ => container(Space::new().width(TILE.width).height(TILE.height))
+pub fn tile<'a>(info: &'a Info, message: &'a store::Message, size: f32) -> Element<'a, Message> {
+    let picture: Element<'a, Message> = match info.tiles.get(&message.id) {
+        Some(Some(tile)) => image(tile).width(size).height(size).into(),
+        _ => container(Space::new().width(size).height(size))
             .style(style::photo_box)
             .into(),
     };
+    let is_video = matches!(message.kind, Kind::Video | Kind::Gif | Kind::VideoNote);
+    let picture = if is_video {
+        over(picture, container(video_line(message, size * FADE_PART)).align_bottom(Fill)).into()
+    } else {
+        picture
+    };
+    let place = place_of(message);
+    let show = InfoMessage::ShowTile(place.clone());
     let picture = button(picture)
         .padding(0)
         .style(style::bare_button)
-        .on_press(Message::Info(InfoMessage::OpenShared(String::from(id))));
+        .on_press(Message::Info(InfoMessage::OpenShared(place)));
 
     sensor(picture)
-        .key(String::from(id))
-        .on_show(move |_size| Message::Info(InfoMessage::ShowTile(String::from(id))))
+        .key(message.id.clone())
+        .on_show(move |_size| Message::Info(show.clone()))
         .into()
+}
+
+// a camera and the length, dark behind them
+fn video_line<'a>(message: &store::Message, fade_height: f32) -> Element<'a, Message> {
+    let length = message.facts.seconds.map(|seconds| text(length_label(seconds)).size(12));
+    let line = row![icon(Icon::VideoFilled, 16.0, style::photo_text)]
+        .push(length)
+        .spacing(4)
+        .align_y(Center);
+
+    container(line)
+        .width(Fill)
+        .height(fade_height)
+        .padding([4, 6])
+        .align_y(Bottom)
+        .style(style::tile_fade)
+        .into()
+}
+
+fn place_of(message: &store::Message) -> MessagePlace {
+    MessagePlace {
+        chat: message.chat.clone(),
+        id: message.id.clone(),
+    }
 }
 
 fn lines<'a>(
@@ -146,7 +200,7 @@ fn link_line(message: &store::Message) -> Element<'_, Message> {
 }
 
 fn document_line(message: &store::Message) -> Element<'_, Message> {
-    let open = Message::Info(InfoMessage::OpenShared(message.id.clone()));
+    let open = Message::Info(InfoMessage::OpenShared(place_of(message)));
 
     line(Icon::Document, title(message), file_details(&message.facts), message, open)
 }

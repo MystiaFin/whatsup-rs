@@ -1,7 +1,7 @@
 use iced::widget::{Row, Space, button, center, column, container, image, row, stack, text, text_editor};
 use iced::{Center, Element, Fill, Padding};
 
-use super::conversation::do_on_enter;
+use super::conversation::read_key;
 use super::file::file_details;
 use super::hint::{hinted_above, icon_button};
 use super::icon::{Icon, icon};
@@ -98,7 +98,7 @@ fn caption(picture: &NewPicture) -> Element<'_, Message> {
         .id(CAPTION)
         .placeholder("Add a caption")
         .on_action(|action| Message::Pictures(PicturesMessage::Type(action)))
-        .key_binding(|press| do_on_enter(press, Message::Pictures(PicturesMessage::Send)))
+        .key_binding(|press| read_key(press, &picture.caption, Message::Pictures(PicturesMessage::Send)))
         .padding([10, 4])
         .size(15)
         .min_height(20)

@@ -1,6 +1,7 @@
 use whatsapp_rust::prelude::{ProtoMessage, wa};
 
 use super::Problem;
+use super::super::call_log::read_record;
 use super::super::content::to_seconds;
 use crate::store::{SavedSticker, Store};
 
@@ -39,13 +40,9 @@ pub fn import_sticker(
 }
 
 pub fn import_call(call: &wa::CallLogRecord, store: &Store) -> Result<(), Problem> {
-    let Some(id) = &call.call_id else {
-        return Ok(());
-    };
-
-    let started_at = call.start_time.map_or(0, to_seconds);
-
-    store.add_call(id, started_at, &call.encode_to_vec())?;
+    if let Some(read) = read_record(call, None, store) {
+        store.add_old_call(&read, &call.encode_to_vec())?;
+    }
 
     Ok(())
 }

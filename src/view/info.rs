@@ -17,7 +17,7 @@ use crate::app::{
 use crate::whatsapp::Group;
 
 use self::members::members;
-use self::sections::{SIDE, common_groups, divider, last_part, settings, shared_part};
+use self::sections::{SIDE, about_part, business_part, common_groups, divider, last_part, phone_of, settings, shared_part};
 
 const PICTURE_SIZE: f32 = 109.0;
 const ACTION_WIDTH: f32 = 54.0;
@@ -41,7 +41,7 @@ pub fn panel<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
 fn first_page<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     let is_group = info.id.ends_with("@g.us");
     let title = if is_group { "Group info" } else { "Contact info" };
-    let edit = app.can_name(&info.id).then(|| {
+    let edit = (app.can_name(&info.id) && info.facts.is_saved).then(|| {
         let edit = Message::Contact(ContactMessage::Edit(info.id.clone()));
 
         icon_button(Icon::Edit, "Edit contact", edit)
@@ -57,7 +57,7 @@ fn first_page<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
     };
     let words = match group {
         Some(group) => Some(description(info, group)),
-        None => info.about.as_deref().map(about),
+        None => info.business.as_ref().map(business_part),
     };
     let everyone = group.map(|group| column![divider(), members(info, group, app)]);
 
@@ -65,6 +65,7 @@ fn first_page<'a>(app: &'a App, info: &'a Info) -> Element<'a, Message> {
         .push(words)
         .push(shared_part(info))
         .push(settings(app, info))
+        .push(about_part(info))
         .push(common_groups(app, info))
         .push(everyone)
         .push(last_part(app, info))
@@ -82,6 +83,18 @@ fn buttons<'a>(app: &App, info: &Info) -> Element<'a, Message> {
         let write = Message::OpenPerson(info.id.clone());
 
         line = line.push(labeled_button(Icon::Bubble, "Message", write));
+    }
+
+    // someone new is more likely to be saved than to be called
+    if app.can_name(&info.id) && !info.facts.is_saved {
+        let add = Message::Contact(ContactMessage::Edit(info.id.clone()));
+        let share = Message::ShareContact(info.id.clone());
+
+        line = line
+            .push(labeled_button(Icon::AddPersonLine, "Add", add))
+            .push(labeled_button(Icon::Forward, "Share", share));
+
+        return center_x(line).padding(Padding::ZERO.top(16).bottom(30)).into();
     }
 
     if app.can_call(&info.id) {
@@ -131,14 +144,10 @@ fn picture<'a>(app: &App, info: &Info) -> Element<'a, Message> {
 fn person_head(info: &Info) -> Element<'_, Message> {
     let mut lines = column![name_line(&info.name)].spacing(8).align_x(Center);
 
-    // a private id says nothing to anybody
-    if let Some(number) = info.id.strip_suffix("@s.whatsapp.net") {
-        let number = format!("+{number}");
+    let phone = phone_of(&info.id).filter(|phone| *phone != info.name);
+    let category = info.business.as_ref().and_then(|business| business.category.clone());
 
-        if number != info.name {
-            lines = lines.push(second_line(number));
-        }
-    }
+    lines = lines.push(phone.map(second_line)).push(category.map(second_line));
 
     container(lines).center_x(Fill).into()
 }
@@ -226,16 +235,6 @@ fn description<'a>(info: &'a Info, group: &'a Group) -> Element<'a, Message> {
     }
 
     container(lines).padding(ABOVE_DIVIDER).into()
-}
-
-fn about(about: &str) -> Element<'_, Message> {
-    let label = text("About")
-        .size(14)
-        .style(style::ink(|colors| colors.secondary));
-
-    container(column![label, text(about).size(15)].spacing(6))
-        .padding(ABOVE_DIVIDER)
-        .into()
 }
 
 fn with_edit_button(words: Element<'_, Message>, edit: InfoMessage) -> Element<'_, Message> {

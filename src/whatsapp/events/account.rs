@@ -56,6 +56,11 @@ pub fn apply_account_change(event: &Event, store: &Store) -> Outcome {
 
             store.set_archived(&archive.jid.to_non_ad_string(), is_archived)?;
         }
+        Event::FavoritesUpdate(favorites) => {
+            let ids = favorites.action.favorites.iter().filter_map(|favorite| favorite.id.clone());
+
+            store.set_favorites(&ids.collect::<Vec<_>>())?;
+        }
         Event::StarUpdate(star) => {
             let is_starred = star.action.starred == Some(true);
             let chat = star.chat_jid.to_non_ad_string();

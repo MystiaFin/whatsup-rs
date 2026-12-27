@@ -1,6 +1,7 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::Store;
+use crate::phone::format_phone;
 
 // someone from the address book
 #[derive(Debug, Clone, PartialEq)]
@@ -133,7 +134,7 @@ pub fn choose_name(
     };
 
     match server {
-        "s.whatsapp.net" => format!("+{user}"),
+        "s.whatsapp.net" => format_phone(user),
         "g.us" => "Unnamed group".to_string(),
         _ => "Unknown contact".to_string(),
     }

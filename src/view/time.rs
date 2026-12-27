@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone};
 
 fn local(seconds: i64) -> Option<DateTime<Local>> {
     Local.timestamp_opt(seconds, 0).single()
@@ -58,13 +58,15 @@ pub fn day_label(day: NaiveDate, today: NaiveDate) -> String {
 
 // above what was sent in the same month
 pub fn month_label(day: NaiveDate, today: NaiveDate) -> String {
-    let month = |day: NaiveDate| day.format("%B %Y").to_string();
+    if day.year() != today.year() {
+        return day.format("%B %Y").to_string();
+    }
 
-    if month(day) == month(today) {
+    if day.month() == today.month() {
         return String::from("This month");
     }
 
-    month(day)
+    day.format("%B").to_string()
 }
 
 #[cfg(test)]
@@ -85,7 +87,8 @@ mod tests {
         assert_eq!(day_label(day(14), today), "Saturday");
         assert_eq!(day_label(day(13), today), "13/03/2026");
         assert_eq!(month_label(day(1), today), "This month");
-        assert_eq!(month_label(day(1), today + chrono::Days::new(30)), "March 2026");
+        assert_eq!(month_label(day(1), today + chrono::Days::new(30)), "March");
+        assert_eq!(month_label(day(1), today + chrono::Days::new(300)), "March 2026");
         assert_eq!(day_label(day(21), today), "21/03/2026");
     }
 

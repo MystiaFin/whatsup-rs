@@ -24,6 +24,7 @@ pub struct Chat {
     pub mentions: u32,
     // a group that i am no longer in
     pub has_left: bool,
+    pub is_favorite: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -73,7 +74,9 @@ impl Store {
                     COALESCE(c.muted_until, 0), COALESCE(c.pinned, 0) > 0,
                     COALESCE(c.archived, 0), COALESCE(c.marked_unread, 0),
                     COALESCE(c.mentions, 0), COALESCE(c.has_left, 0),
-                    CASE WHEN instr(m.text, '@') THEN m.proto END, m.edited
+                    CASE WHEN instr(m.text, '@') THEN m.proto END, m.edited,
+                    known.chat IN (SELECT COALESCE(l.phone, f.id) FROM favorites f
+                                   LEFT JOIN id_links l ON l.lid = f.id)
              FROM (SELECT chat FROM messages
                    UNION SELECT id FROM chats WHERE emptied_at > 0) known
              LEFT JOIN messages m ON m.rowid = (
@@ -119,6 +122,7 @@ impl Store {
                 is_marked_unread: row.get(16)?,
                 mentions: row.get(17)?,
                 has_left: row.get(18)?,
+                is_favorite: row.get(21)?,
             })
         })?;
 

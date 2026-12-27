@@ -16,7 +16,7 @@ pub use layers::{
     check_mark, danger_button, dimmed, emoji_button, hint, menu_entry, menu_line, outlined_button, pill_button,
     pinned_bar, popup, red_line, thumbnail, toast, toast_button,
 };
-pub use quote::{quote_bar, quote_box};
+pub use quote::{CODE_FILL, code_box, quote_bar, quote_box, words_bar};
 
 use iced::border::{self, Radius};
 use iced::font::{Font, Weight};
@@ -153,7 +153,7 @@ const LIGHT: Colors = Colors {
     rail: color!(0xf7f5f3),
     rail_active: color!(0xefecea),
     rail_line: color!(0xdedcda),
-    list_line: color!(0xdcd8d3),
+    list_line: color!(0xdedcda),
     field: color!(0xf6f5f4),
     row_open: color!(0xf6f5f4),
     row_hover: color!(0xfaf9f8),
@@ -177,7 +177,7 @@ const LIGHT: Colors = Colors {
     on_accent: color!(0xffffff),
     read: color!(0x007bfc),
     link: color!(0x027eb5),
-    danger: color!(0xb80531),
+    danger: color!(0xea0038),
     danger_soft: color!(0xfde5eb),
     scrollbar: color!(0xc4c1bc),
 
@@ -403,6 +403,20 @@ pub fn photo_mark(_theme: &Theme) -> container::Style {
         .border(border::rounded(10))
 }
 
+// behind the phone in the bubble of a call
+pub fn call_sign(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).text.scale_alpha(0.07))
+        .border(border::rounded(ROUND))
+}
+
+// behind what stands at the lower end of a small picture
+pub fn tile_fade(theme: &Theme) -> container::Style {
+    film_shade(theme)
+        .color(PHOTO_TEXT)
+        .border(border::rounded(border::bottom(6)))
+}
+
 // the part of a video that is still to come
 pub fn film_line(_colors: &Colors) -> Color {
     PHOTO_TEXT.scale_alpha(0.4)
@@ -412,6 +426,18 @@ pub fn start_card(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(colors(theme).surface)
         .border(border::rounded(28))
+}
+
+// the same surface, only a line around it
+pub fn outlined_card(theme: &Theme) -> container::Style {
+    container::Style::default().border(border::rounded(18).width(1).color(colors(theme).list_line))
+}
+
+// tells something above a list
+pub fn hint_line(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(colors(theme).chip_active)
+        .border(border::rounded(16))
 }
 
 // behind the controls of a video, so they can be seen on any picture

@@ -1,7 +1,9 @@
 mod account;
 mod avatars;
+mod calls;
 mod chats;
 mod contacts;
+mod favorites;
 mod groups;
 mod history;
 mod link;
@@ -15,6 +17,7 @@ mod search;
 mod settings;
 
 pub use avatars::SavedAvatar;
+pub use calls::{Call, CallOutcome, NewCall};
 pub use chats::{Chat, LastMessage};
 pub use contacts::Contact;
 pub use groups::CommonGroup;
@@ -22,7 +25,7 @@ pub use history::{HistoryAnchor, HistoryPart, SavedSticker};
 pub use mentions::Mentioned;
 pub use messages::{
     CardPicture, Collection, LinkCard, Viewable,
-    DELETED, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
+    DELETED, DELETED_BY_ME, FileFacts, Kind, ME, Media, MediaSource, Message, NewMessage, Original, PinnedMessage, Quote, ShownQuote,
     Sent, Status, Target, UnreadMessage,
 };
 pub use reactions::{Reaction, Reactor};
@@ -113,6 +116,7 @@ impl Store {
              DELETE FROM system_messages;
              DELETE FROM saved_stickers;
              DELETE FROM calls;
+             DELETE FROM favorites;
              DELETE FROM group_members;
              DELETE FROM settings WHERE name NOT IN ('theme', 'notifications');",
         )?;

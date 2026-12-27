@@ -18,7 +18,7 @@ use super::Store;
 use super::contacts::choose_name;
 use super::mentions::{Mention, Mentioned, NamedText, name_mentions};
 use super::reactions::{Reaction, reactions_in};
-use crate::whatsapp::{find_mentions, read_card};
+use crate::whatsapp::{find_mentions, read_card, read_quoted};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
@@ -54,6 +54,8 @@ impl Status {
 
 // Text of a message its author took back.
 pub const DELETED: &str = "This message was deleted";
+// shown in its place when it was mine
+pub const DELETED_BY_ME: &str = "You deleted this message";
 
 // stands in for my own id as the sender of messages and reactions
 pub const ME: &str = "me";
@@ -82,6 +84,8 @@ pub enum Kind {
     ViewOnce,
     // it could not be decrypted yet
     Waiting,
+    // a line about a call, its text is one of those of CallOutcome
+    Call,
 }
 
 impl Kind {
@@ -100,6 +104,7 @@ impl Kind {
             Kind::ViewOnce => 10,
             Kind::Waiting => 11,
             Kind::VideoNote => 12,
+            Kind::Call => 13,
         }
     }
 
@@ -117,6 +122,7 @@ impl Kind {
             10 => Kind::ViewOnce,
             11 => Kind::Waiting,
             12 => Kind::VideoNote,
+            13 => Kind::Call,
             _ => Kind::Text,
         }
     }
@@ -167,6 +173,9 @@ pub struct ShownQuote {
     // only known while the quoted message is here
     pub from_me: bool,
     pub text: String,
+    pub kind: Kind,
+    // of a video or a sound
+    pub seconds: Option<u32>,
 }
 
 // A message on its way into the store.
@@ -198,6 +207,7 @@ pub struct NewMessage {
 pub struct Message {
     // stays the same when the message gets its final id
     pub row: i64,
+    pub chat: String,
     pub id: String,
     pub sender: String,
     pub sender_name: String,
@@ -220,6 +230,8 @@ pub struct Message {
     pub is_starred: bool,
     pub is_edited: bool,
     pub is_pinned: bool,
+    // 0 when it was not, 1 for once, more the further it went
+    pub forwarded: u32,
     // the message this one answers
     pub quote: Option<ShownQuote>,
     // most frequent first
@@ -295,12 +307,15 @@ SELECT m.id, COALESCE(l.phone, m.sender), p.full_name, p.push_name, m.from_me,
                  WHERE chat = m.chat AND id = m.quote_id), m.quote_sender = ?5, 0),
        m.file_name, m.file_size, m.seconds, m.pages, m.wave,
        m.played, CASE WHEN m.kind = 0 THEN m.image END,
-       CASE WHEN instr(m.text, '@') THEN m.proto END
+       CASE WHEN instr(m.text, '@') OR (m.quote_id IS NOT NULL AND o.id IS NULL)
+            THEN m.proto END,
+       o.kind, o.seconds, m.chat, m.forwarded
 FROM messages m
 LEFT JOIN id_links l ON l.lid = m.sender
 LEFT JOIN contacts p ON p.id = COALESCE(l.phone, m.sender)
 LEFT JOIN id_links ql ON ql.lid = m.quote_sender
 LEFT JOIN contacts q ON q.id = COALESCE(ql.phone, m.quote_sender)
+LEFT JOIN messages o ON o.chat = m.chat AND o.id = m.quote_id
 ";
 
 // the columns are those of the question above
@@ -316,6 +331,7 @@ fn read_message(connection: &Connection, row: &Row<'_>) -> Result<Message> {
 
     Ok(Message {
         row: row.get(10)?,
+        chat: row.get(33)?,
         id: row.get(0)?,
         sender_name: choose_name(&sender, None, row.get(2)?, row.get(3)?),
         sender,
@@ -340,6 +356,7 @@ fn read_message(connection: &Connection, row: &Row<'_>) -> Result<Message> {
         is_starred: row.get(14)?,
         is_edited,
         is_pinned: row.get(16)?,
+        forwarded: row.get(34)?,
         quote: read_quote(connection, row)?,
         reactions: Vec::new(),
     })
@@ -360,8 +377,20 @@ fn read_quote(connection: &Connection, row: &Row<'_>) -> Result<Option<ShownQuot
     let sender = row.get::<_, Option<String>>(18)?.unwrap_or_default();
     let text = row.get::<_, Option<String>>(19)?.unwrap_or_default();
 
+    // the message itself knows best, but it can be gone or in another chat
+    let (kind, seconds) = match row.get::<_, Option<i64>>(31)? {
+        Some(kind) => (Kind::from_number(kind), row.get(32)?),
+        None => {
+            let answer: Option<Vec<u8>> = row.get(30)?;
+
+            answer.and_then(|answer| read_quoted(&answer)).unwrap_or_default()
+        }
+    };
+
     Ok(Some(ShownQuote {
         id,
+        kind,
+        seconds,
         from_me: row.get(22)?,
         text: name_mentions(connection, &text, None, false)?.text,
         sender_name: choose_name(&sender, None, row.get(20)?, row.get(21)?),
@@ -516,7 +545,7 @@ impl Store {
 
         let mut statement = connection.prepare_cached(
             "SELECT id, address, sender FROM messages
-             WHERE chat = ?1 AND from_me = 0
+             WHERE chat = ?1 AND from_me = 0 AND kind <> 13
              ORDER BY sent_at DESC, rowid DESC
              LIMIT COALESCE((SELECT unread FROM chats WHERE id = ?1), 0)",
         )?;

@@ -38,6 +38,34 @@ pub fn split_emojis(text: &str) -> Vec<(bool, &str)> {
     parts
 }
 
+// none when there is anything else, spaces between them do not count
+pub fn count_emojis(text: &str) -> Option<usize> {
+    let has_only_emojis = split_emojis(text).iter().all(|(is_emoji, part)| *is_emoji || part.trim().is_empty());
+
+    if !has_only_emojis {
+        return None;
+    }
+
+    let mut count = 0;
+    let mut before = ' ';
+    let mut is_half_flag = false;
+
+    for letter in text.chars().filter(|letter| !letter.is_whitespace()) {
+        let is_flag_letter = matches!(letter, '\u{1f1e6}'..='\u{1f1ff}');
+        let is_skin = matches!(letter, '\u{1f3fb}'..='\u{1f3ff}');
+        let ends_flag = is_flag_letter && is_half_flag;
+
+        if !(belongs_to_emoji(letter) || is_skin || before == '\u{200d}' || ends_flag) {
+            count += 1;
+        }
+
+        is_half_flag = is_flag_letter && !ends_flag;
+        before = letter;
+    }
+
+    Some(count)
+}
+
 fn is_picture(letter: char) -> bool {
     matches!(letter, '\u{1f000}'..='\u{1faff}')
 }
@@ -53,6 +81,21 @@ fn belongs_to_emoji(letter: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_looks_like_one_emoji_counts_as_one() {
+        for (text, count) in [
+            ("👋", Some(1)),
+            ("👋🏽 ❤️", Some(2)),
+            ("👨‍👩‍👧", Some(1)),
+            ("🇮🇩🇩🇪", Some(2)),
+            ("1\u{fe0f}\u{20e3}", Some(1)),
+            ("👋 ok", None),
+            ("", Some(0)),
+        ] {
+            assert_eq!(count_emojis(text), count, "{text}");
+        }
+    }
 
     #[test]
     fn emojis_are_kept_whole() {

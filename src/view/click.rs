@@ -7,6 +7,8 @@ use iced::{Element, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme
 pub struct ClickArea<F> {
     button: mouse::Button,
     place: Place,
+    // what lies below gets the click too
+    lets_through: bool,
     on_click: F,
 }
 
@@ -22,6 +24,7 @@ pub fn on_press<F>(on_click: F) -> ClickArea<F> {
     ClickArea {
         button: mouse::Button::Left,
         place: Place::LowerLeft,
+        lets_through: false,
         on_click,
     }
 }
@@ -42,11 +45,21 @@ pub fn on_press_right<F>(on_click: F) -> ClickArea<F> {
     }
 }
 
+// only tells where it was
+pub fn watch_press<F>(on_click: F) -> ClickArea<F> {
+    ClickArea {
+        place: Place::Pointer,
+        lets_through: true,
+        ..on_press(on_click)
+    }
+}
+
 // a menu for a thing opens at the pointer
 pub fn on_right_press<F>(on_click: F) -> ClickArea<F> {
     ClickArea {
         button: mouse::Button::Right,
         place: Place::Pointer,
+        lets_through: false,
         on_click,
     }
 }
@@ -101,7 +114,10 @@ where
         };
 
         shell.publish((self.on_click)(place));
-        shell.capture_event();
+
+        if !self.lets_through {
+            shell.capture_event();
+        }
     }
 
     fn mouse_interaction(
@@ -112,7 +128,7 @@ where
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if self.button == mouse::Button::Left && cursor.is_over(layout.bounds()) {
+        if self.button == mouse::Button::Left && !self.lets_through && cursor.is_over(layout.bounds()) {
             return mouse::Interaction::Pointer;
         }
 

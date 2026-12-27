@@ -9,11 +9,13 @@ use super::super::icon::{Icon, icon};
 use super::super::over::over;
 use super::super::popup::Entry;
 use super::super::style::{self, Pick};
-use super::shared::tile;
+use super::shared::{GAP, tile};
 use crate::app::{
-    App, ChatAction, Info, InfoMessage, Menu, Message, TIMERS, last_actions, open_menu_to,
+    App, ChatAction, Info, InfoMessage, Menu, Message, TIMERS, block_action, favorite_action, last_actions, open_menu_to, split_links,
 };
+use crate::phone::format_phone;
 use crate::store::{Chat, Collection, CommonGroup};
+use crate::whatsapp::Business;
 
 // from the edge of the page to its lines
 pub const SIDE: f32 = 8.0;
@@ -22,6 +24,8 @@ pub const EDGE: f32 = 9.0;
 
 const LINE_HEIGHT: f32 = 53.0;
 const ICON_SIZE: f32 = 24.0;
+// four of them in a line
+const NEWEST_SIZE: f32 = 82.0;
 const GROUP_HEIGHT: f32 = 59.0;
 const GROUP_AVATAR: f32 = 43.0;
 
@@ -50,6 +54,10 @@ impl<'a> Line<'a> {
     }
 
     fn with_count(self, count: u32) -> Self {
+        if count == 0 {
+            return self;
+        }
+
         let count = text(count.to_string())
             .size(13.5)
             .style(style::ink(|colors| colors.secondary));
@@ -105,9 +113,9 @@ pub fn shared_part<'a>(info: &'a Info) -> Element<'a, Message> {
     let show = Message::Info(InfoMessage::ShowShared(Collection::Media));
     let line = Line::new(Icon::Photos, "Media, links and docs", show)
         .with_count(info.facts.shared_count);
-    let tiles = info.facts.newest_media.iter().map(|id| tile(info, id));
+    let tiles = info.facts.newest_media.iter().map(|message| tile(info, message, NEWEST_SIZE));
     let tiles = (!info.facts.newest_media.is_empty())
-        .then(|| container(Row::with_children(tiles).spacing(7)).padding([8, 15]));
+        .then(|| container(Row::with_children(tiles).spacing(GAP)).padding([8.0, EDGE]));
 
     column![divider(), line.view()].push(tiles).into()
 }
@@ -186,6 +194,79 @@ fn encryption_line<'a>(info: &Info) -> Element<'a, Message> {
     .view()
 }
 
+// of a person, a private id says nothing to anybody
+pub fn about_part<'a>(info: &'a Info) -> Option<Element<'a, Message>> {
+    let about = info.about.as_deref().map(String::from);
+    let phone = phone_of(&info.id);
+    let title = match (&about, &phone) {
+        (None, None) => return None,
+        (None, Some(_)) => "Phone number",
+        (Some(_), None) => "About",
+        (Some(_), Some(_)) => "About and phone number",
+    };
+    let has_both = about.is_some() && phone.is_some();
+    let words = |words: String| container(text(words).size(14.5)).padding([8.0, EDGE]);
+
+    let part = column![divider(), heading(String::from(title))]
+        .push(about.map(words))
+        .push(has_both.then(divider))
+        .push(phone.map(words));
+
+    Some(part.into())
+}
+
+pub fn phone_of(id: &str) -> Option<String> {
+    id.strip_suffix("@s.whatsapp.net").map(format_phone)
+}
+
+// what a business tells about itself
+pub fn business_part<'a>(business: &'a Business) -> Element<'a, Message> {
+    let sign = icon(Icon::Info, 18.0, |colors| colors.accent);
+    let title = row![text("This is a business account.").size(14).width(Fill), sign].align_y(Center);
+    let description = business.description.as_deref().map(|words| text(words).size(14.5));
+
+    let mut lines = column![title].push(description).spacing(16);
+
+    for (shape, words) in [
+        (Icon::Place, &business.address),
+        (Icon::Mail, &business.email),
+    ] {
+        let line = words.as_ref().map(|words| business_line(shape, text(words).size(14.5).into()));
+
+        lines = lines.push(line);
+    }
+
+    if !business.hours.is_empty() {
+        let hours = business.hours.iter().map(|(day, hours)| {
+            let day = text(day).size(14).width(90);
+
+            row![day, text(hours).size(14)].into()
+        });
+
+        lines = lines.push(business_line(Icon::Clock, Column::with_children(hours).spacing(4).into()));
+    }
+
+    for website in &business.websites {
+        // only what is surely a web address can be opened
+        let address = split_links(website).into_iter().find_map(|part| part.address);
+        let words = button(text(website).size(14.5))
+            .padding(0)
+            .style(style::plain_button)
+            .on_press_maybe(address.map(Message::OpenLink));
+
+        lines = lines.push(business_line(Icon::Link, words.into()));
+    }
+
+    // its line is as wide as all the others
+    let lines = container(lines).padding(Padding::from([16.0, EDGE]));
+
+    column![divider(), lines].into()
+}
+
+fn business_line<'a>(shape: Icon, words: Element<'a, Message>) -> Element<'a, Message> {
+    row![icon(shape, 20.0, |colors| colors.secondary), words].spacing(14).into()
+}
+
 pub fn common_groups<'a>(app: &'a App, info: &'a Info) -> Option<Element<'a, Message>> {
     let groups = &info.facts.groups;
     let title = match groups.len() {
@@ -228,13 +309,15 @@ fn actions(app: &App, info: &Info) -> Vec<ChatAction> {
     let is_blocked = app.is_blocked(&info.id);
 
     match app.chat(&info.id) {
-        Some(chat) => [vec![ChatAction::Export], last_actions(chat, is_blocked)].concat(),
-        None => crate::app::block_action(is_blocked).into_iter().collect(),
+        Some(chat) => [vec![favorite_action(chat), ChatAction::Export], last_actions(chat, is_blocked)].concat(),
+        None => block_action(is_blocked).into_iter().collect(),
     }
 }
 
 pub fn last_part<'a>(app: &App, info: &Info) -> Option<Element<'a, Message>> {
-    const ORDER: [ChatAction; 7] = [
+    const ORDER: [ChatAction; 9] = [
+        ChatAction::AddFavorite,
+        ChatAction::RemoveFavorite,
         ChatAction::Export,
         ChatAction::Clear,
         ChatAction::LeaveGroup,
@@ -265,8 +348,12 @@ fn action_line<'a>(info: &Info, action: ChatAction) -> Element<'a, Message> {
     let is_group = info.id.ends_with("@g.us");
     let label = match action {
         ChatAction::Report if is_group => String::from("Report group"),
+        ChatAction::Report if info.business.is_some() => String::from("Report business"),
         ChatAction::Report | ChatAction::Block | ChatAction::Unblock => {
-            format!("{label} {}", info.name)
+            // a name they chose themselves could be anyone's
+            let phone = phone_of(&info.id).filter(|_| !info.facts.is_saved);
+
+            format!("{label} {}", phone.as_ref().unwrap_or(&info.name))
         }
         _ => label,
     };

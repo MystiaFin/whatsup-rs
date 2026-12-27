@@ -1,4 +1,6 @@
-use super::{App, Search};
+use iced::Task;
+
+use super::{App, Message, Search};
 use crate::store::Chat;
 
 // which chats the list shows
@@ -6,6 +8,7 @@ use crate::store::Chat;
 pub enum Filter {
     All,
     Unread,
+    Favorites,
     Groups,
     // a page of its own, archived chats are in none of the others
     Archived,
@@ -18,6 +21,7 @@ impl Filter {
             _ if chat.is_archived => false,
             Filter::All => true,
             Filter::Unread => chat.is_unread(),
+            Filter::Favorites => chat.is_favorite,
             Filter::Groups => chat.is_group(),
         }
     }
@@ -33,10 +37,14 @@ impl App {
         }
     }
 
-    pub(super) fn show_all_chats(&mut self) {
+    pub(super) fn show_all_chats(&mut self) -> Task<Message> {
+        let leave = self.leave_calls();
+
         self.side = None;
         self.filter = Filter::All;
         self.search = Search::default();
+
+        leave
     }
 }
 
@@ -57,6 +65,7 @@ mod tests {
             is_marked_unread: false,
             mentions: 0,
             has_left: false,
+            is_favorite: false,
         }
     }
 
@@ -64,7 +73,8 @@ mod tests {
     fn filters_pick_the_right_chats() {
         let read = chat("1@s.whatsapp.net", 0);
         let unread = chat("2@s.whatsapp.net", 4);
-        let group = chat("5@g.us", 0);
+        let mut group = chat("5@g.us", 0);
+        group.is_favorite = true;
         let mut marked = chat("3@s.whatsapp.net", 0);
         marked.is_marked_unread = true;
         let mut archived = chat("6@g.us", 1);
@@ -75,6 +85,7 @@ mod tests {
 
         assert_eq!(allowed_by(Filter::All), [true, true, true, true, false]);
         assert_eq!(allowed_by(Filter::Unread), [false, true, false, true, false]);
+        assert_eq!(allowed_by(Filter::Favorites), [false, false, true, false, false]);
         assert_eq!(allowed_by(Filter::Groups), [false, false, true, false, false]);
         assert_eq!(allowed_by(Filter::Archived), [false, false, false, false, true]);
     }

@@ -1,10 +1,12 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use super::super::Store;
+use super::super::calls::has_other_line;
 use super::super::contacts::resolve_id;
 use super::super::receipts::apply_early_receipts;
 use super::super::removal::{forget_file_facts, forget_view_once, mark_deleted, remove_file};
 use super::{DELETED, Kind, NewMessage, SAME_AUTHOR};
+use crate::whatsapp::read_forwarded;
 
 impl Store {
     // Returns false when the message was already stored.
@@ -24,6 +26,11 @@ impl Store {
             )?;
         }
 
+        // it was written down here already
+        if message.kind == Kind::Call && has_other_line(&connection, &chat, &message.id, message.sent_at)? {
+            return Ok(false);
+        }
+
         let media = message.media.as_ref();
         let quote = message.quote.as_ref();
         let facts = media.map(|media| &media.facts);
@@ -34,9 +41,9 @@ impl Store {
                  (chat, id, address, sender, from_me, text, sent_at, status,
                   image, kind, media_width, media_height, proto, starred, edited, expires_at,
                   quote_id, quote_sender, quote_text, file_name, file_size, seconds, pages,
-                  wave, played)
+                  wave, played, forwarded)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
             params![
                 chat,
                 message.id,
@@ -63,6 +70,7 @@ impl Store {
                 facts.and_then(|facts| facts.pages),
                 facts.and_then(|facts| facts.wave.as_ref()),
                 message.is_played,
+                message.proto.as_deref().map_or(0, read_forwarded),
             ],
         )?;
 

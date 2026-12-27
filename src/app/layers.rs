@@ -1,7 +1,7 @@
 use iced::widget::image::Handle;
 use iced::{Point, Task, Vector};
 
-use super::{App, ChatAction, Filter, ForwardDialog, Message, Search};
+use super::{NumberMessage, NewCallDialog, App, ChatAction, Filter, ForwardDialog, Message, Search};
 use crate::store::Reactor;
 use crate::whatsapp::Member;
 
@@ -54,6 +54,12 @@ pub enum Menu {
     PinTime(String),
     // what to do with one that was not sent
     Failed(String),
+    // above the list of calls
+    Calls,
+    // the id of a call
+    Call(String),
+    // a phone number in digits
+    Number(String),
     // who gave which emoji
     Reactors {
         id: String,
@@ -69,12 +75,15 @@ pub enum Dialog {
     Forward(ForwardDialog),
     // which chat gets it, with what is typed to find the chat
     SendDocument(String),
+    NewCall(NewCallDialog),
     // a chat, and what happens to it after a yes
     Chat { id: String, action: ChatAction },
     // how long new messages of a chat stay, none when nobody knows what it is now
     Timer { id: String, current: Option<u32> },
     RemoveMember(Member),
     DeleteChats(Vec<String>),
+    DeleteCalls(Vec<String>),
+    ClearCalls,
     LogOut,
 }
 
@@ -99,6 +108,10 @@ impl App {
 
         if self.viewer.take().is_some() {
             return Task::none();
+        }
+
+        if let Some(back) = self.step_back_in_calls() {
+            return back;
         }
 
         if self.new_voice.take().is_some() || self.close_pictures() {
@@ -130,7 +143,7 @@ impl App {
 }
 
 impl Message {
-    // only a menu has a place
+    // only a menu and a pressed number have a place
     pub fn moved_by(self, distance: Vector) -> Self {
         match self {
             Self::OpenMenu(menu, at) => {
@@ -138,6 +151,7 @@ impl Message {
 
                 Self::OpenMenu(menu, Anchor { point, ..at })
             }
+            Self::Number(NumberMessage::PressedAt(place)) => Self::Number(NumberMessage::PressedAt(place + distance)),
             other => other,
         }
     }

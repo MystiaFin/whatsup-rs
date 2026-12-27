@@ -69,7 +69,17 @@ pub fn chip(is_active: bool) -> impl Fn(&Theme, button::Status) -> button::Style
 }
 
 // The part of the app that is open.
-pub fn rail_button(theme: &Theme, _status: button::Status) -> button::Style {
+pub fn rail_button(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        if is_open {
+            open_rail_button(theme)
+        } else {
+            round_button(theme, status)
+        }
+    }
+}
+
+fn open_rail_button(theme: &Theme) -> button::Style {
     button::Style {
         background: Some(Background::Color(colors(theme).rail_active)),
         border: border::rounded(ROUND),
@@ -236,7 +246,7 @@ pub fn tab(is_open: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
         let colors = colors(theme);
 
         button::Style {
-            text_color: if is_open { colors.accent } else { colors.secondary },
+            text_color: if is_open { colors.text } else { colors.secondary },
             ..button::Style::default()
         }
     }

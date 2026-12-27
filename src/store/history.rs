@@ -139,21 +139,12 @@ impl Store {
         Ok(())
     }
 
-    pub fn add_call(&self, id: &str, started_at: i64, proto: &[u8]) -> Result<()> {
-        self.lock().execute(
-            "INSERT OR REPLACE INTO calls (id, started_at, proto) VALUES (?1, ?2, ?3)",
-            params![id, started_at, proto],
-        )?;
-
-        Ok(())
-    }
-
     // the first message the phone also knows
     pub fn oldest_message(&self, chat: &str) -> Result<Option<HistoryAnchor>> {
         self.lock()
             .query_row(
                 "SELECT address, id, from_me, sent_at FROM messages
-                 WHERE chat = ?1 AND status >= ?2
+                 WHERE chat = ?1 AND status >= ?2 AND kind <> 13
                  ORDER BY sent_at, rowid
                  LIMIT 1",
                 params![chat, Status::Sent.to_number()],

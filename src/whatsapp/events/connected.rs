@@ -17,11 +17,12 @@ const CHAT_FACTS: [WAPatchName; 2] = [WAPatchName::RegularLow, WAPatchName::Regu
 // a connection that comes and goes must not ask again each time
 static WAS_ASKED: AtomicBool = AtomicBool::new(false);
 
-// earlier versions ignored these. this only reads, the answers arrive as events
+// earlier versions ignored these, and a phone without favorites never says so by itself.
+// this only reads, the answers arrive as events
 pub fn load_missing_chat_facts(client: Arc<Client>, store: Arc<Store>) {
-    match store.setting(RESYNC_CHATS) {
-        Ok(Some(_)) => {}
-        Ok(None) => return,
+    match is_complete(&store) {
+        Ok(false) => {}
+        Ok(true) => return,
         Err(error) => {
             log::error!("failed to read what is missing: {error}");
             return;
@@ -53,10 +54,16 @@ pub fn load_missing_chat_facts(client: Arc<Client>, store: Arc<Store>) {
             return;
         };
 
-        if let Err(error) = store.remove_setting(RESYNC_CHATS) {
+        let noted = store.remove_setting(RESYNC_CHATS).and_then(|()| store.note_favorites_known());
+
+        if let Err(error) = noted {
             log::error!("failed to note that pins are loaded: {error}");
         }
     });
+}
+
+fn is_complete(store: &Store) -> rusqlite::Result<bool> {
+    Ok(store.setting(RESYNC_CHATS)?.is_none() && store.knows_favorites()?)
 }
 
 pub fn load_groups(client: Arc<Client>, store: Arc<Store>, mut updates: Sender<Update>) {

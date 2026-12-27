@@ -2,6 +2,7 @@ mod animation;
 mod avatar;
 mod bubble;
 mod call;
+mod calls;
 mod chat_menu;
 mod chat_selection;
 mod click;
@@ -64,7 +65,7 @@ pub mod wallpaper;
 use iced::widget::{Space, center, container, row, stack, text};
 use iced::{Element, Fill};
 
-use crate::app::{App, Dialog, Layer, Message, Panel, Screen, read_event};
+use crate::app::{App, Dialog, Layer, Message, Panel, Screen, SidePage, read_event};
 use events::with_events;
 use over::over;
 use soft_shadow::lifted;
@@ -138,6 +139,10 @@ fn chats(app: &App) -> Element<'_, Message> {
         sidebar::view(app),
         vertical_line(|colors| colors.list_line),
     ];
+
+    if let Some(SidePage::Calls(page)) = &app.side {
+        return screen.push(calls::beside_list(app, page)).into();
+    }
 
     if let (Some(chat), Some(page)) = (&app.open_chat, app.picture_page()) {
         return screen.push(pictures::page(chat, page)).into();

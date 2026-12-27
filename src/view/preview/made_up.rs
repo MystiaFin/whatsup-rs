@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use image::{Rgba, RgbaImage};
+use whatsapp_rust::prelude::{MessageField, ProtoMessage, wa};
 
 use crate::store::{FileFacts, Kind, ME, Media, NewMessage, Quote, Seen, Status, Store};
 
@@ -67,7 +68,7 @@ pub fn add(store: &Store, id: &str, line: Line<'_>) {
                 facts: FileFacts {
                     name: is_document.then(|| "Route and packing list.pdf".into()),
                     size: Some(1_300_000),
-                    seconds: (!is_document).then_some(65),
+                    seconds: (!is_document && line.kind != Kind::Photo).then_some(65),
                     pages: is_document.then_some(12),
                     wave: (line.kind == Kind::Voice).then(|| (0..64_u32).map(|bar| (bar * 37 % 101) as u8).collect()),
                 },
@@ -85,9 +86,42 @@ fn seen(read_at: Option<i64>) -> Seen {
     }
 }
 
+fn add_forwarded(store: &Store, chat: &str) {
+    for (id, from_me, score) in [("f1", false, 1), ("f2", true, 7)] {
+        let mut context = wa::ContextInfo::default();
+        context.is_forwarded = Some(true);
+        context.forwarding_score = Some(score);
+
+        let mut words = wa::message::ExtendedTextMessage::default();
+        words.text = Some("Passed on".into());
+        words.context_info = MessageField::some(context);
+
+        let mut message = wa::Message::default();
+        message.extended_text_message = MessageField::some(words);
+
+        store
+            .add_message(&NewMessage {
+                chat: chat.into(),
+                id: id.into(),
+                sender: if from_me { ME } else { chat }.into(),
+                from_me,
+                text: "Passed on".into(),
+                sent_at: chrono::Utc::now().timestamp() - 52 * 60,
+                proto: Some(message.encode_to_vec()),
+                ..NewMessage::default()
+            })
+            .unwrap();
+    }
+}
+
 // a short one with a long quote, and the other way round
+const FORMATS: &str = "5@s.whatsapp.net";
+const LONG: &str = "One\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen";
+
 fn add_answers(store: &Store, chat: &str, sender: &str) {
     let answers = [
+        ("a3", ME, "Nice", "photo", "Photo"),
+        ("a4", sender, "I will bring the shoes this time, promised", "captioned", "The wall from last time, it has a caption that is wider than the photo above it"),
         ("a1", ME, "Yes", "g04", "A longer message that wraps over more than one line, so the time has to find its place\nsecond line\nthird\nfourth"),
         ("a2", sender, "This is a longer answer to a short message, it wraps too when the bubble is full", "g03", "Me"),
     ];
@@ -100,7 +134,8 @@ fn add_answers(store: &Store, chat: &str, sender: &str) {
                 sender: sender.into(),
                 from_me: sender == ME,
                 text: text.into(),
-                sent_at: chrono::Utc::now().timestamp() - 40,
+                // those to photos are further up
+                sent_at: chrono::Utc::now().timestamp() - if matches!(id, "a3" | "a4") { 85 * 60 } else { 40 },
                 quote: Some(Quote {
                     id: quote_id.into(),
                     sender: "2@s.whatsapp.net".into(),
@@ -142,7 +177,7 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
                 place at the end of the last line and never on top of a word.";
     let link = "https://example.com/a/very/long/address/without/any/blank/that/still/has/to/wrap/somewhere/or/it/would/leave/the/bubble/on/the/right";
 
-    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 45] = [
+    let lines: [(&str, &str, &str, &str, i64, Status, Kind); 53] = [
         ("g01", GROUP, ANA, "Who is coming on Saturday?", 3 * DAY, Sent, Text),
         ("g02", GROUP, ANA, "We leave early", 3 * DAY - 1, Sent, Text),
         ("g03", GROUP, "me", "Me", 3 * DAY - 2, Read, Text),
@@ -165,6 +200,14 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
         ("unsupported", GROUP, ANA, "", 26, Sent, Unsupported),
         ("waiting", GROUP, BIMA, "", 25, Sent, Waiting),
         ("gone", GROUP, ANA, "x", 1, Sent, Text),
+        ("w1", FORMATS, "me", "*Bold*, _italic_, ~gone~ and `code`, *_both_*, but 2*3*4 and snake_case_name stay\n- one\n- two with a very long line that goes on and on until it wraps around\n1. first\n> someone said this\n> and that, on more than one line, so the bar has to be as high as the words\nthen", 60, Read, Text),
+        ("w2", FORMATS, FORMATS, "```\nlet total = first + second;\n    print(total);\n```", 59, Sent, Text),
+        ("w3", FORMATS, FORMATS, "👋🏽", 58, Sent, Text),
+        ("w4", FORMATS, "me", "🎉🎉", 57, Read, Text),
+        ("w5", FORMATS, FORMATS, "🇮🇩 👨‍👩‍👧 ❤️", 56, Sent, Text),
+        ("w6", FORMATS, FORMATS, "Write to shop@example.com or call +1 202-555-0143, see https://example.com/_a_", 55, Sent, Text),
+        ("w7", FORMATS, "me", LONG, 54, Read, Text),
+        ("w8", FORMATS, "me", "gone", 53, Read, Text),
         ("p1", ANA, ANA, "I packed the blue tent", DAY, Sent, Text),
         ("p2", BIMA, "me", "Bring two ropes please", DAY + 5, Read, Text),
         ("lost-photo", BIMA, BIMA, "", DAY + 10, Sent, Photo),
@@ -239,6 +282,8 @@ pub fn made_up_store(folder: &Path) -> Arc<Store> {
     store.add_receipt(GROUP, "g10", ANA, seen(Some(1_700_000_000))).unwrap();
     store.add_receipt(GROUP, "g10", BIMA, seen(None)).unwrap();
     add_answers(&store, GROUP, ANA);
+    add_forwarded(&store, FORMATS);
+    store.delete_message(FORMATS, "w8", "me", true).unwrap();
 
     for group in [GROUP, "101@g.us"] {
         store.set_group_members(group, &[ANA, BIMA, "3@s.whatsapp.net"].map(String::from)).unwrap();

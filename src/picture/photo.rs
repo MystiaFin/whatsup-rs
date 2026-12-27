@@ -1,5 +1,6 @@
 use iced::widget::image::Handle;
-use image::imageops::FilterType;
+use iced::Size;
+use image::imageops::{FilterType, crop_imm};
 use image::{DynamicImage, RgbaImage};
 
 use super::{decode_still, fill, round_corners, to_handle};
@@ -145,6 +146,19 @@ pub fn decode_tile(file: &[u8], width: u32, height: u32, radius: f32) -> Result<
     round_corners(&mut tile, radius);
 
     Ok(to_handle(tile))
+}
+
+// for the right end of a box, only its corners on that side are round. the size is logical
+pub fn decode_quoted(file: &[u8], size: Size, radius: f32, scale: f32) -> Result<Handle, String> {
+    let picture = decode_still(file, LONGEST_PHOTO_SIDE)?;
+    let pixels = |length: f32| (length * scale).round().max(1.0) as u32;
+    let (width, height, left) = (pixels(size.width), pixels(size.height), pixels(radius));
+
+    // the round corners on the left are cut away again
+    let mut tile = fill(&picture, width + left, height).into_rgba8();
+    round_corners(&mut tile, radius * scale);
+
+    Ok(to_handle(crop_imm(&tile, left, 0, width, height).to_image()))
 }
 
 fn shade_end(picture: &mut RgbaImage, reach: f32) {

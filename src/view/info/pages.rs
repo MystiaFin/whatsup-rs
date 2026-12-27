@@ -7,7 +7,7 @@ use super::super::sidebar::list_row;
 use super::super::spinner::spinner;
 use super::super::{page, style, time};
 use super::sections::SIDE;
-use crate::app::{Info, InfoMessage, Message, SearchMessage};
+use crate::app::{Info, InfoMessage, Message, SearchMessage, plain_words};
 use crate::store;
 use crate::whatsapp;
 
@@ -32,7 +32,7 @@ pub fn starred<'a>(info: &'a Info, messages: &'a [store::Message]) -> Element<'a
         let first_line = row![ellipsis(sender, 14.5, |colors| colors.text), date]
             .spacing(8)
             .align_y(Center);
-        let words = whatsapp::preview(&message.text, message.kind);
+        let words = plain_words(whatsapp::preview(&message.text, message.kind));
         let words = ellipsis(words, 13.5, |colors| colors.secondary);
         let open = SearchMessage::OpenHit(info.id.clone(), message.id.clone());
 

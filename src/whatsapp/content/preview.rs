@@ -14,7 +14,7 @@ pub fn preview(text: &str, kind: Kind) -> &str {
         Kind::VideoNote => "Video message",
         Kind::Voice => "Voice message",
         Kind::Audio => "Audio",
-        Kind::Photo | Kind::Video | Kind::Gif | Kind::Document | Kind::Text => first_line,
+        Kind::Photo | Kind::Video | Kind::Gif | Kind::Document | Kind::Text | Kind::Call => first_line,
         Kind::Unsupported => "Message not supported here",
         Kind::ViewOnce => "View once message",
         Kind::Waiting => "Waiting for this message",
@@ -26,7 +26,7 @@ pub fn quote_text(text: &str, kind: Kind) -> String {
     const LONGEST: usize = 400;
 
     let words = match kind {
-        Kind::Text => text,
+        Kind::Text | Kind::Call => text,
         kind if kind.has_file() && !text.is_empty() => text,
         _ => preview(text, kind),
     };

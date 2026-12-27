@@ -2,7 +2,6 @@ use whatsapp_rust::prelude::wa;
 
 use wa::hydrated_template_button::HydratedButton;
 use wa::message::buttons_response_message::Response;
-use wa::message::call_log_message::CallOutcome;
 use wa::message::template_message::Format;
 
 // words for kinds the app has no view for yet, none when there are no words either
@@ -52,15 +51,10 @@ fn describe_card(message: &wa::Message) -> Option<String> {
         return Some(describe_event(event));
     }
 
-    if let Some(invite) = message.group_invite_message.as_option() {
-        let label = label("invitation to a group", invite.group_name.as_deref());
+    let invite = message.group_invite_message.as_option()?;
+    let label = label("invitation to a group", invite.group_name.as_deref());
 
-        return Some(add_caption(&label, invite.caption.as_deref()));
-    }
-
-    let call = message.call_log_messsage.as_option()?;
-
-    Some(describe_call(call))
+    Some(add_caption(&label, invite.caption.as_deref()))
 }
 
 // the same thing under several names, one for each time WhatsApp changed it
@@ -107,25 +101,6 @@ fn format_start(unix_seconds: i64) -> Option<String> {
     let local_start = start.with_timezone(&chrono::Local);
 
     Some(local_start.format("%d/%m/%Y %H:%M").to_string())
-}
-
-fn describe_call(call: &wa::message::CallLogMessage) -> String {
-    let kind = if call.is_video == Some(true) {
-        "video call"
-    } else {
-        "voice call"
-    };
-
-    let was_answered = matches!(
-        call.call_outcome,
-        Some(CallOutcome::CONNECTED | CallOutcome::ACCEPTED_ELSEWHERE | CallOutcome::ONGOING)
-    );
-
-    if was_answered {
-        return format!("[{kind}]");
-    }
-
-    format!("[missed {kind}]")
 }
 
 // the buttons only work on the phone, their names are still part of what was said

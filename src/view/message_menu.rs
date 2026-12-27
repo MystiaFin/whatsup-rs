@@ -10,7 +10,8 @@ use super::icon::{Icon, icon};
 use super::over::over;
 use super::popup::{self, Entry};
 use super::style;
-use crate::app::{Anchor, App, Menu, Message, MessageAction, actions_for, can_be_answered, open_menu_to};
+use crate::phone::format_phone;
+use crate::app::{NewChatMessage, NumberMessage, Anchor, App, Menu, Message, MessageAction, actions_for, can_be_answered, open_menu_to};
 use crate::store::{self, ME, Reactor};
 use crate::whatsapp::PinDuration;
 
@@ -155,6 +156,20 @@ fn emoji_row<'a>(message: &store::Message) -> Row<'a, Message> {
     }
 
     line
+}
+
+// for a phone number in a message
+pub fn number<'a>(digits: &str) -> Element<'a, Message> {
+    let shown = format_phone(digits);
+    let chat = Message::NewChat(NewChatMessage::ChatWith(shown.clone()));
+    let copy = Message::Number(NumberMessage::Copy(String::from(digits)));
+    let add = Message::Number(NumberMessage::Add(String::from(digits)));
+
+    popup::menu(vec![vec![
+        Entry::new(Icon::Bubble, format!("Chat with {shown}"), chat),
+        Entry::new(Icon::Copy, "Copy phone number", copy),
+        Entry::new(Icon::AddPersonLine, "Add to contacts", add),
+    ]])
 }
 
 pub fn unsent<'a>(message: &store::Message) -> Element<'a, Message> {

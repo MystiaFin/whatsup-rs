@@ -1,6 +1,7 @@
 use iced::widget::svg::{Handle, Svg};
 
 use super::style::{self, Pick};
+use crate::store::Kind;
 
 // Drawn for this app. The colour in the file does not matter, the theme replaces it.
 macro_rules! outline {
@@ -23,10 +24,20 @@ pub enum Icon {
     AddGroupLine,
     AddPerson,
     AddPersonLine,
+    Heart,
     Call,
+    AddCall,
+    CallIn,
+    CallOut,
+    Chat,
+    BellOff,
+    VideoFilled,
+    VideoIn,
+    VideoOut,
     HangUp,
     MicrophoneOff,
     Mail,
+    Place,
     Archive,
     Back,
     Bell,
@@ -103,6 +114,20 @@ pub enum Icon {
 }
 
 impl Icon {
+    // stands before the name of what was sent
+    pub fn of_kind(kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Photo => Some(Icon::Photo),
+            Kind::Sticker | Kind::LottieSticker => Some(Icon::Sticker),
+            Kind::Video | Kind::Gif | Kind::VideoNote => Some(Icon::Video),
+            Kind::Voice => Some(Icon::Microphone),
+            Kind::Audio => Some(Icon::Sound),
+            Kind::Document => Some(Icon::Document),
+            Kind::Call => Some(Icon::Call),
+            Kind::Text | Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => None,
+        }
+    }
+
     fn source(self) -> &'static str {
         match self {
             Icon::Archive => outline!(
@@ -122,14 +147,50 @@ impl Icon {
                 "<circle cx='8' cy='8.500' r='2.900'/><path d='M2.500 18v-1.300c0-2.200 2.700-3.300 5.500-3.300s5.500 1.100 5.500 3.300V18z
                  M12.800 5.700a3 3 0 0 1 0 5.600M15.500 13.700c1.300.6 2 1.500 2 2.800V18M19 7.800v5.600M16.200 10.600h5.600'/>"
             ),
+            Icon::Heart => outline!(
+                "0 0 24 24",
+                "<path d='M12 20l-1.300-1.200C6 14.500 3 11.800 3 8.500 3 5.900 5 4 7.500 4c1.700 0 3.400.900 4.500 2.300C13.100 4.900 14.800 4 16.500 4 19 4 21 5.900 21 8.500c0 3.300-3 6-7.700 10.300z'/>"
+            ),
             Icon::AddPersonLine => outline!(
                 "0 0 24 24",
                 "<circle cx='9.500' cy='8.500' r='3.200'/>
                  <path d='M3 18.500v-1.500c0-2.300 3.200-3.500 6.500-3.500s6.500 1.200 6.500 3.500v1.500zM19 7v5.600M16.200 9.800h5.600'/>"
             ),
-            Icon::Call => outline!(
+            Icon::Call => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path d='M6.540 5c.060.890.210 1.760.450 2.590l-1.200 1.200c-.410-1.200-.670-2.470-.760-3.790zM16.400 17.020c.850.240 1.720.390 2.600.450v1.490c-1.320-.090-2.590-.350-3.800-.750zM7.500 3H4c-.550 0-1 .450-1 1 0 9.390 7.610 17 17 17 .550 0 1-.450 1-1v-3.490c0-.550-.450-1-1-1-1.240 0-2.450-.2-3.570-.570-.100-.040-.210-.050-.310-.050-.260 0-.510.100-.710.290l-2.200 2.200c-2.830-1.450-5.150-3.760-6.590-6.590l2.200-2.200c.280-.280.360-.670.250-1.020C8.700 6.450 8.500 5.250 8.500 4c0-.550-.450-1-1-1z' fill-rule='evenodd'/></svg>"
+            }
+            Icon::CallIn => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M20 15.500c-1.250 0-2.450-.2-3.570-.570-.350-.110-.740-.030-1.020.240l-2.200 2.200c-2.830-1.440-5.150-3.750-6.590-6.580l2.200-2.210c.280-.270.360-.660.250-1.010C8.700 6.450 8.500 5.250 8.500 4c0-.550-.450-1-1-1H4c-.550 0-1 .450-1 1 0 9.390 7.610 17 17 17 .550 0 1-.450 1-1v-3.500c0-.550-.450-1-1-1zM18 9h-2.590l5.020-5.020-1.410-1.410L14 7.590V5h-2v6h6V9z'/></svg>"
+            }
+            Icon::CallOut => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M20 15.500c-1.250 0-2.450-.2-3.570-.570-.350-.110-.740-.030-1.020.240l-2.200 2.200c-2.830-1.440-5.150-3.750-6.590-6.580l2.200-2.210c.280-.270.360-.660.250-1.010C8.700 6.450 8.500 5.250 8.500 4c0-.550-.450-1-1-1H4c-.550 0-1 .450-1 1 0 9.390 7.610 17 17 17 .550 0 1-.450 1-1v-3.500c0-.550-.450-1-1-1zM14.430 4.570h2.590l-5.020 5.020 1.410 1.410L18.430 5.980v2.590h2v-6h-6z'/></svg>"
+            }
+            Icon::AddCall => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M20 15.500c-1.250 0-2.450-.2-3.570-.570-.350-.110-.740-.030-1.020.240l-2.200 2.200c-2.830-1.440-5.150-3.750-6.590-6.580l2.200-2.210c.280-.270.360-.660.250-1.010C8.700 6.450 8.500 5.250 8.500 4c0-.550-.450-1-1-1H4c-.550 0-1 .450-1 1 0 9.390 7.610 17 17 17 .550 0 1-.450 1-1v-3.500c0-.550-.450-1-1-1zM17 3v3h-3v2h3v3h2V8h3V6h-3V3z'/></svg>"
+            }
+            Icon::VideoFilled => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M5 6h10a2 2 0 0 1 2 2v2.500l4-3.500v10l-4-3.500V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z'/></svg>"
+            }
+            Icon::VideoOut => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M5 6h10a2 2 0 0 1 2 2v2.500l4-3.500v10l-4-3.500V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM8.500 9v1.600h2.600L6.900 14.800l1.100 1.100 4.200-4.200v2.600h1.600V9z'/></svg>"
+            }
+            Icon::VideoIn => {
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+                 <path fill-rule='evenodd' d='M5 6h10a2 2 0 0 1 2 2v2.500l4-3.500v10l-4-3.500V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM12.200 15.900v-1.600h-2.600l4.200-4.200-1.100-1.100-4.200 4.200v-2.600H6.900v5.300z'/></svg>"
+            }
+            Icon::BellOff => outline!(
                 "0 0 24 24",
-                "<path d='M6.500 3.500h3l1.500 4.500-2 1.500a12 12 0 0 0 5.500 5.500l1.500-2 4.500 1.500v3a2.500 2.500 0 0 1-2.700 2.500C10.500 19.300 4.700 13.500 4 6.200a2.500 2.500 0 0 1 2.500-2.700z'/>"
+                "<path d='M6.800 17.500V11a5.300 5.300 0 0 1 .8-2.800M10.300 5.500A5.300 5.300 0 0 1 17.300 11v3.300M4.800 17.500h12.700M12 3.300v2M10.300 20.300h3.400M3 4l17.500 17.500'/>"
+            ),
+            Icon::Chat => outline!(
+                "0 0 24 24",
+                "<path d='M3.300 5.300h17.200v13.400H6.300V9zM9.800 10h7.200M9.800 13.900h7.200'/>"
             ),
             Icon::HangUp => outline!(
                 "0 0 24 24",
@@ -138,6 +199,10 @@ impl Icon {
             Icon::MicrophoneOff => outline!(
                 "0 0 24 24",
                 "<path d='M9 9v2.500a3 3 0 0 0 4.700 2.400M15 11V6.500a3 3 0 0 0-5.700-1.300M5.500 11.500a6.500 6.500 0 0 0 10 5.500M18.500 11.500a6.500 6.500 0 0 1-.700 3M12 18v3M4 3l16 17'/>"
+            ),
+            Icon::Place => outline!(
+                "0 0 24 24",
+                "<path d='M12 21c4.5-4.7 6.7-8.2 6.7-11a6.7 6.7 0 0 0-13.4 0c0 2.8 2.2 6.3 6.7 11z'/><circle cx='12' cy='10' r='2.3'/>"
             ),
             Icon::Mail => outline!(
                 "0 0 24 24",
@@ -316,7 +381,7 @@ impl Icon {
             ),
             Icon::Dots => outline!(
                 "0 0 24 24",
-                "<path stroke-width='3' d='M12 5.5v.01M12 12v.01M12 18.5v.01'/>"
+                "<path stroke-width='4' d='M12 5.7v.01M12 12v.01M12 18.3v.01'/>"
             ),
             Icon::Profile => outline!(
                 "0 0 24 24",

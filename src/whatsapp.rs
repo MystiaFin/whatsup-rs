@@ -1,7 +1,9 @@
 mod account;
 mod activity;
 mod avatar;
+mod business;
 mod call;
+mod call_log;
 mod chat_change;
 mod contacts;
 mod content;
@@ -29,15 +31,17 @@ pub use contacts::{
     ContactToSave, GroupToCreate, create_group, find_number, find_username, read_number,
     save_contact,
 };
-pub use content::{find_mentions, notice, preview, quote_text, read_card, read_stored_card, read_stored_file, read_wave};
+pub use call_log::read_with;
+pub use content::{find_mentions, notice, preview, quote_text, quoted_thumbnail, read_card, read_forwarded, read_quoted, read_stored_call, read_stored_card, read_stored_file, read_wave};
 pub use download::{MediaProblem, MediaRequest};
-pub use forward::{Forward, forward};
+pub use forward::{ContactCard, Forward, forward};
 pub use group::{Group, GroupChange, Member, load_group};
 pub use history::request_history;
 pub use media::{PictureSource, prepare_avatar};
 pub use new_file::{Prepared, PreparedFile, prepare};
 pub use message::{MessageChange, PinDuration, ReportedFrom};
 pub use outbox::{SendResult, send_unsent};
+pub use business::{Business, load_business};
 pub use people::{load_about, load_blocked, load_security_code, set_blocked};
 pub use profile::{Username, load_username, set_own_about, set_own_name, set_own_picture};
 pub use read_marks::{mark_played, mark_read};

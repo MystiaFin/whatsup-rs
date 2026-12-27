@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use iced::futures::SinkExt;
 use iced::futures::channel::mpsc::Sender;
-use whatsapp_rust::prelude::{Client, Event};
+use whatsapp_rust::prelude::{Client, Event, ProtoMessage};
 use whatsapp_rust::types::events::{GroupUpdate, Receipt};
 use whatsapp_rust::types::presence::ReceiptType;
 use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
@@ -16,6 +16,7 @@ use whatsapp_rust::wacore_binary::JidExt;
 use super::account::link_number;
 use super::activity::{read_activity, read_presence};
 use super::call::read_call;
+use super::call_log::{read_ended_elsewhere, read_missed, read_record, read_sync};
 use super::{StopReason, Update, history};
 use crate::paths;
 use crate::store::{Seen, Status, Store};
@@ -110,8 +111,40 @@ fn apply(event: &Event, store: &Store) -> Outcome {
         Event::Presence(update) => return Ok(read_presence(update, store)?),
 
         Event::IncomingCall(call) => return Ok(read_call(call, store)),
-        Event::MissedCall(call) => Update::CallWithdrawn(call.call_id.clone()),
-        Event::CallEndedElsewhere(call) => Update::CallWithdrawn(call.call_id.clone()),
+        Event::MissedCall(call) => {
+            store.add_missed_call(&read_missed(call))?;
+
+            Update::CallWithdrawn(call.call_id.clone())
+        }
+        Event::CallEndedElsewhere(call) => {
+            store.add_live_call(&read_ended_elsewhere(call))?;
+
+            Update::CallWithdrawn(call.call_id.clone())
+        }
+        Event::CallLogSync(sync) => {
+            let Some(call) = read_sync(sync, store) else {
+                return Ok(None);
+            };
+
+            // the first sync repeats all of them
+            if sync.from_full_sync {
+                store.add_old_call(&call, &sync.record.encode_to_vec())?;
+
+                return Ok(None);
+            }
+
+            store.add_live_call(&call)?;
+
+            Update::ChatsChanged
+        }
+        // the same records as in the history, but these know who began
+        Event::CallLogHistory(old) => {
+            if let Some(call) = read_record(&old.record, old.from_me, store) {
+                store.add_old_call(&call, &old.record.encode_to_vec())?;
+            }
+
+            return Ok(None);
+        }
 
         Event::Receipt(receipt) => return apply_receipt(receipt, store),
 

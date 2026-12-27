@@ -6,8 +6,9 @@ use super::super::{App, Message, Panel, ViewerMessage};
 use super::InfoMessage;
 use crate::picture;
 use crate::store::{self, Collection, Kind, Store};
+use crate::whatsapp::MessagePlace;
 
-pub const TILE: Size = Size::new(78.0, 70.0);
+pub const TILE: Size = Size::new(111.0, 111.0);
 
 const TILE_RADIUS: f32 = 6.0;
 const MESSAGES_AT_ONCE: u32 = 100;
@@ -15,15 +16,18 @@ const MESSAGES_AT_ONCE: u32 = 100;
 // everything of one kind that was sent in the chat
 pub struct SharedPage {
     pub tab: Collection,
+    // of all chats, not only of this one
+    pub is_everywhere: bool,
     // the newest first
     pub messages: Vec<store::Message>,
     limit: u32,
 }
 
 impl SharedPage {
-    pub fn new(tab: Collection) -> Self {
+    pub fn new(tab: Collection, is_everywhere: bool) -> Self {
         Self {
             tab,
+            is_everywhere,
             messages: Vec::new(),
             limit: MESSAGES_AT_ONCE,
         }
@@ -38,6 +42,7 @@ impl SharedPage {
     }
 
     pub(super) fn reload(&mut self, store: &Store, chat: &str) -> rusqlite::Result<()> {
+        let chat = (!self.is_everywhere).then_some(chat);
         self.messages = store.collect(chat, self.tab, self.limit)?;
 
         Ok(())
@@ -45,17 +50,18 @@ impl SharedPage {
 }
 
 impl App {
-    pub(super) fn load_tile(&mut self, id: String) -> Task<Message> {
+    pub(super) fn load_tile(&mut self, place: MessagePlace) -> Task<Message> {
         let Some(Panel::Info(info)) = &mut self.panel else {
             return Task::none();
         };
+
+        let MessagePlace { chat, id } = place;
 
         if info.tiles.contains_key(&id) {
             return Task::none();
         }
 
         info.tiles.insert(id.clone(), None);
-        let chat = info.id.clone();
 
         let request = self.media_request_in(chat, &id, false);
         let scale = self.appearance.scale;
@@ -73,12 +79,8 @@ impl App {
     }
 
     // the page can be about someone whose chat is not the open one
-    pub(super) fn open_shared(&mut self, id: String) -> Task<Message> {
-        let Some(Panel::Info(info)) = &self.panel else {
-            return Task::none();
-        };
-
-        let chat = info.id.clone();
+    pub(super) fn open_shared(&mut self, place: MessagePlace) -> Task<Message> {
+        let MessagePlace { chat, id } = place;
 
         if self.open_chat.as_ref().is_none_or(|open| open.id != chat) {
             return self.open_hit(chat, id);

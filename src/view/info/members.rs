@@ -8,6 +8,7 @@ use super::super::over::over;
 use super::super::{search, style};
 use super::sections::{EDGE, heading};
 use super::second_line;
+use crate::phone::is_in_name;
 use crate::app::{App, Info, InfoMessage, MEMBER_SEARCH, Menu, Message, open_menu};
 use crate::whatsapp::{Group, Member};
 
@@ -39,7 +40,7 @@ pub fn members<'a>(info: &'a Info, group: &'a Group, app: &'a App) -> Element<'a
     let mut found_count = 0;
 
     for member in &group.members {
-        if member.name.to_lowercase().contains(&wanted) || member.id.contains(&wanted) {
+        if is_in_name(&member.name, &wanted) || member.id.contains(&wanted) {
             list = list.push(member_row(app, member));
             found_count += 1;
         }

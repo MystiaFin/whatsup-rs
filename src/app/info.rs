@@ -10,7 +10,7 @@ use iced::widget::operation;
 
 use super::{App, GroupAction, Layer, Message, Panel};
 use crate::store::{self, Collection, CommonGroup, Store};
-use crate::whatsapp;
+use crate::whatsapp::{self, Business, MessagePlace};
 
 pub const INFO_FIELD: &str = "info field";
 pub const MEMBER_SEARCH: &str = "member search";
@@ -23,6 +23,8 @@ pub struct Info {
     pub name: String,
     // none for a group, until whatsapp answers and when it is hidden from me
     pub about: Option<String>,
+    // none for everyone who is not one
+    pub business: Option<Business>,
     // none until it is loaded, the small one stands there so long
     pub picture: Option<Handle>,
     pub member_search: String,
@@ -38,9 +40,10 @@ pub struct Info {
 // what the store knows about the chat
 #[derive(Default)]
 pub struct InfoFacts {
+    // i gave them a name
+    pub is_saved: bool,
     pub shared_count: u32,
-    // ids of messages
-    pub newest_media: Vec<String>,
+    pub newest_media: Vec<store::Message>,
     pub starred_count: u32,
     // seconds until new messages disappear, none when it is not known
     pub timer: Option<u32>,
@@ -70,6 +73,7 @@ pub enum InfoField {
 pub enum InfoMessage {
     Open(String),
     AboutLoaded(String, Result<Option<String>, String>),
+    BusinessLoaded(String, Result<Option<Business>, String>),
     PictureLoaded(String, Result<Option<Handle>, String>),
     SearchMembers(String),
     Edit(InfoField),
@@ -77,17 +81,19 @@ pub enum InfoMessage {
     StopEditing,
     Save,
     ShowShared(Collection),
+    // the same page over all chats
+    ShowEverywhere,
     // the end of the page came into sight
     ShowMore,
     ShowStarred,
     ShowEncryption,
     CodeLoaded(String, Result<String, String>),
     LeavePage,
-    // the id of a message whose small picture came into sight
-    ShowTile(String),
+    // a message whose small picture came into sight
+    ShowTile(MessagePlace),
     TileLoaded(String, Option<Handle>),
-    // the id of a message with a picture or a document
-    OpenShared(String),
+    // a message with a picture or a document
+    OpenShared(MessagePlace),
     Enlarge,
     Enlarged(Result<Option<Handle>, String>),
 }
@@ -102,11 +108,12 @@ impl Info {
             shared_count += store.count(&self.id, collection)?;
         }
 
-        let newest = store.collect(&self.id, Collection::Media, NEWEST)?;
+        let saved_name = store.saved_name(&self.id)?;
 
         self.facts = InfoFacts {
+            is_saved: saved_name.is_some_and(|name| !name.is_empty()),
             shared_count,
-            newest_media: newest.into_iter().map(|message| message.id).collect(),
+            newest_media: store.collect(Some(&self.id), Collection::Media, NEWEST)?,
             starred_count: store.count(&self.id, Collection::Starred)?,
             timer: store.timer(&self.id)?,
             groups: store.common_groups(&self.id)?,
@@ -115,7 +122,7 @@ impl Info {
         match &mut self.page {
             Some(InfoPage::Shared(page)) => page.reload(store, &self.id)?,
             Some(InfoPage::Starred(messages)) => {
-                *messages = store.collect(&self.id, Collection::Starred, MOST_STARRED)?;
+                *messages = store.collect(Some(&self.id), Collection::Starred, MOST_STARRED)?;
             }
             Some(InfoPage::Encryption(_)) | None => {}
         }
@@ -135,8 +142,8 @@ impl App {
                 return Task::none();
             }
             InfoMessage::ShowEncryption => return self.show_encryption(),
-            InfoMessage::ShowTile(id) => return self.load_tile(id),
-            InfoMessage::OpenShared(id) => return self.open_shared(id),
+            InfoMessage::ShowTile(place) => return self.load_tile(place),
+            InfoMessage::OpenShared(place) => return self.open_shared(place),
             _ => {}
         }
 
@@ -150,12 +157,16 @@ impl App {
         match message {
             // another page can be open by now
             InfoMessage::AboutLoaded(id, _)
+            | InfoMessage::BusinessLoaded(id, _)
             | InfoMessage::PictureLoaded(id, _)
             | InfoMessage::CodeLoaded(id, _)
                 if !is_shown(&id) => {}
             InfoMessage::AboutLoaded(_, Ok(about)) => info.about = about,
+            InfoMessage::BusinessLoaded(_, Ok(business)) => info.business = business,
             InfoMessage::PictureLoaded(_, Ok(picture)) => info.picture = picture,
-            InfoMessage::AboutLoaded(_, Err(error)) | InfoMessage::PictureLoaded(_, Err(error)) => {
+            InfoMessage::AboutLoaded(_, Err(error))
+            | InfoMessage::BusinessLoaded(_, Err(error))
+            | InfoMessage::PictureLoaded(_, Err(error)) => {
                 log::warn!("failed to load a part of the info page: {error}");
             }
             InfoMessage::SearchMembers(text) => info.member_search = text,
@@ -168,7 +179,13 @@ impl App {
             InfoMessage::StopEditing => info.edit = None,
             InfoMessage::Save => return self.save_info_edit(),
             InfoMessage::ShowShared(tab) => {
-                info.page = Some(InfoPage::Shared(SharedPage::new(tab)));
+                let is_everywhere = matches!(&info.page, Some(InfoPage::Shared(page)) if page.is_everywhere);
+
+                info.page = Some(InfoPage::Shared(SharedPage::new(tab, is_everywhere)));
+                self.reload();
+            }
+            InfoMessage::ShowEverywhere => {
+                info.page = Some(InfoPage::Shared(SharedPage::new(Collection::Media, true)));
                 self.reload();
             }
             InfoMessage::ShowMore => {
@@ -220,6 +237,7 @@ impl App {
             id: id.clone(),
             name: String::new(),
             about: None,
+            business: None,
             picture: None,
             member_search: String::new(),
             edit: None,
@@ -266,12 +284,18 @@ impl App {
             return load_picture;
         }
 
+        let business_id = id.clone();
+        let load_business = whatsapp::load_business(client.clone(), id.clone());
+        let load_business = Task::perform(load_business, move |result| {
+            Message::Info(InfoMessage::BusinessLoaded(business_id.clone(), result))
+        });
+
         let load_about = whatsapp::load_about(client, id.clone());
         let load_about = Task::perform(load_about, move |result| {
             Message::Info(InfoMessage::AboutLoaded(id.clone(), result))
         });
 
-        Task::batch([load_picture, load_about])
+        Task::batch([load_picture, load_business, load_about])
     }
 
     // the picture of whoever is shown is another one now

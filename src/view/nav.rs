@@ -5,7 +5,7 @@ use super::avatar::avatar;
 use super::hint::hinted_beside;
 use super::icon::{Icon, icon};
 use super::style;
-use crate::app::{App, AppearanceMessage, Message, SettingsMessage};
+use crate::app::{App, AppearanceMessage, CallsMessage, Message, SettingsMessage, SidePage};
 
 pub const WIDTH: f32 = 64.0;
 const BUTTON_SIZE: f32 = 40.0;
@@ -24,8 +24,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .as_deref()
         .map(|id| settings_button(avatar(app, id, "You", 28.0)));
 
+    let shows_calls = matches!(app.side, Some(SidePage::Calls(_)));
+    let chats = page_button(Icon::Chats, "Chats", !shows_calls, app.unread_chats(), Message::ShowAllChats);
+    let open_calls = Message::Calls(CallsMessage::Open);
+    let calls = page_button(Icon::Call, "Calls", shows_calls, app.missed_calls as usize, open_calls);
+
     let buttons = Column::new()
-        .push(chats_button(app))
+        .push(chats)
+        .push(calls)
         .push(Space::new().height(Fill))
         .push(switch_theme)
         .push(own_picture)
@@ -50,23 +56,27 @@ fn settings_button(own_picture: Element<'_, Message>) -> Element<'_, Message> {
     hinted_beside(settings, "Settings")
 }
 
-fn chats_button(app: &App) -> Element<'_, Message> {
-    let chats = button(icon(Icon::Chats, 24.0, |colors| colors.text))
+fn page_button<'a>(
+    shape: Icon,
+    label: &'static str,
+    is_open: bool,
+    count: usize,
+    message: Message,
+) -> Element<'a, Message> {
+    let page = button(icon(shape, 24.0, |colors| colors.text))
         .padding(8)
-        .style(style::rail_button)
-        .on_press(Message::ShowAllChats);
-    let chats = hinted_beside(chats, "Chats");
+        .style(style::rail_button(is_open))
+        .on_press(message);
+    let page = hinted_beside(page, label);
 
-    let button = container(chats).padding(iced::Padding::ZERO.top(6).left(3).right(3));
+    let button = container(page).padding(iced::Padding::ZERO.top(6).left(3).right(3));
 
-    let unread = app.unread_chats();
-
-    if unread == 0 {
+    if count == 0 {
         return button.into();
     }
 
     // sticks out over the corner of the button
-    let badge = container(unread_badge(unread))
+    let badge = container(unread_badge(count))
         .width(BUTTON_SIZE + 6.0)
         .align_right(BUTTON_SIZE + 6.0);
 

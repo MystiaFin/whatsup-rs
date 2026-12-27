@@ -2,7 +2,7 @@ use iced::widget::{Column, Row, Space, button, column, container, row, text};
 use iced::{Center, Element, Fill, Font, Padding};
 
 use super::avatar::avatar;
-use super::bubble::ticks;
+use super::bubble::{call_words, ticks};
 use super::click::{on_press, on_press_right, on_right_press};
 use super::ellipsis::ellipsis;
 use super::hint::hinted;
@@ -11,22 +11,29 @@ use super::icon::{Icon, icon};
 use super::nav::{badge, unread_badge};
 use super::over::over;
 use super::{chat_selection, new_chat, page, search, side, style, time};
-use crate::app::{
-    App, ChatMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
+use crate::app::{plain_words,
+    App, ChatMessage, ChatSelectionMessage, Connection, Filter, Menu, Message, SEARCH, SearchMessage, open_menu, open_menu_to,
 };
-use crate::store::{Chat, Kind, LastMessage};
+use crate::phone::is_in_name;
+use crate::store::{self, Chat, Kind, LastMessage};
 use crate::whatsapp;
 
 const SMALLEST_WIDTH: f32 = 340.0;
-const PART_OF_WINDOW: f32 = 0.3;
-const HEADER_HEIGHT: f32 = 64.0;
+pub const HEADER_HEIGHT: f32 = 64.0;
 const ROW_HEIGHT: f32 = 72.0;
 const ARCHIVE_ROW_HEIGHT: f32 = 48.0;
 const UNREAD_DOT: f32 = 12.0;
-const AVATAR_SIZE: f32 = 48.0;
+pub const AVATAR_SIZE: f32 = 48.0;
 
 pub fn width(app: &App) -> f32 {
-    (app.window_width * PART_OF_WINDOW)
+    // the web page gives it a larger part of a small window too
+    let part = match app.window_width {
+        width if width > 1440.0 => 0.3,
+        width if width > 1300.0 => 0.35,
+        _ => 0.4,
+    };
+
+    (app.window_width * part)
         .round()
         .max(SMALLEST_WIDTH)
 }
@@ -100,9 +107,11 @@ fn filters(app: &App) -> Element<'_, Message> {
     let chips = row![
         chip(app, Filter::All, "All", 0),
         chip(app, Filter::Unread, "Unread", unread.count()),
+        chip(app, Filter::Favorites, "Favorites", 0),
         chip(app, Filter::Groups, "Groups", unread_groups),
     ]
-    .spacing(8);
+    .spacing(8)
+    .wrap();
 
     container(chips).padding([10, 20]).into()
 }
@@ -132,6 +141,7 @@ fn nothing_found(app: &App, wanted: &str) -> &'static str {
         _ if !wanted.is_empty() && !app.search.is_done => "",
         _ if !wanted.is_empty() => "No chats or messages found",
         Filter::Unread => "No unread chats",
+        Filter::Favorites => "No favorites",
         Filter::Groups => "No groups",
         Filter::Archived => "No archived chats",
         Filter::All => "No chats yet",
@@ -152,7 +162,7 @@ fn chat_list(app: &App) -> Element<'_, Message> {
         let is_searched_for = app.filter == Filter::All && !wanted.is_empty();
         let is_allowed = app.filter.allows(chat) || was_just_read || is_searched_for;
 
-        if is_allowed && chat.name.to_lowercase().contains(&wanted_name) {
+        if is_allowed && is_in_name(&chat.name, &wanted_name) {
             rows.push(chat_row(app, chat, is_open));
         }
     }
@@ -263,7 +273,9 @@ fn chat_row<'a>(app: &'a App, chat: &'a Chat, is_open: bool) -> Element<'a, Mess
     let line = list_row(content, is_open, Message::Chat(ChatMessage::Open(chat.id.clone())));
 
     if let Some(selection) = &app.chat_selection {
-        return chat_selection::selectable(&chat.id, selection.contains(&chat.id), line);
+        let toggle = Message::SelectChats(ChatSelectionMessage::Toggle(chat.id.clone()));
+
+        return chat_selection::selectable(selection.contains(&chat.id), line, toggle);
     }
 
     with_menu(line, chat)
@@ -300,10 +312,14 @@ fn badges<'a>(chat: &Chat) -> Row<'a, Message> {
 fn with_menu<'a>(line: Element<'a, Message>, chat: &Chat) -> Element<'a, Message> {
     let menu = Menu::Chat(chat.id.clone());
 
+    // the badges make room for the arrow, so they are drawn again further left
+    with_arrow(line, badges(chat), menu)
+}
+
+pub fn with_arrow<'a>(line: Element<'a, Message>, badges: Row<'a, Message>, menu: Menu) -> Element<'a, Message> {
     let arrow = container(icon(Icon::Down, 20.0, |colors| colors.secondary)).padding([0, 4]);
     let arrow = over(arrow, on_press(open_menu(menu.clone())));
-    // the badges make room for the arrow, so they are drawn again further left
-    let corner = container(row![badges(chat), arrow].spacing(2))
+    let corner = container(row![badges, arrow].spacing(2))
         .padding(Padding::ZERO.left(4))
         .style(style::row_corner);
     let corner = container(corner)
@@ -331,29 +347,27 @@ pub fn list_row<'a>(
 fn last_message(last: &LastMessage, is_group: bool) -> Element<'_, Message> {
     let is_deleted = last.is_deleted();
     let preview = whatsapp::preview(&last.text, last.kind);
-
-    let shape = match last.kind {
-        Kind::Photo => Some(Icon::Photo),
-        Kind::Sticker | Kind::LottieSticker => Some(Icon::Sticker),
-        Kind::Video | Kind::Gif | Kind::VideoNote => Some(Icon::Video),
-        Kind::Voice => Some(Icon::Microphone),
-        Kind::Audio => Some(Icon::Sound),
-        Kind::Document => Some(Icon::Document),
-        Kind::Text if is_deleted => Some(Icon::Blocked),
-        Kind::Text | Kind::Unsupported | Kind::ViewOnce | Kind::Waiting => None,
+    let call = (last.kind == Kind::Call).then(|| call_words(&last.text, last.from_me, None).title);
+    let preview = match call {
+        _ if is_deleted && last.from_me => String::from(store::DELETED_BY_ME),
+        Some(call) => call,
+        None => plain_words(preview),
     };
+    let is_call = last.kind == Kind::Call;
+
+    let shape = if is_deleted { Some(Icon::Blocked) } else { Icon::of_kind(last.kind) };
 
     let mut line = row![].spacing(3).width(Fill).align_y(Center);
     let sender = (is_group && !last.from_me).then(|| format!("{}:", last.sender_name));
 
-    if last.from_me && !is_deleted {
+    if last.from_me && !is_deleted && !is_call {
         line = line.push(ticks(last.status, |colors| colors.secondary));
     }
 
     // without an icon in between, the name is part of the text
     let words = match (&sender, shape) {
         (Some(sender), None) => format!("{sender} {preview}"),
-        _ => preview.to_string(),
+        _ => preview,
     };
 
     if let Some(shape) = shape {

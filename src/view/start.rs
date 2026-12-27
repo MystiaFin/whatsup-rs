@@ -5,7 +5,7 @@ use iced::{Center, Element, Fill};
 
 use super::icon::{Icon, icon};
 use super::{forward, search, style};
-use crate::app::{App, ContactMessage, FORWARD_SEARCH, Message, NewChatMessage, StartMessage};
+use crate::app::{App, CallsMessage, ContactMessage, FORWARD_SEARCH, Message, NewChatMessage, PersonFor, StartMessage};
 
 const CARD_WIDTH: f32 = 440.0;
 
@@ -17,6 +17,7 @@ pub fn view<'a>() -> Element<'a, Message> {
     let actions = row![
         action(Icon::Document, "Send document", Message::Start(StartMessage::SendDocument)),
         action(Icon::AddPersonLine, "Add contact", Message::Contact(ContactMessage::New)),
+        action(Icon::AddCall, "New call", Message::Calls(CallsMessage::Choose(PersonFor::Call))),
         action(Icon::Mail, "Invite a friend", Message::Start(StartMessage::Invite)),
     ]
     .spacing(24);
@@ -55,7 +56,7 @@ fn card<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn action(shape: Icon, label: &str, message: Message) -> Element<'_, Message> {
+pub fn action(shape: Icon, label: &str, message: Message) -> Element<'_, Message> {
     let sign = button(container(icon(shape, 28.0, |colors| colors.text)).center(Fill))
         .width(75)
         .height(60)

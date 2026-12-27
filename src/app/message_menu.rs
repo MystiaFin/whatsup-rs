@@ -42,7 +42,7 @@ pub fn has_words(message: &store::Message) -> bool {
 
 // whatsapp knows the message and it says something
 pub fn can_be_answered(message: &store::Message) -> bool {
-    let is_hidden = matches!(message.kind, Kind::Waiting | Kind::ViewOnce);
+    let is_hidden = matches!(message.kind, Kind::Waiting | Kind::ViewOnce | Kind::Call);
 
     message.status >= Status::Sent && !is_hidden && !message.is_deleted()
 }
@@ -359,6 +359,8 @@ fn answer_to(message: &store::Message, chat: &str) -> Answer {
         sender_name: message.sender_name.clone(),
         from_me: message.from_me,
         text: quote_text(words, message.kind),
+        kind: message.kind,
+        seconds: message.facts.seconds,
     }
 }
 
@@ -378,6 +380,7 @@ pub mod tests {
     pub fn message(from_me: bool, sent_at: i64) -> store::Message {
         store::Message {
             row: 1,
+            chat: String::new(),
             id: String::from("A"),
             sender: String::from("1@s.whatsapp.net"),
             sender_name: String::from("Ana"),
@@ -396,6 +399,7 @@ pub mod tests {
             is_starred: false,
             is_edited: false,
             is_pinned: false,
+            forwarded: 0,
             quote: None,
             reactions: Vec::new(),
         }

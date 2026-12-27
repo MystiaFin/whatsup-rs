@@ -2,6 +2,7 @@ use iced::Task;
 use iced::widget::operation;
 
 use super::{App, Message, SidePage};
+use crate::phone::format_phone;
 use crate::whatsapp::{self, ContactToSave, read_number};
 
 pub const FIRST_NAME: &str = "first name";
@@ -74,7 +75,7 @@ impl App {
         self.side = Some(SidePage::Contact(ContactForm {
             first_name: String::from(first_name),
             last_name: String::from(last_name),
-            number: number.map(|number| format!("+{number}")).unwrap_or_default(),
+            number: number.map(format_phone).unwrap_or_default(),
             is_on_phone: true,
             is_saving: false,
             id,

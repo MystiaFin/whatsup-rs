@@ -1,4 +1,6 @@
 mod actions;
+mod body;
+mod call;
 mod card;
 mod footer;
 mod reactions;
@@ -7,33 +9,32 @@ pub use footer::ticks;
 
 use iced::alignment::Horizontal;
 use iced::widget::{
-    Column, Space, button, column, container, rich_text, row, span, text,
+    Column, Space, button, column, container, row, text,
 };
-use iced::widget::text::Span;
-use iced::{Alignment, Center, Color, Element, Fill, Padding, Pixels, Shrink, padding};
+use iced::{Alignment, Center, Element, Fill, Padding, Shrink, padding};
 
 use super::avatar::avatar;
 use super::ellipsis::ellipsis;
-use super::emoji::{EMOJI, split_emojis};
 use super::icon::{Icon, icon};
 use super::over::over;
-use super::quote::quote;
+use super::quote::{Quoted, quote};
 use super::stretched::stretched;
 use super::style::{self, Pick};
 use super::{file, photo, sound, sticker, time};
-use crate::app::{App, InfoMessage, Message, OpenChat, SearchMessage, split_links};
+use crate::app::{App, InfoMessage, Message, OpenChat, SearchMessage};
 use crate::store::{self, Kind, ShownQuote};
-use crate::whatsapp;
 
 use self::actions::{beside, with_menu};
-use self::footer::{footer, reserve_room};
+pub use self::call::{length_in_words, words as call_words};
+use self::body::{body, words_of};
+use self::footer::footer;
 use self::reactions::with_reactions;
 
 // how much of the chat a bubble can take, the room around its text included
 const PART_OF_CHAT: f32 = 0.65;
-const TEXT_SIZE: f32 = 14.2;
-const LINE_HEIGHT: f32 = 19.0;
 const TIME_SIZE: f32 = 11.0;
+// what whatsapp calls a message that went from chat to chat
+const MANY_TIMES: u32 = 5;
 const PHOTO_PADDING: f32 = 3.0;
 // for the time below a file
 const FOOTER_ROOM: f32 = 23.0;
@@ -135,8 +136,11 @@ fn framed<'a>(
     let is_file = message.kind.is_file();
     // it plays here, unless its file is lost
     let is_sound = matches!(message.kind, Kind::Voice | Kind::Audio) && !message.has_no_file();
-    let has_text = !words_of(message).is_empty();
+    let is_call = message.kind == Kind::Call;
+    let has_text = !is_call && !words_of(message).is_empty();
     let photo_state = app.photos.get(&message.id);
+
+    let unfolded = chat.unfolded.get(&message.id).copied().unwrap_or(0);
 
     // a long caption must not make the bubble wider than its photo
     let card = card::view(message, photo_state);
@@ -151,9 +155,13 @@ fn framed<'a>(
     };
     let mut content = Column::new().max_width(widest);
 
-    let (edge, inset) = room_around_text(is_photo || is_file || card.is_some());
+    let (edge, inset) = room_around_text(is_photo || is_file || is_call || card.is_some() || message.quote.is_some());
 
     content = content.push(card);
+
+    if is_call {
+        content = content.push(call::view(app, &chat.id, message));
+    }
 
     if is_photo {
         content = content.push(photo::view(message, photo_state));
@@ -173,7 +181,7 @@ fn framed<'a>(
     }
 
     if has_text {
-        content = content.push(container(body(message, style::colors(&app.theme()).link)).padding(inset));
+        content = content.push(container(body(message, style::colors(&app.theme()).link, unfolded)).padding(inset));
     }
 
     let is_on_photo = is_photo && !is_round && !has_text && photo_state.is_some_and(|photo| photo.picture.is_some());
@@ -193,7 +201,7 @@ fn framed<'a>(
         .align_right(Fill)
         .align_bottom(Fill);
     let content = container(content).padding(padding::bottom(room_below)).into();
-    let content = below_heading(chat, message, content, names_sender.then_some(inset));
+    let content = below_heading(app, chat, message, content, names_sender.then_some(inset));
 
     let bubble = container(over(content, time))
         .padding(edge)
@@ -214,13 +222,22 @@ fn room_around_text(has_media: bool) -> (Padding, Padding) {
 
 // who wrote it, when there is room given for the name, and what it answers
 fn below_heading<'a>(
+    app: &'a App,
     chat: &OpenChat,
     message: &'a store::Message,
     content: Element<'a, Message>,
     name_room: Option<Padding>,
 ) -> Element<'a, Message> {
+    let content = if message.forwarded == 0 {
+        content
+    } else {
+        let room = name_room.unwrap_or(Padding::ZERO).top(0);
+        let room = if message.kind.is_picture() { Padding::from([2, 5]) } else { room };
+
+        stretched(container(forwarded_line(message.forwarded)).padding(room), content).into()
+    };
     let content = match &message.quote {
-        Some(shown_quote) => stretched(quote_button(chat, shown_quote), content).into(),
+        Some(shown_quote) => stretched(quote_button(app, chat, message, shown_quote), content).into(),
         None => content,
     };
 
@@ -251,13 +268,37 @@ fn sender_button<'a>(
         .into()
 }
 
+fn forwarded_line<'a>(score: u32) -> Element<'a, Message> {
+    let label = if score >= MANY_TIMES { "Forwarded many times" } else { "Forwarded" };
+    let words = text(label)
+        .size(12.5)
+        .font(style::ITALIC)
+        .style(style::ink(|colors| colors.secondary));
+
+    row![icon(Icon::Forward, 15.0, |colors| colors.secondary), words]
+        .spacing(4)
+        .align_y(Center)
+        .into()
+}
+
 // leads to the message that is answered
-fn quote_button<'a>(chat: &OpenChat, shown_quote: &'a ShownQuote) -> Element<'a, Message> {
-    let content = quote(
-        &shown_quote.sender_name,
-        shown_quote.from_me,
-        &shown_quote.text,
-    );
+fn quote_button<'a>(
+    app: &'a App,
+    chat: &OpenChat,
+    message: &store::Message,
+    shown_quote: &ShownQuote,
+) -> Element<'a, Message> {
+    let quoted = Quoted {
+        chat: &chat.id,
+        id: &shown_quote.id,
+        carrier: Some(&message.id),
+        sender_name: &shown_quote.sender_name,
+        from_me: shown_quote.from_me,
+        words: &shown_quote.text,
+        kind: shown_quote.kind,
+        seconds: shown_quote.seconds,
+    };
+    let content = quote(app, quoted);
 
     button(content)
         .padding(padding::bottom(4))
@@ -272,98 +313,6 @@ pub fn with_shadow<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, 
         .padding(padding::bottom(SHADOW))
         .style(style::shadow)
         .into()
-}
-
-// what stands in the bubble, a notice when there is nothing else to show
-fn words_of(message: &store::Message) -> &str {
-    whatsapp::notice(message.kind).unwrap_or(&message.text)
-}
-
-fn body(message: &store::Message, link_color: Color) -> Element<'_, Message> {
-    let words = words_of(message);
-
-    // invisible, keeps the last line clear of the time or starts a new line for it
-    let gap = if is_right_to_left(words) {
-        "\n"
-    } else {
-        " \u{a0}"
-    };
-    let reserved = span(format!("{gap}{}", reserve_room(message)))
-        .size(TIME_SIZE)
-        .color(style::INVISIBLE);
-
-    let is_deleted = message.is_deleted();
-    let is_notice = is_deleted || whatsapp::notice(message.kind).is_some();
-    let pick: Pick = if is_notice {
-        style::time_color(message.from_me)
-    } else {
-        |colors| colors.text
-    };
-    let font = if is_notice {
-        style::ITALIC
-    } else {
-        style::FONT
-    };
-
-    let mut spans = Vec::new();
-
-    let mut start = 0;
-
-    for mention in &message.mentions {
-        add_words(&mut spans, &words[start..mention.start], link_color);
-
-        let name = span(&words[mention.start..mention.end]);
-        let open = |person: &String| Message::Info(InfoMessage::Open(person.clone()));
-
-        spans.push(match &mention.person {
-            Some(person) => name.color(link_color).link(open(person)),
-            None => name.font(style::MEDIUM),
-        });
-        start = mention.end;
-    }
-
-    add_words(&mut spans, &words[start..], link_color);
-    spans.push(reserved);
-
-    let words = rich_text(spans)
-        .on_link_click(|message| message)
-        .size(TEXT_SIZE)
-        .line_height(Pixels(LINE_HEIGHT))
-        .font(font)
-        .style(style::ink(pick))
-        .wrapping(text::Wrapping::WordOrGlyph);
-
-    if is_deleted {
-        return row![icon(Icon::Blocked, 16.0, pick), words]
-            .spacing(4)
-            .align_y(Center)
-            .into();
-    }
-
-    words.into()
-}
-
-fn add_words<'a>(spans: &mut Vec<Span<'a, Message>>, words: &'a str, link_color: Color) {
-    for part in split_links(words) {
-        if let Some(address) = part.address {
-            let open = Message::OpenLink(address);
-
-            spans.push(span(part.text).link(open).color(link_color));
-            continue;
-        }
-
-        for (is_emoji, part) in split_emojis(part.text) {
-            let part = span(part);
-
-            spans.push(if is_emoji { part.font(EMOJI) } else { part });
-        }
-    }
-}
-
-// Hebrew and Arabic lines end on the left, the room for the time would be on the wrong side.
-fn is_right_to_left(text: &str) -> bool {
-    text.chars()
-        .any(|letter| matches!(letter, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fefc}'))
 }
 
 fn sticker_with_time<'a>(app: &'a App, message: &'a store::Message) -> Element<'a, Message> {
@@ -411,12 +360,5 @@ mod tests {
         // sent from here and from the phone
         let from_phone = message("9@s.whatsapp.net", true, noon + 90);
         assert!(!starts_run(Some(&other_side), &from_phone));
-    }
-
-    #[test]
-    fn finds_text_that_runs_to_the_left() {
-        assert!(is_right_to_left("مرحبا"));
-        assert!(is_right_to_left("ok שלום"));
-        assert!(!is_right_to_left("halo 👋 こんにちは"));
     }
 }

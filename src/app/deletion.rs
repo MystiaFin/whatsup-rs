@@ -231,7 +231,7 @@ impl App {
 }
 
 fn can_take_back(message: &store::Message, is_admin: bool, now: i64) -> bool {
-    let is_there = !message.is_deleted() && message.kind != Kind::Waiting;
+    let is_there = !message.is_deleted() && !matches!(message.kind, Kind::Waiting | Kind::Call);
     let arrived = message.status >= Status::Sent;
     let is_young = now - message.sent_at < FOR_EVERYONE_SECONDS;
 
